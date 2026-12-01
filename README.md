@@ -1,0 +1,130 @@
+# omarchy-picture-frame
+
+A picture frame for a Linux tablet. It shows the photos of one public iCloud
+shared album full screen, one after the other.
+
+Built for [Omarchy A](https://github.com/OrchardLinux/omarchy-a) (Arch Linux
+on an iPad), where it runs on an iPad mini 4. It has only been tried there.
+
+- No Apple ID on the tablet: the album is read through its public web link.
+- No root and no extra packages on Omarchy A: it uses the Qt 6 and Python
+  that are already installed and lives in the user's home.
+- The album is mirrored into a folder, so the frame keeps running without
+  network.
+
+## Controls
+
+| Touch | Does |
+| --- | --- |
+| Tap the left or right edge, or swipe | Previous or next photo |
+| Tap the middle | The bar: previous, pause or play, next, leave this photo out, settings, close |
+
+Settings:
+
+| Setting | Choices |
+| --- | --- |
+| Anzeige (display) | Fit, or fill the screen. Filling keeps the upper part of a tall photo, where heads usually are. |
+| Wechsel (change) | Off, or every 5 s to 15 min |
+| Übergang (transition) | None, fade, slide, zoom, flip, random |
+| Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns) |
+| Reihenfolge (order) | Random, or by date |
+| Datum (date) | Off, year, month or day the photo was taken, small in a corner |
+| Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
+| Ausgeblendet (left out) | The photos you left out; tap one to show it again |
+| Album | Sync now, and the result of the last sync |
+
+The texts on screen are German.
+
+The orientation setting exists because display rotation does not work on
+every tablet under Omarchy A: the app turns its own picture instead.
+
+With a keyboard: arrows, Space (change on or off), Return (bar, then
+settings), Esc, `R` turn, `H` leave out, `U` take that back, `L` the list of
+those, `F` fit or fill, `D` date, `E` transition, `M` motion, `S` sync.
+
+## The album
+
+In the Photos app, open the shared album's settings and switch on
+"Public Website". The link looks like
+`https://www.icloud.com/sharedalbum/#B0aBcDeFgHiJkL`. Anyone with the link can
+see the album, so treat it like a password. It is stored only in
+`~/.config/picture-frame/config.json` on the tablet.
+
+Videos in the album are skipped.
+
+## Install
+
+From a computer that reaches the tablet over ssh:
+
+```sh
+git clone https://github.com/markus-barta/omarchy-picture-frame
+cd omarchy-picture-frame
+./install.sh tablet@172.16.42.1 'https://www.icloud.com/sharedalbum/#...'
+```
+
+`tablet@172.16.42.1` is an Omarchy A tablet on its USB cable. The frame
+starts right away and from then on with every login. The first sync downloads
+the whole album; photos appear as they arrive.
+
+Update later with `./install.sh tablet@172.16.42.1` (the album link on the
+tablet is kept). For another album, run it with the new link.
+
+Needs on the tablet: Qt 6 with `qml6` (qt6-declarative), Python 3, systemd
+user services, a wlroots compositor. Omarchy A has all of these.
+
+## What runs
+
+| Part | What it does |
+| --- | --- |
+| `frame-sync.py` | Mirrors the album into `~/Pictures/frame`: downloads new photos, removes those that left the album. Python standard library only. |
+| `picture-frame-sync.timer` | Runs the sync 45 s after login and 15 minutes after each run |
+| `picture-frame-sync.path` | Runs the sync when the frame asks for it |
+| `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
+| `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
+
+On the tablet:
+
+| What | Where |
+| --- | --- |
+| App | `~/.local/share/picture-frame/` |
+| Album link | `~/.config/picture-frame/config.json` |
+| Slideshow settings | `~/.config/picture-frame/frame.conf` |
+| Photos | `~/Pictures/frame/` |
+| Logs | `journalctl --user -u picture-frame.service -u picture-frame-sync.service` |
+
+While the frame runs it sets Omarchy's stay-awake mark, so the tablet does not
+go to sleep, and takes it away again when it closes.
+
+## Remove
+
+On the tablet:
+
+```sh
+sh ~/.local/share/picture-frame/remove.sh
+```
+
+This stops the services, takes the autostart line and the launcher entry away
+and moves the app folder aside. Photos and settings stay.
+
+## Good to know
+
+- The album interface is Apple's own web interface for shared albums. It is
+  not documented and can change.
+- One listing of the album took about 30 seconds on Apple's side in our
+  tests, so a sync takes at least that long.
+- The sync only deletes files it named itself, and only after a listing that
+  returned photos. A failed or empty answer never empties the folder.
+- The slideshow draws on the GPU when the session does. A systemd user service
+  does not see the session's graphics settings by itself, so
+  `picture-frame start` hands a fixed list of them over. Without them it
+  falls back to software drawing and needs about twice the memory.
+- Ken Burns motion animates all the time: on the iPad mini 4 it took about a
+  quarter of one CPU core, against none for a still photo.
+
+## Credits
+
+The date caption is set in Cormorant Garamond Italic by Christian Thalmann,
+shipped in `tablet/fonts/` under the SIL Open Font License
+(`tablet/fonts/OFL.txt`).
+
+The code in this repository has no licence yet.

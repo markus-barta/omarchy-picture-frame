@@ -1,0 +1,9 @@
+[Unit]
+Description=Picture frame slideshow
+
+[Service]
+# Written by `picture-frame start` from the session's graphics settings.
+EnvironmentFile=-%t/picture-frame.env
+ExecStart=%h/.local/share/picture-frame/picture-frame run
+Restart=on-failure
+RestartSec=5

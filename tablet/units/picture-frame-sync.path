@@ -1,0 +1,10 @@
+[Unit]
+Description=Mirror the shared album when the picture frame asks for it
+
+[Path]
+# The frame's "Jetzt abgleichen" writes this file.
+PathChanged=%h/.local/state/picture-frame/sync-request
+Unit=picture-frame-sync.service
+
+[Install]
+WantedBy=default.target

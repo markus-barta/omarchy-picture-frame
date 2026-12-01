@@ -1,0 +1,55 @@
+#!/bin/sh
+# Wire the picture frame into this user's session. No root. Safe to run again.
+# Run on the tablet by install.sh, with the album link as one line on stdin
+# (an empty line keeps the link already in the config).
+set -eu
+app="$HOME/.local/share/picture-frame"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame"
+unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/autostart"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+IFS= read -r album || album=
+mkdir -p "$config_dir" "$unit_dir" "$HOME/Pictures/frame" "$HOME/.local/share/applications"
+python3 - "$config_dir/config.json" "$album" <<'EOF'
+import json, os, sys
+path, album = sys.argv[1], sys.argv[2].strip()
+try:
+    config = json.load(open(path))
+except (OSError, ValueError):
+    config = {}
+if album:
+    config["album"] = album
+config.setdefault("photos_dir", "~/Pictures/frame")
+with open(path, "w") as handle:
+    json.dump(config, handle, indent=1)
+    handle.write("\n")
+os.chmod(path, 0o600)
+print("config: album link %s" % ("set" if config.get("album") else "MISSING"))
+EOF
+
+chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/setup.sh" "$app/remove.sh"
+cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer "$app"/units/picture-frame-sync.path "$unit_dir/"
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
+sed "s|@APP@|$app|" "$app/picture-frame.desktop" > "$HOME/.local/share/applications/picture-frame.desktop"
+
+# Start with the session: one line after Omarchy's own autostart.
+if [ -f "$autostart" ]; then
+    [ -e "$autostart.before-picture-frame" ] || cp -p "$autostart" "$autostart.before-picture-frame"
+    {
+        grep -v 'picture-frame' "$autostart" || true
+        printf '%s\n' "\"\$HOME/.local/share/picture-frame/picture-frame\" start  # picture-frame"
+    } > "$autostart.new"
+    chmod --reference="$autostart" "$autostart.new"
+    mv "$autostart.new" "$autostart"
+    echo "autostart: line set (the file as it was before the first install: autostart.before-picture-frame)"
+else
+    echo "autostart: no labwc autostart file here, start it with: $app/picture-frame start"
+fi
+
+systemctl --user daemon-reload
+systemctl --user enable --now picture-frame-sync.timer picture-frame-sync.path
+systemctl --user start --no-block picture-frame-sync.service
+systemctl --user stop picture-frame.service 2>/dev/null || true
+"$app/picture-frame" start
+echo "started: sync and frame"

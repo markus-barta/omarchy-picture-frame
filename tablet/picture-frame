@@ -1,0 +1,77 @@
+#!/bin/sh
+# The picture frame.
+#   picture-frame [start]   hand the session's graphics settings to the service and start it
+#   picture-frame stop      end it
+#   picture-frame run       what picture-frame.service executes
+app=$(dirname "$(readlink -f "$0")")
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+env_file="$XDG_RUNTIME_DIR/picture-frame.env"
+
+# A systemd user service does not see what the login session decided about
+# drawing (GPU through Zink, or the software renderer). The compositor's own
+# environment says it; only these names are taken over.
+session_settings() {
+    names='WAYLAND_DISPLAY WLR_RENDERER MESA_LOADER_DRIVER_OVERRIDE PVR_I_WANT_A_BROKEN_VULKAN_DRIVER MESA_DISK_CACHE_SINGLE_FILE LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER QT_QUICK_BACKEND QSG_RHI_BACKEND QSG_NO_DEPTH_BUFFER QSG_NO_STENCIL_BUFFER'
+    compositor=$(pgrep -u "$(id -u)" -x labwc | head -n 1)
+    if [ -n "$compositor" ] && [ -r "/proc/$compositor/environ" ]; then
+        tr '\0' '\n' < "/proc/$compositor/environ"
+    else
+        env
+    fi | awk -F= -v names="$names" '
+        BEGIN { count = split(names, list, " "); for (i = 1; i <= count; i++) wanted[list[i]] = 1 }
+        wanted[$1]'
+}
+
+case "${1:-start}" in
+start)
+    session_settings > "$env_file.new" && mv "$env_file.new" "$env_file"
+    exec systemctl --user start picture-frame.service
+    ;;
+stop)
+    exec systemctl --user stop picture-frame.service
+    ;;
+run)
+    ;;
+*)
+    echo "usage: picture-frame [start|stop|run]" >&2
+    exit 2
+    ;;
+esac
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/config.json"
+photos=$(python3 -c '
+import json, os, sys
+try:
+    folder = json.load(open(sys.argv[1])).get("photos_dir", "~/Pictures/frame")
+except (OSError, ValueError):
+    folder = "~/Pictures/frame"
+print(os.path.expanduser(folder))' "$config")
+
+# Omarchy sleeps when idle unless its stay-awake mark is set. Set it for the
+# time the frame runs and take it away again only if the frame set it.
+mark="$HOME/.local/state/omarchy/indicators/stay-awake"
+restore=0
+if command -v omarchy-toggle-idle >/dev/null 2>&1 && [ ! -f "$mark" ]; then
+    omarchy-toggle-idle stay-awake >/dev/null 2>&1 && restore=1
+fi
+allow_idle() {
+    [ "$restore" = 1 ] && omarchy-toggle-idle allow-idle >/dev/null 2>&1
+    restore=0
+}
+
+# On a GPU desktop Qt Quick apps draw on the GPU, as Omarchy's own launcher has it.
+[ "${WLR_RENDERER:-}" != gles2 ] || unset QT_QUICK_BACKEND
+
+# The frame reads the sync's last result and writes the request for a sync
+# as plain files; Qt's QML runtime allows that only when told so.
+export QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
+
+child=
+trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; exit 0' TERM INT
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "$photos" &
+child=$!
+wait "$child"
+status=$?
+allow_idle
+exit "$status"

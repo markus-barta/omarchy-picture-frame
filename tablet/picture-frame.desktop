@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bilderrahmen
+Comment=Fotos des geteilten Albums im Vollbild
+Exec=@APP@/picture-frame start
+Icon=image-x-generic
+Categories=Graphics;Viewer;
+Terminal=false

@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Mirror the photos of one public iCloud shared album into a local folder.
+
+No Apple login is involved: a shared album with "Public Website" switched on
+can be read through the web interface behind
+https://www.icloud.com/sharedalbum/#<token>. That interface is not documented
+by Apple and may change.
+
+Videos are skipped. Photos are stored as <photoGuid>.jpg (or .png). Only files
+with such names are ever deleted, and only after a listing that returned
+photos, so a failed or empty answer never empties the folder.
+
+Exit status: 0 in sync, 1 the album could not be listed, 2 some downloads failed.
+"""
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+GUID = re.compile(r"^[0-9A-Za-z-]{16,64}$")
+OURS = re.compile(r"^[0-9A-Za-z-]{16,64}\.(jpg|png)$")
+HEADERS = {"Content-Type": "text/plain", "Origin": "https://www.icloud.com", "User-Agent": "Mozilla/5.0"}
+BATCH = 25
+
+
+def say(*parts):
+    print(*parts, flush=True)
+
+
+def config_home():
+    return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def state_home():
+    return os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+
+
+def token_of(album):
+    """The album token from a share link, or the token itself."""
+    token = album.split("#", 1)[1] if "#" in album else album
+    token = token.strip().strip("/")
+    if len(token) < 10 or not re.fullmatch(r"[0-9A-Za-z_;-]+", token):
+        raise ValueError("the album link has no usable token after '#'")
+    return token
+
+
+def first_host(token):
+    digits = token[1] if token[0] == "A" else token[1:3]
+    partition = 0
+    for char in digits:
+        partition = partition * 62 + ALPHABET.index(char)
+    return "p%02d-sharedstreams.icloud.com" % partition
+
+
+def post(url, body, tries=3):
+    """POST JSON; returns (status, parsed body). Retries on network errors and 5xx."""
+    data = json.dumps(body).encode()
+    wait = 2
+    for attempt in range(1, tries + 1):
+        try:
+            request = urllib.request.Request(url, data=data, headers=HEADERS, method="POST")
+            with urllib.request.urlopen(request, timeout=40) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            payload = error.read()
+            if error.code < 500:
+                try:
+                    return error.code, json.loads(payload or b"{}")
+                except ValueError:
+                    return error.code, {}
+            problem = "HTTP %d" % error.code
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+            problem = type(error).__name__
+        if attempt == tries:
+            raise ConnectionError(problem)
+        time.sleep(wait)
+        wait *= 3
+
+
+def list_album(token):
+    """(host, items) of the album; follows Apple's move to another host."""
+    host = first_host(token)
+    for _ in range(3):
+        status, data = post("https://%s/%s/sharedstreams/webstream" % (host, token), {"streamCtag": None})
+        if status == 330 and data.get("X-Apple-MMe-Host"):
+            host = data["X-Apple-MMe-Host"]
+            continue
+        if status != 200:
+            raise ConnectionError("album listing answered %d" % status)
+        return host, data.get("photos", [])
+    raise ConnectionError("album listing kept redirecting")
+
+
+def best_derivative(item):
+    """The largest still image the album offers for this item."""
+    best, best_area = None, -1
+    for derivative in item.get("derivatives", {}).values():
+        try:
+            area = int(derivative.get("width", 0)) * int(derivative.get("height", 0))
+        except (TypeError, ValueError):
+            area = 0
+        if derivative.get("checksum") and area > best_area:
+            best, best_area = derivative, area
+    return best
+
+
+def created_at(item):
+    stamp = item.get("dateCreated") or item.get("batchDateCreated") or ""
+    try:
+        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def fetch(url, part, tries=3):
+    wait = 2
+    for attempt in range(1, tries + 1):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
+            with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
+                while True:
+                    chunk = response.read(1 << 16)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+            return
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            if attempt == tries:
+                raise ConnectionError(type(error).__name__)
+            time.sleep(wait)
+            wait *= 3
+
+
+def kind_of(path):
+    with open(path, "rb") as handle:
+        head = handle.read(8)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    return None
+
+
+def sync(config, dry_run=False):
+    token = token_of(config["album"])
+    folder = os.path.expanduser(config.get("photos_dir", "~/Pictures/frame"))
+    os.makedirs(folder, exist_ok=True)
+
+    host, items = list_album(token)
+    wanted, videos, unusable = {}, 0, 0
+    for item in items:
+        if item.get("mediaAssetType") == "video":
+            videos += 1
+            continue
+        guid, derivative = item.get("photoGuid", ""), best_derivative(item)
+        if not GUID.match(guid) or not derivative:
+            unusable += 1
+            continue
+        wanted[guid] = (derivative, created_at(item))
+    say("album: %d items, %d photos, %d videos skipped, %d unusable" % (len(items), len(wanted), videos, unusable))
+
+    present = {}
+    for name in os.listdir(folder):
+        if OURS.match(name) and os.path.getsize(os.path.join(folder, name)) > 0:
+            present[name.rsplit(".", 1)[0]] = name
+    missing = [guid for guid in wanted if guid not in present]
+    stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
+    say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
+    result = {"album_items": len(items), "photos": len(wanted), "videos_skipped": videos,
+              "downloaded": 0, "removed": 0, "failed": 0}
+    if dry_run:
+        return result
+
+    for start in range(0, len(missing), BATCH):
+        batch = missing[start:start + BATCH]
+        try:
+            status, answer = post("https://%s/%s/sharedstreams/webasseturls" % (host, token), {"photoGuids": batch})
+        except ConnectionError as error:
+            status, answer = 0, {}
+            say("download links not available (%s)" % error)
+        links = answer.get("items", {}) if status == 200 else {}
+        for guid in batch:
+            derivative, created = wanted[guid]
+            link = links.get(derivative["checksum"])
+            part = os.path.join(folder, guid + ".part")
+            try:
+                if not link:
+                    raise ConnectionError("no link")
+                fetch("https://%s%s" % (link["url_location"], link["url_path"]), part)
+                kind = kind_of(part)
+                if not kind:
+                    raise ValueError("not a JPEG or PNG")
+                if created:
+                    os.utime(part, (created, created))
+                os.replace(part, os.path.join(folder, "%s.%s" % (guid, kind)))
+                result["downloaded"] += 1
+            except (ConnectionError, ValueError, OSError, KeyError) as error:
+                result["failed"] += 1
+                say("skipped one photo (%s)" % error)
+                try:
+                    os.unlink(part)
+                except OSError:
+                    pass
+        say("downloaded %d of %d" % (result["downloaded"], len(missing)))
+
+    for name in stale:
+        try:
+            os.unlink(os.path.join(folder, name))
+            result["removed"] += 1
+        except OSError:
+            pass
+    for name in os.listdir(folder):
+        if name.endswith(".part"):
+            try:
+                os.unlink(os.path.join(folder, name))
+            except OSError:
+                pass
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--config", default=os.path.join(config_home(), "picture-frame", "config.json"))
+    parser.add_argument("--dry-run", action="store_true", help="list what would change, download and delete nothing")
+    args = parser.parse_args()
+
+    try:
+        with open(args.config) as handle:
+            config = json.load(handle)
+        if not config.get("album"):
+            raise ValueError("no album link in the config")
+    except (OSError, ValueError) as error:
+        say("config %s: %s" % (args.config, error))
+        return 1
+
+    state_dir = os.path.join(state_home(), "picture-frame")
+    os.makedirs(state_dir, exist_ok=True)
+    lock = open(os.path.join(state_dir, "sync.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        say("another sync is running")
+        return 0
+
+    record = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "ok": False}
+    status = 1
+    try:
+        record.update(sync(config, args.dry_run))
+        record["ok"] = record["failed"] == 0
+        status = 0 if record["ok"] else 2
+    except (ConnectionError, ValueError) as error:
+        record["error"] = str(error)
+        say("sync failed: %s" % error)
+    if not args.dry_run:
+        with open(os.path.join(state_dir, "last-sync.json"), "w") as handle:
+            json.dump(record, handle, indent=1)
+            handle.write("\n")
+    say("done: " + ", ".join("%s=%s" % pair for pair in record.items() if pair[0] != "at"))
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

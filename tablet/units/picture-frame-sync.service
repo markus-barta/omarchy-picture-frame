@@ -1,0 +1,12 @@
+[Unit]
+Description=Mirror the shared album for the picture frame
+StartLimitIntervalSec=900
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-sync.py
+# No network yet, or some photos failed: try again shortly, a few times.
+Restart=on-failure
+RestartSec=90
+Nice=10
