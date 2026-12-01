@@ -80,6 +80,7 @@ Window {
     onTChanged: if (run.running) applyTransition()
     property real driftTo: 1        // where the slow zoom of the coming photo ends
     property real driftFrom: 1
+    property real driftEnd: 1       // where the zoom of the photo on screen ends
     property double driftBegan: 0   // when the zoom of the photo on screen started, in ms
     property int driftLasts: 1      // and how long it takes, in ms
     property PhotoLayer driftCell: null
@@ -343,6 +344,8 @@ Window {
             driftTo = front.drift > 1.06 ? 1 : 1.12
         driftCell = front
         driftFrom = front.drift
+        // Its own copy: driftTo is set anew for the next photo while this one still moves.
+        driftEnd = driftTo
         driftBegan = Date.now()
         driftLasts = (prefs.auto ? Math.max(6, prefs.seconds) : 30) * 1000 + 2500
         drifter.start()
@@ -355,7 +358,7 @@ Window {
             return
         }
         const done = Math.min(1, (Date.now() - driftBegan) / driftLasts)
-        driftCell.drift = driftFrom + (driftTo - driftFrom) * done
+        driftCell.drift = driftFrom + (driftEnd - driftFrom) * done
         if (done >= 1)
             drifter.stop()
     }
