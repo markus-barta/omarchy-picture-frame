@@ -10,14 +10,38 @@ Item {
     property url source
     property int bound: 2048        // longest side the photo is decoded to, in real pixels
     property bool fill: false       // cover the stage (cropping) instead of fitting into it
+    // Where the faces are, as fractions of the photo: [x, y, left, top, right,
+    // bottom], the middle of the eyes and the box around all faces; [] if
+    // none are known.
+    property var face: []
+    readonly property bool hasFace: face.length === 6
     // What a transition moves:
     property real shift: 0          // sideways, in pixels
     property real zoom: 1
     property real angle: 0          // around the vertical axis
-    // The slow drift while the photo is up (Ken Burns): a zoom about a point.
+    // The slow zoom while the photo is up (Ken Burns). It turns about the
+    // eyes where faces are known, else about a point the slideshow picks.
     property real drift: 1
-    property real driftX: 0.5
-    property real driftY: 0.5
+    property real anchorX: 0.5
+    property real anchorY: 0.4
+    readonly property real originX: hasFace && width > 0
+        ? Math.max(0.05, Math.min(0.95, (photo.x + face[0] * photo.width) / width)) : anchorX
+    readonly property real originY: hasFace && height > 0
+        ? Math.max(0.05, Math.min(0.95, (photo.y + face[1] * photo.height) / height)) : anchorY
+    // How far the photo may be enlarged about that point before a face
+    // leaves the stage; 2 where no faces are known.
+    readonly property real zoomRoom: {
+        if (!hasFace || width <= 0 || height <= 0)
+            return 2
+        const left = (photo.x + face[2] * photo.width) / width, right = (photo.x + face[4] * photo.width) / width
+        const top = (photo.y + face[3] * photo.height) / height, bottom = (photo.y + face[5] * photo.height) / height
+        let most = 2
+        if (right > originX) most = Math.min(most, (1 - originX) / (right - originX))
+        if (left < originX) most = Math.min(most, originX / (originX - left))
+        if (bottom > originY) most = Math.min(most, (1 - originY) / (bottom - originY))
+        if (top < originY) most = Math.min(most, originY / (originY - top))
+        return Math.max(1, most)
+    }
     readonly property bool ready: photo.status === Image.Ready
     readonly property bool failed: photo.status === Image.Error
 
@@ -29,7 +53,7 @@ Item {
     layer.smooth: true
     layer.textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
     transform: [
-        Scale { origin.x: cell.width * cell.driftX; origin.y: cell.height * cell.driftY; xScale: cell.drift; yScale: cell.drift },
+        Scale { origin.x: cell.width * cell.originX; origin.y: cell.height * cell.originY; xScale: cell.drift; yScale: cell.drift },
         Scale { origin.x: cell.width / 2; origin.y: cell.height / 2; xScale: cell.zoom; yScale: cell.zoom },
         Rotation { origin.x: cell.width / 2; origin.y: cell.height / 2; axis { x: 0; y: 1; z: 0 } angle: cell.angle },
         Translate { x: cell.shift }
@@ -47,16 +71,24 @@ Item {
     }
     Image {
         id: photo
-        // Placed by hand. Fitted, it is centred. Filling, a photo that is
-        // too tall loses more at the bottom than at the top: heads are
-        // usually in the upper part.
+        // Placed by hand. Fitted, it is centred. Filling, the part that shows
+        // is the one around the faces; where none are known, a photo that is
+        // too tall loses more at the bottom than at the top, where heads
+        // usually are.
         readonly property real shape: implicitHeight > 0 ? implicitWidth / implicitHeight : 1
         readonly property bool wider: shape > cell.width / Math.max(1, cell.height)
         readonly property bool byWidth: cell.fill ? !wider : wider
+        function placed(room, size, middle, otherwise) {
+            if (size <= room)
+                return (room - size) / 2
+            if (!cell.hasFace)
+                return (room - size) * otherwise
+            return Math.max(room - size, Math.min(0, room / 2 - middle * size))
+        }
         width: byWidth ? cell.width : cell.height * shape
         height: byWidth ? cell.width / shape : cell.height
-        x: (cell.width - width) / 2
-        y: (cell.height - height) * (cell.fill && height > cell.height ? 0.3 : 0.5)
+        x: placed(cell.width, width, cell.hasFace ? (cell.face[2] + cell.face[4]) / 2 : 0.5, 0.5)
+        y: placed(cell.height, height, cell.hasFace ? (cell.face[3] + cell.face[5]) / 2 : 0.5, 0.3)
         source: cell.source
         sourceSize: Qt.size(cell.bound, cell.bound)
         fillMode: Image.Stretch

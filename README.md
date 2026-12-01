@@ -23,10 +23,10 @@ Settings:
 
 | Setting | Choices |
 | --- | --- |
-| Anzeige (display) | Fit, or fill the screen. Filling keeps the upper part of a tall photo, where heads usually are. |
+| Anzeige (display) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
 | Wechsel (change) | Off, or every 5 s to 15 min |
 | Übergang (transition) | None, fade, slide, zoom, flip, random |
-| Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns) |
+| Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns). Where faces are known it turns about the eyes and stops before a face would leave the screen. |
 | Reihenfolge (order) | Random, or by date |
 | Datum (date) | Off, year, month or day the photo was taken, small in a corner; "Dezent" shows it at half strength |
 | Nacht (night) | Off, or hours during which the screen is dimmed to a chosen brightness; it returns to the day's brightness in the morning |
@@ -76,6 +76,25 @@ tablet is kept). For another album, run it with the new link.
 Needs on the tablet: Qt 6 with `qml6` (qt6-declarative), Python 3, systemd
 user services, a wlroots compositor. Omarchy A has all of these.
 
+### Faces (optional)
+
+```sh
+./install.sh tablet@172.16.42.1 --faces
+```
+
+With `--faces` the tablet also finds the faces in the photos, so that the
+slow zoom and the cropping keep them in view. Everything happens on the
+tablet; no photo leaves it.
+
+- It downloads OpenCV from PyPI into a Python environment of its own,
+  `~/.local/share/picture-frame-faces` (about 60 MB). Without `--faces`
+  nothing is downloaded and the frame works as before.
+- After each sync, new photos are looked at once, at the lowest priority, in
+  all four quarter turns (babies get photographed lying down). The result is
+  `~/.local/state/picture-frame/focus.json`.
+- With several people in a photo the zoom turns about the middle of all
+  eyes, and it goes no further than every face stays on screen.
+
 ## What runs
 
 | Part | What it does |
@@ -83,6 +102,7 @@ user services, a wlroots compositor. Omarchy A has all of these.
 | `frame-sync.py` | Mirrors the album into `~/Pictures/frame`: downloads new photos, removes those that left the album. Python standard library only. |
 | `picture-frame-sync.timer` | Runs the sync 45 s after login and 15 minutes after each run |
 | `picture-frame-sync.path` | Runs the sync when the frame asks for it |
+| `frame-faces.py`, `picture-frame-faces.service` | Optional: finds the faces in new photos after a sync |
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
 
@@ -137,6 +157,10 @@ The date caption is set in Cormorant Garamond Italic by Christian Thalmann,
 shipped in `tablet/fonts/` under the SIL Open Font License
 (`tablet/fonts/OFL.txt`).
 
+Faces are found with the YuNet model by Shiqi Yu and others, from the OpenCV
+model zoo, shipped in `tablet/models/` under the MIT licence
+(`tablet/models/LICENSE-yunet.txt`).
+
 ## Licence
 
 Copyright (C) 2026 Markus Barta
@@ -146,5 +170,5 @@ the terms of the GNU Affero General Public License, version 3, as published by
 the Free Software Foundation (AGPL-3.0-only). It comes without any warranty.
 The full text is in [LICENSE](LICENSE).
 
-The font in `tablet/fonts/` is not part of that: it stays under the SIL Open
-Font License, see above.
+The font in `tablet/fonts/` and the model in `tablet/models/` are not part of
+that: they stay under their own licences, see above.
