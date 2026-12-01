@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // One photo. When it is fitted into the stage, a soft, dimmed enlargement of
 // itself lies behind it, so photos of another shape don't sit on black bars.
 import QtQuick

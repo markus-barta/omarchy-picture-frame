@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Mirror the photos of one public iCloud shared album into a local folder.
 
 No Apple login is involved: a shared album with "Public Website" switched on

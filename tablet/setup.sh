@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
 # Wire the picture frame into this user's session. No root. Safe to run again.
 # Run on the tablet by install.sh, with the album link as one line on stdin
 # (an empty line keeps the link already in the config).

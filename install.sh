@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Install or update the picture frame on a tablet over ssh. User-level only:
 # everything lands in that user's home, nothing needs root.
 #

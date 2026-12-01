@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Picture frame: shows the photos of one folder full screen, one after the
 // other. Tap the left or right edge (or swipe) for the previous or next
 // photo; tap the middle for the controls, and from there the settings.

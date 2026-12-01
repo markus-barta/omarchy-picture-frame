@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+// SPDX-License-Identifier: AGPL-3.0-only
 // The frame's icons, drawn as lines in a 28 x 28 box.
 import QtQuick
 import QtQuick.Shapes

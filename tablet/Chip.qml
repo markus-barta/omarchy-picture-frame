@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // A choice or an action in the settings: one of a row is the selected one.
 import QtQuick
 
