@@ -31,19 +31,31 @@ Window {
         property string effect: "fade"    // none, fade, slide, zoom, flip, random
         property string date: "off"       // off, year, month, day
         property bool motion: false       // slow zoom while a photo is up (Ken Burns)
+        property bool dateFaint: false    // the date caption at half strength
+        property string night: "off"      // off, or the hours it lasts, as "22-7"
+        property real nightLevel: 0.18    // brightness slider position during the night
+        property real dayLevel: -1        // the position to return to in the morning; -1: not known
+        property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
     readonly property string stateDir: home + "/.local/state/picture-frame"
-    readonly property url photosUrl: {
+    // What the launcher passes after "--", as name=value.
+    function given(name) {
         const args = Qt.application.arguments
         for (let i = args.length - 1; i > 0; i--) {
-            if (args[i].startsWith("/") && !args[i].endsWith(".qml"))
-                return "file://" + args[i]
+            if (args[i].startsWith(name + "="))
+                return args[i].substring(name.length + 1)
         }
-        return StandardPaths.writableLocation(StandardPaths.PicturesLocation) + "/frame"
+        return ""
     }
+    readonly property url photosUrl: given("photos") !== ""
+        ? "file://" + given("photos")
+        : StandardPaths.writableLocation(StandardPaths.PicturesLocation) + "/frame"
+    // The battery and the backlight of the tablet in /sys, or "" where there is none.
+    readonly property string batteryDir: given("battery")
+    readonly property string backlightDir: given("backlight")
     // Photos are decoded no larger than the screen's longer side in real pixels.
     readonly property int pixelBound: Math.max(64, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio))
 
@@ -67,12 +79,27 @@ Window {
     property real t: 0
     onTChanged: if (run.running) applyTransition()
     property real driftTo: 1        // where the slow zoom of the coming photo ends
+    property real driftFrom: 1
+    property double driftBegan: 0   // when the zoom of the photo on screen started, in ms
+    property int driftLasts: 1      // and how long it takes, in ms
+    property PhotoLayer driftCell: null
+    readonly property bool nightNow: prefs.nightOn
     property string undoUrl: ""     // the photo just left out, while it can be taken back
+    property int batteryPercent: -1 // -1: not known
+    property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
+    property string batteryLeft: ""     // "noch ca. 5 h" while on battery
+    property var drain: []          // the last discharge currents, to steady that estimate
+    property int brightnessMax: 0
+    property real brightnessAt: 1   // the slider, 0 to 1
+    property int brightnessRaw: 0
+    property bool brightnessWaiting: false
 
     readonly property var hiddenList: all.filter((url) => hidden[nameOf(url)] === true)
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
+        readBattery()
+        readBrightness()
         try {
             const names = JSON.parse(prefs.hidden), set = {}
             for (const name of names) set[name] = true
@@ -314,11 +341,23 @@ Window {
         }
         if (front.drift === driftTo)
             driftTo = front.drift > 1.06 ? 1 : 1.12
-        drifter.target = front
-        drifter.from = front.drift
-        drifter.to = driftTo
-        drifter.duration = (prefs.auto ? Math.max(6, prefs.seconds) : 30) * 1000 + 2500
+        driftCell = front
+        driftFrom = front.drift
+        driftBegan = Date.now()
+        driftLasts = (prefs.auto ? Math.max(6, prefs.seconds) : 30) * 1000 + 2500
         drifter.start()
+    }
+    // A zoom this slow needs no more than a dozen steps a second; drawing it
+    // at the screen's rate kept the whole tablet busy (about 3 W on an iPad mini 4).
+    function driftStep() {
+        if (!driftCell) {
+            drifter.stop()
+            return
+        }
+        const done = Math.min(1, (Date.now() - driftBegan) / driftLasts)
+        driftCell.drift = driftFrom + (driftTo - driftFrom) * done
+        if (done >= 1)
+            drifter.stop()
     }
     function setMotion(on) {
         prefs.motion = on
@@ -338,11 +377,154 @@ Window {
 
     function open(what) {
         osd = what
-        if (what === "bar") hideBar.restart(); else hideBar.stop()
+        if (what === "bar") { hideBar.restart(); readBattery(); readBrightness() } else hideBar.stop()
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
     }
     function touched() { if (osd === "bar") hideBar.restart() }
+
+    function readFile(path, then) {
+        const request = new XMLHttpRequest()
+        request.onreadystatechange = function() {
+            if (request.readyState === XMLHttpRequest.DONE)
+                then(request.responseText || "")
+        }
+        request.open("GET", "file://" + path)
+        request.send()
+    }
+
+    // ---- battery ----
+
+    function readBattery() {
+        if (batteryDir === "")
+            return
+        readFile(batteryDir + "/uevent", function(text) {
+            const values = {}
+            for (const line of text.split("\n")) {
+                const at = line.indexOf("=")
+                if (at > 0)
+                    values[line.substring(0, at).replace("POWER_SUPPLY_", "")] = line.substring(at + 1)
+            }
+            const percent = parseInt(values.CAPACITY)
+            if (isNaN(percent)) {
+                batteryPercent = -1
+                return
+            }
+            batteryPercent = percent
+            const status = values.STATUS || ""
+            batteryState = status === "Discharging" ? "discharging" : status === "Charging" ? "charging"
+                : status === "Full" ? "full" : "idle"
+            if (batteryState !== "discharging") {
+                drain = []
+                batteryLeft = ""
+                return
+            }
+            // The time left, from the charge and the mean of the last currents:
+            // one reading jumps with every change of the picture.
+            const current = Math.abs(parseInt(values.CURRENT_NOW))
+            if (current > 0) {
+                const recent = drain.slice(-9)
+                recent.push(current)
+                drain = recent
+            }
+            const charge = parseInt(values.CHARGE_NOW)
+            let minutes = 0
+            if (charge > 0 && drain.length) {
+                let sum = 0
+                for (const one of drain) sum += one
+                minutes = charge / (sum / drain.length) * 60
+            } else if (parseInt(values.TIME_TO_EMPTY_NOW) > 0) {
+                minutes = parseInt(values.TIME_TO_EMPTY_NOW) / 60
+            }
+            if (minutes <= 0) {
+                batteryLeft = ""
+            } else if (minutes >= 90) {
+                const hours = Math.round(minutes / 30) / 2
+                batteryLeft = "noch ca. " + (hours % 1 === 0 ? hours.toFixed(0) : hours.toFixed(1).replace(".", ",")) + " h"
+            } else {
+                batteryLeft = "noch ca. " + Math.max(5, Math.round(minutes / 5) * 5) + " min"
+            }
+        })
+    }
+    readonly property string batteryLine: batteryPercent < 0 ? ""
+        : batteryState === "full" ? "Akku voll"
+        : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt"
+            : batteryState === "idle" ? " · am Netz"
+            : batteryLeft !== "" ? " · " + batteryLeft : "")
+
+    // ---- brightness ----
+
+    // The slider is finer at the dark end: position p gives 2 + 98 p² percent.
+    function readBrightness() {
+        if (backlightDir === "")
+            return
+        readFile(backlightDir + "/max_brightness", function(text) {
+            const top = parseInt(text)
+            if (isNaN(top) || top <= 0)
+                return
+            brightnessMax = top
+            readFile(backlightDir + "/brightness", function(now) {
+                const raw = parseInt(now)
+                if (isNaN(raw) || brightnessGap.running)
+                    return
+                brightnessAt = Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                checkNight()
+            })
+        })
+    }
+    function setBrightness(position) {
+        if (brightnessMax <= 0)
+            return
+        brightnessAt = Math.max(0, Math.min(1, position))
+        brightnessRaw = Math.max(1, Math.round(brightnessMax * (2 + 98 * brightnessAt * brightnessAt) / 100))
+        if (brightnessGap.running) {
+            brightnessWaiting = true
+            return
+        }
+        writeBrightness()
+        brightnessGap.start()
+    }
+    // ---- day and night ----
+
+    function isNight() {
+        const hours = prefs.night.split("-")
+        if (hours.length !== 2)
+            return false
+        const from = parseInt(hours[0]), to = parseInt(hours[1]), now = new Date()
+        const hour = now.getHours() + now.getMinutes() / 60
+        return from > to ? (hour >= from || hour < to) : (hour >= from && hour < to)
+    }
+    // Dims at the start of the night and returns to the day's brightness in the morning.
+    function checkNight() {
+        if (brightnessMax <= 0)
+            return
+        const night = isNight()
+        if (night === prefs.nightOn)
+            return
+        prefs.nightOn = night
+        if (night) {
+            // Started in the night already dimmed, the day's brightness is the one kept before.
+            prefs.dayLevel = brightnessAt
+            setBrightness(prefs.nightLevel)
+        } else {
+            setBrightness(prefs.dayLevel >= 0 ? prefs.dayLevel : 1)
+        }
+    }
+    function setNight(hours) {
+        prefs.night = hours
+        checkNight()
+    }
+    function setNightLevel(position) {
+        prefs.nightLevel = position
+        if (nightNow)
+            setBrightness(position)
+    }
+
+    function writeBrightness() {
+        const request = new XMLHttpRequest()
+        request.open("PUT", "file://" + backlightDir + "/brightness")
+        request.send(String(brightnessRaw))
+    }
 
     // The sync runs as its own service; a request file starts it, and its
     // last result is read back from where it writes it.
@@ -403,7 +585,15 @@ Window {
     Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
     Timer { id: syncPoll; interval: 3000; repeat: true; onTriggered: win.readSync() }
     Timer { id: undoTimer; interval: 7000; onTriggered: win.undoUrl = "" }
-    NumberAnimation { id: drifter; property: "drift" }
+    Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
+    // The backlight is written at most every 50 ms while the slider moves.
+    Timer {
+        id: brightnessGap
+        interval: 50
+        onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
+    }
+    Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
+    Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
     NumberAnimation {
         id: run
@@ -435,12 +625,14 @@ Window {
 
         Keys.onLeftPressed: win.previous()
         Keys.onRightPressed: win.next()
+        Keys.onUpPressed: win.setBrightness(win.brightnessAt + 0.1)
+        Keys.onDownPressed: win.setBrightness(win.brightnessAt - 0.1)
         Keys.onSpacePressed: win.setAuto(!prefs.auto)
         Keys.onEscapePressed: win.osd === "" ? Qt.quit() : win.open("")
         Keys.onReturnPressed: win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "")
         // With a keyboard attached: R turn, H leave this photo out, U show the
         // last one left out again, L the list of those, F fit or fill,
-        // D date, E transition, M motion, S sync now.
+        // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness.
         Keys.onPressed: (event) => {
             const cycle = (list, value) => list[(list.indexOf(value) + 1) % list.length]
             if (event.key === Qt.Key_R) prefs.rotation = (prefs.rotation + 90) % 360
@@ -452,6 +644,7 @@ Window {
             else if (event.key === Qt.Key_E) prefs.effect = cycle(["none", "fade", "slide", "zoom", "flip", "random"], prefs.effect)
             else if (event.key === Qt.Key_S) win.requestSync()
             else if (event.key === Qt.Key_M) win.setMotion(!prefs.motion)
+            else if (event.key === Qt.Key_N) win.setNight(cycle(["off", "20-6", "21-7", "22-7", "23-7"], prefs.night))
         }
 
         // The two photos of a change swap which one lies on top; that order
@@ -486,14 +679,14 @@ Window {
             visible: caption.text !== ""
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.42) }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, prefs.dateFaint ? 0.2 : 0.42) }
             }
         }
         Text {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             text: win.wanted === "" ? win.dateText(win.currentUrl) : ""
-            opacity: text === "" ? 0 : 0.92
+            opacity: text === "" ? 0 : prefs.dateFaint ? 0.5 : 0.92
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
@@ -533,9 +726,32 @@ Window {
             Behavior on opacity { NumberAnimation { duration: 250 } }
         }
 
+        // On battery and getting low: the one thing shown without being asked.
+        Row {
+            anchors { right: parent.right; top: parent.top; rightMargin: 24; topMargin: 20 }
+            spacing: 6
+            readonly property bool low: win.batteryState === "discharging" && win.batteryPercent >= 0 && win.batteryPercent < 20
+            readonly property bool veryLow: low && win.batteryPercent < 10
+            opacity: low ? (veryLow ? 0.96 : 0.62) : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+            Glyph {
+                kind: "battery"
+                level: Math.max(0.08, win.batteryPercent / 100)
+                ink: parent.veryLow ? "#FF8F7E" : "#F4F4F4"
+            }
+            Text {
+                height: 28; verticalAlignment: Text.AlignVCenter
+                text: win.batteryPercent + " %"
+                color: parent.veryLow ? "#FF8F7E" : "#F4F4F4"
+                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                font.family: "Adwaita Sans"; font.pixelSize: 14
+            }
+        }
+
         // Just left a photo out: a few seconds to take that back.
         Rectangle {
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: win.osd === "bar" ? 150 : 34 }
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: win.osd === "bar" ? bar.height + 46 : 34 }
             width: undoRow.width + 14; height: 54; radius: 27
             color: Qt.rgba(0.07, 0.07, 0.08, 0.82)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
@@ -560,17 +776,65 @@ Window {
         Item {
             id: bar
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 34 }
-            width: pill.width; height: pill.height + 28
+            width: pill.width; height: pill.height + 28 + (dimmer.visible ? dimmer.height + 10 : 0)
             opacity: win.osd === "bar" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-            Text {
-                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
-                text: win.order.length ? (win.pos + 1) + " / " + win.order.length : ""
-                color: Qt.rgba(1, 1, 1, 0.66)
-                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
-                font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
+            // Where you are in the album, and how the battery is doing.
+            Rectangle {
+                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: -6 }
+                visible: status.text !== ""
+                width: status.implicitWidth + 28; height: 26; radius: 13
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.62)
+                Text {
+                    id: status
+                    anchors.centerIn: parent
+                    text: (win.order.length ? (win.pos + 1) + " / " + win.order.length : "")
+                        + (win.order.length && win.batteryLine !== "" ? "   ·   " : "") + win.batteryLine
+                    color: Qt.rgba(1, 1, 1, 0.84)
+                    font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
+                }
+            }
+            // Brightness: drag along the line.
+            Rectangle {
+                id: dimmer
+                anchors { bottom: pill.top; bottomMargin: 10 }
+                visible: win.brightnessMax > 0
+                width: pill.width; height: 48; radius: 24
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.78)
+                border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+                Glyph { id: sun; kind: "sun"; x: 18; anchors.verticalCenter: parent.verticalCenter }
+                Item {
+                    id: track
+                    anchors { left: sun.right; leftMargin: 14; right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
+                    height: parent.height
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width; height: 4; radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.22)
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width * win.brightnessAt; height: 4; radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.92)
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: parent.width * win.brightnessAt - width / 2
+                        width: 22; height: 22; radius: 11
+                        color: "#F4F4F4"
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    preventStealing: true
+                    function follow(mouse) { win.setBrightness((mouse.x - track.x) / track.width) }
+                    onPressed: (mouse) => { hideBar.stop(); follow(mouse) }
+                    onPositionChanged: (mouse) => follow(mouse)
+                    onReleased: { if (win.nightNow) prefs.nightLevel = win.brightnessAt; win.touched() }
+                    onCanceled: win.touched()
+                }
             }
             Rectangle {
                 id: pill
@@ -600,8 +864,9 @@ Window {
         Rectangle {
             id: sheet
             anchors.centerIn: parent
-            width: Math.min(stage.width - 40, 700)
+            width: Math.min(stage.width - 40, 860)
             height: options.height + 44
+            scale: Math.min(1, (stage.height - 24) / height)
             radius: 26
             color: Qt.rgba(0.07, 0.07, 0.08, 0.9)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
@@ -683,6 +948,41 @@ Window {
                                 label: modelData[1]
                                 selected: prefs.date === modelData[0]
                                 onTapped: prefs.date = modelData[0]
+                            }
+                        }
+                        Item { width: 6; height: 42 }
+                        Chip { label: "Dezent"; selected: prefs.dateFaint; onTapped: prefs.dateFaint = !prefs.dateFaint }
+                    }
+                }
+                Row {
+                    visible: win.brightnessMax > 0
+                    Heading { text: "Nacht" }
+                    Flow {
+                        width: options.room; spacing: 8
+                        Repeater {
+                            model: [["off", "Aus"], ["20-6", "20–6 Uhr"], ["21-7", "21–7 Uhr"], ["22-7", "22–7 Uhr"], ["23-7", "23–7 Uhr"]]
+                            Chip {
+                                required property var modelData
+                                label: modelData[1]
+                                selected: prefs.night === modelData[0]
+                                onTapped: win.setNight(modelData[0])
+                            }
+                        }
+                    }
+                }
+                Row {
+                    visible: win.brightnessMax > 0 && prefs.night !== "off"
+                    Heading { text: "Nachthelligkeit" }
+                    Flow {
+                        width: options.room; spacing: 8
+                        Repeater {
+                            model: [2, 5, 10, 20]
+                            Chip {
+                                required property int modelData
+                                readonly property real position: Math.sqrt((modelData - 2) / 98)
+                                label: modelData + " %"
+                                selected: Math.abs(prefs.nightLevel - position) < 0.03
+                                onTapped: win.setNightLevel(position)
                             }
                         }
                     }

@@ -17,7 +17,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | Touch | Does |
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
-| Tap the middle | The bar: previous, pause or play, next, leave this photo out, settings, close |
+| Tap the middle | The bar: previous, pause or play, next, leave this photo out, settings, close. Above it a brightness slider, and a line with the place in the album and the battery (percent, and the time left while on battery). |
 
 Settings:
 
@@ -28,7 +28,8 @@ Settings:
 | Übergang (transition) | None, fade, slide, zoom, flip, random |
 | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns) |
 | Reihenfolge (order) | Random, or by date |
-| Datum (date) | Off, year, month or day the photo was taken, small in a corner |
+| Datum (date) | Off, year, month or day the photo was taken, small in a corner; "Dezent" shows it at half strength |
+| Nacht (night) | Off, or hours during which the screen is dimmed to a chosen brightness; it returns to the day's brightness in the morning |
 | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Ausgeblendet (left out) | The photos you left out; tap one to show it again |
 | Album | Sync now, and the result of the last sync |
@@ -38,8 +39,11 @@ The texts on screen are German.
 The orientation setting exists because display rotation does not work on
 every tablet under Omarchy A: the app turns its own picture instead.
 
-With a keyboard: arrows, Space (change on or off), Return (bar, then
-settings), Esc, `R` turn, `H` leave out, `U` take that back, `L` the list of
+Nothing else is shown on the photo, with one exception: on battery below
+20 % a small battery mark appears in a corner.
+
+With a keyboard: Left and Right, Up and Down (brightness), Space (change on
+or off), Return (bar, then settings), Esc, `N` night hours, `R` turn, `H` leave out, `U` take that back, `L` the list of
 those, `F` fit or fill, `D` date, `E` transition, `M` motion, `S` sync.
 
 ## The album
@@ -118,8 +122,14 @@ and moves the app folder aside. Photos and settings stay.
   does not see the session's graphics settings by itself, so
   `picture-frame start` hands a fixed list of them over. Without them it
   falls back to software drawing and needs about twice the memory.
-- Ken Burns motion animates all the time: on the iPad mini 4 it took about a
-  quarter of one CPU core, against none for a still photo.
+- Ken Burns motion is drawn in a dozen steps a second, not at the screen's
+  rate. On the iPad mini 4 the whole tablet then drew about 0.5 W more than
+  with a still photo; drawn at the screen's rate it was about 3 W more.
+- Brightness is set by writing the backlight in `/sys` directly, which needs
+  the user to be allowed to (group `video` on Omarchy A). Without that, or
+  without a battery, those controls do not appear. There is no light sensor
+  on the iPad mini 4 under Omarchy A, hence night hours instead of automatic
+  brightness.
 
 ## Credits
 

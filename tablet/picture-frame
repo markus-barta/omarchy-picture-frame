@@ -70,7 +70,17 @@ mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
 
 child=
 trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; exit 0' TERM INT
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "$photos" &
+# The battery of the tablet, and its backlight where this user may set it.
+battery=
+for supply in /sys/class/power_supply/*; do
+    if [ "$(cat "$supply/type" 2>/dev/null)" = Battery ]; then battery=$supply; break; fi
+done
+backlight=
+for light in /sys/class/backlight/*; do
+    if [ -w "$light/brightness" ] && [ -r "$light/max_brightness" ]; then backlight=$light; break; fi
+done
+
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" &
 child=$!
 wait "$child"
 status=$?
