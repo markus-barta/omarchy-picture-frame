@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
 # The picture frame.
 #   picture-frame [start]   hand the session's graphics settings to the service and start it
 #   picture-frame stop      end it

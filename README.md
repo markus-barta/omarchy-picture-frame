@@ -127,4 +127,14 @@ The date caption is set in Cormorant Garamond Italic by Christian Thalmann,
 shipped in `tablet/fonts/` under the SIL Open Font License
 (`tablet/fonts/OFL.txt`).
 
-The code in this repository has no licence yet.
+## Licence
+
+Copyright (C) 2026 Markus Barta
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation (AGPL-3.0-only). It comes without any warranty.
+The full text is in [LICENSE](LICENSE).
+
+The font in `tablet/fonts/` is not part of that: it stays under the SIL Open
+Font License, see above.

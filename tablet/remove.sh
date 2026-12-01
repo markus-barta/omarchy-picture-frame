@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
 # Take the picture frame out of this user's session again. No root.
 # The photos (~/Pictures/frame) and the settings (~/.config/picture-frame)
 # stay; the app folder is moved aside, not deleted.
