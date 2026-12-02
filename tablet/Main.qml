@@ -36,6 +36,7 @@ Window {
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.18    // brightness slider position during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
+        property real dimAt: -1           // the brightness set, where it is darker than the backlight goes; -1: it is not
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
         property string albumView: "months"   // the album overview: months, tiles or plain
@@ -59,17 +60,6 @@ Window {
     // The battery and the backlight of the tablet in /sys, or "" where there is none.
     readonly property string batteryDir: given("battery")
     readonly property string backlightDir: given("backlight")
-    // Where the level that is set is noted while the backlight is held up
-    // for the controls (see "floorAt"), or "": the launcher puts it back if
-    // the frame ends in that state, and so does the next start.
-    readonly property string heldFile: given("held")
-    // The note is a settings file of its own, because such a file is
-    // replaced as a whole on every change and never stands half written. It
-    // is made only where the launcher named a file for it, and holds one
-    // value, "raw": the backlight value that is set, 0 while nothing is held.
-    property Settings hold: null
-    Component { id: holdMaker; Settings {} }
-    property int heldRaw: 0         // what the note says
     // Photos are decoded no larger than the screen's longer side in real pixels.
     readonly property int pixelBound: Math.max(64, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio))
 
@@ -145,7 +135,7 @@ Window {
 
     Component.onCompleted: {
         readBattery()
-        recoverBrightness()
+        readBrightness()
         readFocus()
         try {
             const names = JSON.parse(prefs.hidden), set = {}
@@ -579,12 +569,22 @@ Window {
                 return
             brightnessMax = top
             readFile(backlightDir + "/brightness", function(now) {
-                const raw = recovered > 0 ? Math.min(recovered, top) : parseInt(now)
-                recovered = 0
-                // While the backlight is held up for the controls it does not say what is set.
-                if (isNaN(raw) || brightnessGap.running || lifted || veiled)
+                const raw = parseInt(now)
+                if (isNaN(raw) || brightnessGap.running)
                     return
-                brightnessAt = Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
+                if (atFloor && prefs.dimAt >= 0 && prefs.dimAt < floorAt) {
+                    // The backlight stands where the frame keeps it for a darker setting: that setting holds.
+                    brightnessAt = prefs.dimAt
+                } else {
+                    // What the backlight says, as set by the frame or from outside it.
+                    brightnessAt = atFloor ? floorAt : Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                    prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+                    // Set darker from outside than the controls can be seen at:
+                    // the backlight comes up to the floor and the veil takes over.
+                    if (brightnessAt < floorAt)
+                        applyBrightness()
+                }
                 checkNight()
             })
         })
@@ -593,15 +593,13 @@ Window {
         if (brightnessMax <= 0)
             return
         brightnessAt = Math.max(0, Math.min(1, position))
+        prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
         applyBrightness()
     }
     function applyBrightness() {
         if (brightnessMax <= 0)
             return
-        const shown = lifted ? Math.max(brightnessAt, floorAt) : brightnessAt
-        brightnessRaw = Math.max(1, Math.round(brightnessMax * percentAt(shown) / 100))
-        if (lifted)
-            noteLater.restart()
+        brightnessRaw = rawAt(Math.max(brightnessAt, floorAt))
         if (brightnessGap.running) {
             brightnessWaiting = true
             return
@@ -609,42 +607,19 @@ Window {
         writeBrightness()
         brightnessGap.start()
     }
-    // What a slider position means in percent of the backlight.
+    // What a slider position means in percent of the backlight, and as its value.
     function percentAt(position) { return 2 + 98 * position * position }
+    function rawAt(position) { return Math.max(1, Math.round(brightnessMax * percentAt(position) / 100)) }
 
-    // The controls must stay visible however dark the photo is set. Below
-    // this slider position the backlight is held at it while any of them is
-    // shown, and a veil over the photo does the rest of the darkening; with
-    // the controls away the backlight itself goes down again.
+    // The controls must stay visible however dark the photo is set. So the
+    // backlight never goes below the middle of the rail: for a darker
+    // setting it stays there and a veil over the photo does the rest. The
+    // backlight then no longer tells the setting, which is kept in the
+    // settings as "dimAt".
     readonly property real floorAt: 0.5
-    property bool veiled: false     // the veil is drawn
-    property bool lifted: false     // the backlight is held up
-    readonly property bool wantLift: osd !== "" && brightnessMax > 0 && brightnessAt < floorAt
     // Pixel values scale with a power of the light they give, hence the root.
-    readonly property real veil: veiled && brightnessAt < floorAt
+    readonly property real veil: brightnessMax > 0 && brightnessAt < floorAt
         ? 1 - Math.pow(percentAt(brightnessAt) / percentAt(floorAt), 1 / 2.2) : 0
-    // Quitting from the controls hands the screen back at the brightness that
-    // is set, not at the one held for them: the next start reads it from there.
-    function leave() {
-        if (!lifted && !veiled) {
-            Qt.quit()
-            return
-        }
-        osd = ""
-        leaveGap.start()
-    }
-    // The veil goes on before the backlight rises and off after it has
-    // fallen, so the photo never flashes.
-    onWantLiftChanged: {
-        raiseTries = 0
-        if (wantLift) {
-            veiled = true
-        } else {
-            lifted = false
-            applyBrightness()
-        }
-        liftGap.restart()
-    }
     // ---- day and night ----
 
     function isNight() {
@@ -682,74 +657,9 @@ Window {
     }
 
     function writeBrightness() {
-        const raw = brightnessRaw, set = !lifted
         const request = new XMLHttpRequest()
-        request.onreadystatechange = function() {
-            // The level that is set has gone out: once it is seen to be there, the note can go.
-            if (request.readyState === XMLHttpRequest.DONE && set && win.heldRaw !== 0)
-                win.confirmSet(raw)
-        }
         request.open("PUT", "file://" + backlightDir + "/brightness")
-        request.send(String(raw))
-    }
-    function confirmSet(raw) {
-        readFile(backlightDir + "/brightness", function(now) {
-            if (!lifted && !wantLift && parseInt(now) === raw)
-                noteSet(0)
-        })
-    }
-    // The backlight value of the level that is set.
-    function setRaw() { return Math.max(1, Math.round(brightnessMax * percentAt(brightnessAt) / 100)) }
-    // Written at once, through setValue: a property of a settings object
-    // reaches its file only half a second after it changed.
-    function noteSet(raw) {
-        if (!hold || heldRaw === raw)
-            return
-        heldRaw = raw
-        hold.setValue("raw", raw)
-        hold.sync()
-    }
-    function notedIn(text) {
-        const found = /(^|\n)raw=(\d+)/.exec(text)
-        return found ? parseInt(found[2]) : 0
-    }
-    // The backlight rises only once the note of the set level is seen on disk.
-    property int raiseTries: 0
-    function raise() {
-        if (!hold) {                // started by hand, without the launcher: nothing to note it in
-            lifted = true
-            applyBrightness()
-            return
-        }
-        noteSet(setRaw())
-        readFile(heldFile, function(text) {
-            if (!wantLift || lifted)
-                return
-            if (notedIn(text) > 0) {
-                raiseTries = 0
-                lifted = true
-                applyBrightness()
-            } else if (raiseTries < 5) {
-                raiseTries += 1
-                liftGap.restart()
-            }
-        })
-    }
-    // A run that ended while the backlight was held up left a note of the
-    // level that was set: that level goes back before anything is read.
-    property int recovered: 0
-    function recoverBrightness() {
-        if (heldFile !== "" && backlightDir !== "") {
-            hold = holdMaker.createObject(win, { location: "file://" + heldFile })
-            const left = parseInt(hold.value("raw", 0))
-            heldRaw = isNaN(left) ? 0 : Math.max(0, left)
-        }
-        if (heldRaw > 0) {
-            recovered = heldRaw
-            brightnessRaw = heldRaw
-            writeBrightness()
-        }
-        readBrightness()
+        request.send(String(brightnessRaw))
     }
 
     // The sync runs as its own service; a request file starts it, and its
@@ -827,18 +737,6 @@ Window {
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
     Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
-    Timer { id: leaveGap; interval: 400; onTriggered: Qt.quit() }
-    Timer {
-        id: liftGap
-        interval: 70
-        onTriggered: {
-            if (win.wantLift)
-                win.raise()
-            else
-                win.veiled = false
-        }
-    }
-    Timer { id: noteLater; interval: 250; onTriggered: if (win.lifted) win.noteSet(win.setRaw()) }
     Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
@@ -869,7 +767,7 @@ Window {
                 font.family: "Adwaita Sans"; font.pixelSize: 16
             }
         }
-        MouseArea { id: quitPress; anchors.fill: parent; onClicked: win.leave() }
+        MouseArea { id: quitPress; anchors.fill: parent; onClicked: Qt.quit() }
     }
 
     // ---- the stage, turned as a whole ----
@@ -957,7 +855,7 @@ Window {
         }
 
         // Touch: edges change the photo, the middle brings the controls.
-        // Darkens the photo while the backlight is held up for the controls.
+        // Darkens the photo where it is set darker than the backlight goes.
         Rectangle {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
@@ -1073,7 +971,7 @@ Window {
                     RoundButton { size: 84; kind: "album"; onActivated: win.open("album") }
                     RoundButton { size: 84; kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
                     RoundButton { size: 84; kind: "settings"; onActivated: win.open("settings") }
-                    RoundButton { size: 84; kind: "quit"; onActivated: win.leave() }
+                    RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
                 }
             }
             // Under the controls and quieter than them: where you are in the

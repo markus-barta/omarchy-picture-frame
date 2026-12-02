@@ -19,10 +19,9 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, settings, quit. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
 
-The controls stay visible however dark you set the photo: below the middle of
-the rail the backlight stays where it is while controls are shown, and the
-photo is darkened on screen instead. With the controls away the backlight
-itself goes down.
+The controls stay visible however dark you set the photo: the backlight never
+goes below the middle of the rail. For a darker setting it stays there and the
+photo itself is darkened on screen.
 
 Settings:
 

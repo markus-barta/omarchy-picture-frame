@@ -68,21 +68,8 @@ allow_idle() {
 export QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
 
-# While its controls are shown at a dark setting, the frame holds the
-# backlight up and notes the level that is set in this file (a line raw=N).
-# If the frame ends in that state (stopped, updated, crashed), that level
-# goes back here, and the note goes once it is back.
-held="$XDG_RUNTIME_DIR/picture-frame.backlight"
-restore_backlight() {
-    [ -n "$backlight" ] && [ -r "$held" ] || return 0
-    level=$(sed -n 's/^raw=\([0-9]\{1,7\}\)$/\1/p' "$held" | tail -n 1)
-    if [ -n "$level" ] && [ "$level" -gt 0 ]; then
-        printf '%s\n' "$level" > "$backlight/brightness" 2>/dev/null && : > "$held"
-    fi
-}
-
 child=
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; restore_backlight; exit 0' TERM INT
+trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -93,10 +80,9 @@ for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ] && [ -r "$light/max_brightness" ]; then backlight=$light; break; fi
 done
 
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "held=$held" &
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" &
 child=$!
 wait "$child"
 status=$?
 allow_idle
-restore_backlight
 exit "$status"
