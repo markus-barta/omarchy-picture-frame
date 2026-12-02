@@ -67,6 +67,9 @@ allow_idle() {
 # as plain files; Qt's QML runtime allows that only when told so.
 export QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
+# The folder of the small copies the sync keeps for the album overview: the
+# slideshow watches it, and a folder that is not there cannot be watched.
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/picture-frame/thumbs"
 
 child=
 trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; exit 0' TERM INT
