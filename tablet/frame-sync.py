@@ -178,10 +178,12 @@ def make_thumbs(folder, thumbs):
                 pass
     tool = shutil.which("vipsthumbnail")
     todo = [photos[guid] for guid in sorted(photos) if guid not in have]
-    if not tool or not todo:
-        return 0
     # Made in a folder beside and moved in whole, so a copy is never half there.
+    # The folder is there only while copies are made.
     fresh = os.path.join(thumbs, "new")
+    if not tool or not todo:
+        leave(fresh)
+        return 0
     os.makedirs(fresh, exist_ok=True)
     made = 0
     for start in range(0, len(todo), 20):
@@ -208,7 +210,16 @@ def make_thumbs(folder, thumbs):
             os.unlink(os.path.join(fresh, name))
         except OSError:
             pass
+    leave(fresh)
     return made
+
+
+def leave(fresh):
+    """Take the folder the small copies are made in away, if it is empty."""
+    try:
+        os.rmdir(fresh)
+    except OSError:
+        pass
 
 
 def sync(config, dry_run=False):

@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202153522.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T15:35:22Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "The story from the start",
+  "headline_de": "Die Geschichte von Anfang an",
+  "items": [
+    {
+      "pill_en": "Versions",
+      "pill_de": "Versionen",
+      "benefit_en": "The version history now goes back to the start of the project: below the versions stand five milestones from the time before them.",
+      "benefit_de": "Die Versionsgeschichte reicht jetzt bis zum Projektstart zurück: unter den Versionen stehen fünf Meilensteine aus der Zeit davor.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

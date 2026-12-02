@@ -41,8 +41,10 @@ read -r -a ssh_opts <<<"${FRAME_SSH_OPTS:-}"
 
 remote() { ssh "${ssh_opts[@]}" "$target" "$@"; }
 
-# Plain files only: no macOS metadata entries for the tablet to trip over.
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$here/tablet" -cf - . |
-    remote 'mkdir -p "$HOME/.local/share/picture-frame" && tar -C "$HOME/.local/share/picture-frame" -xf -'
+# Plain files only: no macOS metadata entries for the tablet to trip over, and
+# nothing a tool left beside the app's files (Python's compiled copies, Finder's
+# notes). Compiled copies an earlier install took along are taken away.
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --exclude '.DS_Store' -C "$here/tablet" -cf - . |
+    remote 'mkdir -p "$HOME/.local/share/picture-frame" && rm -rf "$HOME/.local/share/picture-frame/__pycache__" && tar -C "$HOME/.local/share/picture-frame" -xf -'
 # The album link and the names go over as two lines on stdin, not on a command line.
 printf '%s\n%s\n' "$album" "$names" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""

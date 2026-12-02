@@ -1,0 +1,131 @@
+{
+  "schema": "picture-frame.milestones.v1",
+  "note": "What was built before the first release, oldest first. These are milestones of the main branch, not releases: they carry no version, and none is given to them after the fact. Each names the commit on main it describes; `at` is that commit's second in UTC.",
+  "frozen": true,
+  "milestones": [
+    {
+      "at": "2026-12-01T22:18:29Z",
+      "commit": "d0be821a5b4c3f394e482c21f6637efbe630e1e4",
+      "headline_de": "Projektstart",
+      "headline_en": "The start of the project",
+      "items": [
+        {
+          "pill_de": "Bilderrahmen",
+          "pill_en": "Picture frame",
+          "benefit_de": "Ein altes iPad mini 4 unter Omarchy A zeigt die Fotos eines geteilten iCloud-Albums im Vollbild und wechselt sie von selbst.",
+          "benefit_en": "An old iPad mini 4 under Omarchy A shows the photos of a shared iCloud album full screen and changes them by itself."
+        },
+        {
+          "pill_de": "Abgleich",
+          "pill_en": "Sync",
+          "benefit_de": "Ein Abgleich spiegelt das Album ohne Apple-Konto in einen Ordner; neue Fotos kommen von selbst dazu, entfernte verschwinden.",
+          "benefit_en": "A sync mirrors the album into a folder without an Apple account; new photos arrive by themselves, removed ones go."
+        },
+        {
+          "pill_de": "Bedienung",
+          "pill_en": "Controls",
+          "benefit_de": "Tippen oder Wischen blättert vor und zurück; dazu ein Bedienfeld und Einstellungen für Wechsel, Übergang, Reihenfolge, Datum und Ausrichtung.",
+          "benefit_en": "A tap or a swipe goes back and forth; with it a bar and settings for the interval, the transition, the order, the date and the orientation."
+        }
+      ]
+    },
+    {
+      "at": "2026-12-01T22:58:53Z",
+      "commit": "c955679179bee42f7495b60a709ec08cc4d89349",
+      "headline_de": "Akku, Helligkeit und Nacht",
+      "headline_en": "Battery, brightness and night",
+      "items": [
+        {
+          "pill_de": "Akku",
+          "pill_en": "Battery",
+          "benefit_de": "Das Bedienfeld zeigt den Platz im Album und den Akkustand; bei schwachem Akku erscheint eine kleine Marke in der Ecke.",
+          "benefit_en": "The bar shows the place in the album and the battery; a small mark appears in a corner when the battery is low."
+        },
+        {
+          "pill_de": "Helligkeit",
+          "pill_en": "Brightness",
+          "benefit_de": "Ein Regler im Bedienfeld stellt die Helligkeit des Bildschirms.",
+          "benefit_en": "A slider in the bar sets the brightness of the screen."
+        },
+        {
+          "pill_de": "Nacht",
+          "pill_en": "Night",
+          "benefit_de": "Für die Nachtstunden gilt eine eigene, dunklere Helligkeit.",
+          "benefit_en": "The night hours have a darker brightness of their own."
+        },
+        {
+          "pill_de": "Bewegung",
+          "pill_en": "Motion",
+          "benefit_de": "Die langsame Bewegung im Foto (Ken Burns) läuft sparsam, damit der Akku länger hält.",
+          "benefit_en": "The slow motion within a photo (Ken Burns) runs sparingly, so the battery lasts longer."
+        }
+      ]
+    },
+    {
+      "at": "2026-12-02T07:32:20Z",
+      "commit": "0bb28355d8a82e5e5060a4588f3bec19f9382f46",
+      "headline_de": "Gesichter im Blick",
+      "headline_en": "Faces in view",
+      "items": [
+        {
+          "pill_de": "Gesichter",
+          "pill_en": "Faces",
+          "benefit_de": "Auf Wunsch findet der Rahmen die Gesichter in den Fotos; Zoom und Ausschnitt halten sie im Bild.",
+          "benefit_en": "If set up, the frame finds the faces in the photos; the zoom and the crop keep them in view."
+        },
+        {
+          "pill_de": "Datum",
+          "pill_en": "Date",
+          "benefit_de": "Das Datum blendet mit dem Fotowechsel weich aus und ein, statt zu flackern.",
+          "benefit_en": "The date fades out and in with the change of the photo instead of flickering."
+        }
+      ]
+    },
+    {
+      "at": "2026-12-02T07:49:16Z",
+      "commit": "393e39dcedaaf33202d341b6c5b5b8e675c07306",
+      "headline_de": "Das Album im Überblick",
+      "headline_en": "The album at a glance",
+      "items": [
+        {
+          "pill_de": "Album",
+          "pill_en": "Album",
+          "benefit_de": "Eine Taste im Bedienfeld zeigt alle Fotos als kleine Bilder, die ältesten zuerst; ein Tipp springt zum Foto.",
+          "benefit_en": "A button in the bar shows all photos as small pictures, oldest first; a tap goes to the photo."
+        },
+        {
+          "pill_de": "Ansichten",
+          "pill_en": "Views",
+          "benefit_de": "Monate und Jahre in drei Ansichten, die Bilder in drei Größen.",
+          "benefit_en": "Months and years in three views, the pictures in three sizes."
+        }
+      ]
+    },
+    {
+      "at": "2026-12-02T09:36:18Z",
+      "commit": "0239f76ea05bc75a20e9cc39fdbfc91cc50c4490",
+      "headline_de": "Neue Bedienung",
+      "headline_en": "New controls",
+      "items": [
+        {
+          "pill_de": "Bedienfeld",
+          "pill_en": "Bar",
+          "benefit_de": "Größere Tasten und eine Leiste am Rand für die Helligkeit.",
+          "benefit_en": "Larger buttons and a rail at the edge for the brightness."
+        },
+        {
+          "pill_de": "Einstellungen",
+          "pill_en": "Settings",
+          "benefit_de": "Die Einstellungen als Karten mit Symbolen, in einem gleichmäßigen Raster.",
+          "benefit_en": "The settings as cards with icons, in an even grid."
+        },
+        {
+          "pill_de": "Sichtbar",
+          "pill_en": "Visible",
+          "benefit_de": "Die Bedienelemente bleiben sichtbar, auch wenn das Foto sehr dunkel gestellt ist.",
+          "benefit_en": "The controls stay visible however dark the photo is set."
+        }
+      ]
+    }
+  ]
+}

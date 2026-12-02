@@ -1030,7 +1030,10 @@ Window {
     // ---- which release this is, and what each release brought ----
     // Three files that come with the app (see tools/release.py): the release
     // in force, the history to show, and how a version is drawn.
-    property var versionNotes: []       // newest first: { version, date, headline, items: [{ label, text }] }
+    // The history: the releases, newest first ({ version, date, headline,
+    // items: [{ label, text }] }), then what was built before the first of
+    // them (kind "milestone": the same without a version).
+    property var versionNotes: []
     property string versionNow: ""
     property var versionDisplay: null
     function readVersion() {
@@ -1698,7 +1701,7 @@ Window {
                         spacing: 10
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: win.versionNotes.length ? win.versionNotes[0].headline : "Bilderrahmen"
+                            text: win.versionNotes.length && win.versionNotes[0].kind !== "milestone" ? win.versionNotes[0].headline : "Bilderrahmen"
                             color: Qt.rgba(1, 1, 1, 0.6)
                             font.family: "Adwaita Sans"; font.pixelSize: 13
                         }
@@ -1775,52 +1778,76 @@ Window {
                             spacing: 12
                             Repeater {
                                 model: win.osd === "versions" ? win.versionNotes : []
-                                Rectangle {
-                                    id: entry
+                                Column {
+                                    id: slot
                                     required property var modelData
-                                    width: versionsList.width; height: entryBody.height + 28
-                                    radius: 18
-                                    color: Qt.rgba(1, 1, 1, 0.055)
-                                    border { width: 1; color: Qt.rgba(1, 1, 1, 0.07) }
-                                    Column {
-                                        id: entryBody
-                                        x: 16; y: 14
-                                        width: parent.width - 32
-                                        spacing: 6
-                                        Text {
-                                            width: parent.width
-                                            text: entry.modelData.headline
-                                            wrapMode: Text.WordWrap
-                                            color: "#FFFFFF"
-                                            font.family: serif.name; font.pixelSize: 23; font.italic: true; font.weight: Font.Medium
-                                        }
-                                        Row {
-                                            spacing: 10
+                                    required property int index
+                                    // What was built before the first release is no release
+                                    // and has no version: a milestone, under a line of its own.
+                                    readonly property bool milestone: modelData.kind === "milestone"
+                                    readonly property bool opensMilestones: milestone
+                                        && (index === 0 || win.versionNotes[index - 1].kind !== "milestone")
+                                    width: versionsList.width
+                                    spacing: 10
+                                    Text {
+                                        visible: slot.opensMilestones
+                                        topPadding: 8; leftPadding: 8
+                                        text: "VOR DER ERSTEN VERSION"
+                                        color: Qt.rgba(1, 1, 1, 0.5)
+                                        font.family: "Adwaita Sans"; font.pixelSize: 12; font.letterSpacing: 2.2; font.weight: Font.DemiBold
+                                    }
+                                    Rectangle {
+                                        width: slot.width; height: entryBody.height + 28
+                                        radius: 18
+                                        color: Qt.rgba(1, 1, 1, 0.055)
+                                        border { width: 1; color: Qt.rgba(1, 1, 1, 0.07) }
+                                        Column {
+                                            id: entryBody
+                                            x: 16; y: 14
+                                            width: parent.width - 32
+                                            spacing: 6
                                             Text {
-                                                text: entry.modelData.date
-                                                color: Qt.rgba(1, 1, 1, 0.6)
-                                                font.family: "Adwaita Sans"; font.pixelSize: 13
-                                            }
-                                            VersionStamp {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                version: entry.modelData.version
-                                                display: win.versionDisplay
-                                                size: 11
-                                                opacity: 0.8
-                                            }
-                                        }
-                                        Item { width: 1; height: 2 }
-                                        Repeater {
-                                            model: entry.modelData.items
-                                            Text {
-                                                required property var modelData
-                                                width: entryBody.width
-                                                textFormat: Text.StyledText
-                                                text: "<b>" + win.plain(modelData.label) + "</b>&nbsp;&nbsp;" + win.plain(modelData.text)
+                                                width: parent.width
+                                                text: slot.modelData.headline
                                                 wrapMode: Text.WordWrap
-                                                lineHeight: 1.15
-                                                color: Qt.rgba(1, 1, 1, 0.86)
-                                                font.family: "Adwaita Sans"; font.pixelSize: 14
+                                                color: "#FFFFFF"
+                                                font.family: serif.name; font.pixelSize: 23; font.italic: true; font.weight: Font.Medium
+                                            }
+                                            Row {
+                                                spacing: 10
+                                                Text {
+                                                    text: slot.modelData.date
+                                                    color: Qt.rgba(1, 1, 1, 0.6)
+                                                    font.family: "Adwaita Sans"; font.pixelSize: 13
+                                                }
+                                                VersionStamp {
+                                                    visible: !slot.milestone
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    version: slot.milestone ? "" : String(slot.modelData.version || "")
+                                                    display: win.versionDisplay
+                                                    size: 11
+                                                    opacity: 0.8
+                                                }
+                                                Text {
+                                                    visible: slot.milestone
+                                                    text: "Meilenstein"
+                                                    color: Qt.rgba(1, 1, 1, 0.45)
+                                                    font.family: "Adwaita Sans"; font.pixelSize: 13
+                                                }
+                                            }
+                                            Item { width: 1; height: 2 }
+                                            Repeater {
+                                                model: slot.modelData.items
+                                                Text {
+                                                    required property var modelData
+                                                    width: entryBody.width
+                                                    textFormat: Text.StyledText
+                                                    text: "<b>" + win.plain(modelData.label) + "</b>&nbsp;&nbsp;" + win.plain(modelData.text)
+                                                    wrapMode: Text.WordWrap
+                                                    lineHeight: 1.15
+                                                    color: Qt.rgba(1, 1, 1, 0.86)
+                                                    font.family: "Adwaita Sans"; font.pixelSize: 14
+                                                }
                                             }
                                         }
                                     }
