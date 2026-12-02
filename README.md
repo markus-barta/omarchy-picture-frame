@@ -38,7 +38,13 @@ Settings:
 | Nacht (night) | Abdunkeln (dim) | Off, or hours during which the screen is dimmed; it returns to the day's brightness in the morning |
 | | Helligkeit (brightness) | The position on the brightness rail during those hours: 5, 10, 20 or 30 % |
 | Album | Abgleich (sync) | Sync now, and the result of the last sync |
-| | Ausgeblendet (left out) | The photos you left out; tap one to show it again |
+| | Auswahl (choice) | Which photos are shown; "Mehr" opens its own sheet, see below |
+
+The choice sheet limits the photos to a time: the last 30 or 90 days, 12
+months or 2 years; this year or last year; this month or the days around
+today's date, both from any year; or the years you pick. A time without a
+photo in it shows all photos, and the sheet says so. The photos you left out
+are reached from there too; tap one to show it again.
 
 The Ken Burns sheet:
 
