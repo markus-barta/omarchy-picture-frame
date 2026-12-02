@@ -1,5 +1,23 @@
 [
   {
+    "version": "261202194959.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "feature",
+    "headline": "Fernbedienung",
+    "intro": "",
+    "items": [
+      {
+        "label": "Fernbedienung",
+        "text": "Einstellungen und Befehle wie „nächstes Foto“ oder „Pause“ lassen sich von einem Server im Heimnetz aus setzen; der Rahmen fragt dort selbst nach."
+      },
+      {
+        "label": "Koppeln",
+        "text": "Zum Verbinden zeigt der Rahmen in der Fußzeile der Einstellungen einen sechsstelligen Code, den man am Server vergleicht und bestätigt; ein Kennwort wird nirgends eingetippt."
+      }
+    ]
+  },
+  {
     "version": "261202153522.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",
