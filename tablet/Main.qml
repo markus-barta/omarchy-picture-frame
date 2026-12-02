@@ -37,6 +37,7 @@ Window {
         property real nightLevel: 0.1     // position on the brightness rail during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
         property real dimAt: -1           // the brightness set, where it is darker than the backlight goes; -1: it is not
+        property int brightnessScale: 1   // 2: the positions above are shares of the backlight (see carryOver)
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
         property string albumView: "months"   // the album overview: months, tiles or plain
@@ -138,6 +139,7 @@ Window {
 
     Component.onCompleted: {
         readBattery()
+        carryOver()
         readBrightness()
         readFocus()
         try {
@@ -576,9 +578,14 @@ Window {
                 if (isNaN(raw) || brightnessGap.running)
                     return
                 const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
-                if (atFloor && prefs.dimAt >= 0 && prefs.dimAt < floorAt) {
+                // Once after an update: the floor of the version before may still stand.
+                const atFloorBefore = floorBefore > 0 && Math.abs(raw - Math.max(1, Math.round(top * floorBefore))) <= 1
+                floorBefore = 0
+                if ((atFloor || atFloorBefore) && prefs.dimAt >= 0 && prefs.dimAt < floorAt) {
                     // The backlight stands where the frame keeps it for a darker setting: that setting holds.
                     brightnessAt = prefs.dimAt
+                    if (!atFloor)
+                        applyBrightness()
                 } else {
                     // What the backlight says, as set by the frame or from outside it.
                     brightnessAt = atFloor ? floorAt : Math.max(0, Math.min(1, raw / top))
@@ -612,6 +619,33 @@ Window {
     }
     // A position on the rail is that share of the backlight's range.
     function rawAt(position) { return Math.max(1, Math.round(brightnessMax * position)) }
+
+    // The version before kept positions on a rail that was not linear (a
+    // position p meant 2 + 98 p squared percent of the backlight) and held
+    // the backlight at 26.5 % for darker settings. What it kept is carried
+    // over once: each position keeps what it meant in percent. Only values
+    // that stand in the settings file are turned; one that was never written
+    // is this version's own.
+    property real floorBefore: 0    // the floor of the version before, until the backlight was read once
+    function carryOver() {
+        if (prefs.brightnessScale >= 2)
+            return
+        const kept = (key) => {
+            const value = prefs.value(key)
+            return value === undefined || value === null || value === "" ? NaN : parseFloat(value)
+        }
+        const turned = (position) => (2 + 98 * position * position) / 100
+        const night = kept("nightLevel"), day = kept("dayLevel"), dim = kept("dimAt")
+        if (!isNaN(night))
+            prefs.nightLevel = turned(Math.max(0, Math.min(1, night)))
+        if (!isNaN(day) && day >= 0)
+            prefs.dayLevel = turned(Math.min(1, day))
+        if (!isNaN(dim) && dim >= 0) {
+            prefs.dimAt = turned(Math.min(1, dim))
+            floorBefore = 0.265
+        }
+        prefs.brightnessScale = 2
+    }
 
     // The controls must stay visible however dark the photo is set, also in
     // a bright room. So the backlight never goes below this share: for a
