@@ -106,7 +106,9 @@ files the frame shows from, `tablet/version/release.json` and `notes.json`;
 `tools/release.py check` fails if they disagree. How a version is drawn
 (every part at its own strength, the date tinted) comes from
 `tablet/version/calendar-version-display.json`, a copy of the file of that
-name in [inspr-modules](https://github.com/inspr-at/inspr-modules).
+name in [inspr-modules](https://github.com/inspr-at/inspr-modules);
+`tablet/version/display-pin.json` says which copy, and a new one needs that
+file changed.
 
 ## Install
 

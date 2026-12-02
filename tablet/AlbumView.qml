@@ -70,12 +70,22 @@ Item {
     }
     // What can be seen just now: the rows at the upper and the lower edge.
     readonly property int upperRow: rows.length ? Math.max(0, list.indexAt(edge + gutter + 1, list.contentY + 8)) : -1
-    readonly property int lowerRow: rows.length ? Math.max(upperRow, list.indexAt(edge + gutter + 1, list.contentY + list.height - 8)) : -1
+    // Below the last row there is none to find: then it is the last one.
+    readonly property int lowerRow: {
+        if (!rows.length)
+            return -1
+        const found = list.indexAt(edge + gutter + 1, list.contentY + list.height - 8)
+        return found < 0 ? rows.length - 1 : Math.max(upperRow, found)
+    }
     readonly property int yearShown: {
         // The list may still count the rows of the layout before.
+        // A row of pictures can hold two years: the later one counts.
         for (let i = Math.min(rows.length - 1, lowerRow); i >= 0 && i >= upperRow; i--) {
-            if (rows[i].year > 0)
-                return rows[i].year
+            let latest = rows[i].year
+            for (const cell of rows[i].cells)
+                latest = Math.max(latest, cell.year)
+            if (latest > 0)
+                return latest
         }
         return 0
     }

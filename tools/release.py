@@ -27,9 +27,17 @@ Files, all in the repository:
   tablet/version/calendar-version-display.json
                                            how a version is drawn; a copy of
                                            lib/calendar-version-display.json
-                                           of inspr-modules, pinned by its
-                                           sha256 in release.json
+                                           of inspr-modules
+  tablet/version/display-pin.json          which copy that is: the source
+                                           revision and the sha256 it must
+                                           have. A new copy needs this file
+                                           changed by hand, and reviewed.
 After `reserve`: commit, merge, and tag the merged commit v<version>.
+
+The scheme declared is inspr-calver-3 (label INSPR-CalVer3), as the INSPR
+versioning doctrine asks of every new reservation. inspr-calendar-v2, the
+same coordinate under its earlier name, is accepted in what is already
+written, never written anew.
 """
 import datetime
 import hashlib
@@ -40,9 +48,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEME = "inspr-calver-3"
+EARLIER_SCHEME = "inspr-calendar-v2"    # the same coordinate; valid in history only
 GRAMMAR = re.compile(r"^([1-9][0-9])(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])([0-5][0-9])([0-5][0-9])\.0\.0$")
 MONTHS_DE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
 DISPLAY = "tablet/version/calendar-version-display.json"
+DISPLAY_PIN = "tablet/version/display-pin.json"
 # Nothing of a private tracker belongs into what the frame shows.
 TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-[0-9]+\b")
 
@@ -96,9 +106,30 @@ def build_notes():
     return notes
 
 
-def display_pin():
+def display_digest():
     with open(path(DISPLAY), "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
+
+
+def display_problems():
+    """The copy of the display file must be the one the pin names."""
+    try:
+        pin = read(DISPLAY_PIN)
+    except (OSError, ValueError) as error:
+        return ["cannot read %s: %s" % (DISPLAY_PIN, error)]
+    problems = []
+    if not re.match(r"^[0-9a-f]{40}$", str(pin.get("source_revision", ""))):
+        problems.append("%s names no source revision" % DISPLAY_PIN)
+    if not pin.get("source_repository") or not pin.get("source_path"):
+        problems.append("%s does not say where the file comes from" % DISPLAY_PIN)
+    try:
+        if pin.get("sha256") != display_digest():
+            problems.append("%s is not the copy %s names; a new copy needs the pin changed and reviewed" % (DISPLAY, DISPLAY_PIN))
+        if read(DISPLAY).get("schema") != "inspr.calendar-version-display.v1":
+            problems.append("%s has another schema" % DISPLAY)
+    except (OSError, ValueError) as error:
+        problems.append("cannot read %s: %s" % (DISPLAY, error))
+    return problems
 
 
 def check_draft(draft):
@@ -125,7 +156,7 @@ def check_draft(draft):
 def reserve(draft_path):
     with open(draft_path, encoding="utf-8") as handle:
         draft = json.load(handle)
-    problems = check_draft(draft)
+    problems = check_draft(draft) + display_problems()
     if problems:
         return problems
     earlier = snapshots()
@@ -150,10 +181,7 @@ def reserve(draft_path):
         "hidden": 0,
         "gaps": [],
     })
-    try:
-        pin = read("tablet/version/release.json")["presentation"]["display"]
-    except (OSError, ValueError, KeyError):
-        pin = {}
+    pin = read(DISPLAY_PIN)
     write("tablet/version/release.json", {
         "version_scheme": SCHEME,
         "version": version,
@@ -170,10 +198,10 @@ def reserve(draft_path):
             "renderer": "tablet/VersionStamp.qml",
             "display": {
                 "file": DISPLAY,
-                "source_repository": pin.get("source_repository", "inspr-at/inspr-modules"),
-                "source_path": pin.get("source_path", "lib/calendar-version-display.json"),
-                "source_revision": pin.get("source_revision", ""),
-                "sha256": display_pin(),
+                "source_repository": pin["source_repository"],
+                "source_path": pin["source_path"],
+                "source_revision": pin["source_revision"],
+                "sha256": pin["sha256"],
             },
             "active_surfaces": ["settings sheet version stamp", "version history sheet"],
             "runtime_editor_fetch": False,
@@ -220,14 +248,19 @@ def check():
         before = at
         if data.get("version") != name or data.get("frozen") is not True:
             problems.append("release-notes/%s.json does not name its version or is not frozen" % name)
+        if data.get("version_scheme") not in (SCHEME, EARLIER_SCHEME):
+            problems.append("release-notes/%s.json declares the scheme %r" % (name, data.get("version_scheme")))
         problems += ["release-notes/%s.json: %s" % (name, problem) for problem in check_draft(data)]
     if notes != build_notes():
         problems.append("tablet/version/notes.json is not what release-notes/ gives")
-    pin = release.get("presentation", {}).get("display", {})
-    if pin.get("sha256") != display_pin():
-        problems.append("%s is not the copy pinned in release.json" % DISPLAY)
-    if read(DISPLAY).get("schema") != "inspr.calendar-version-display.v1":
-        problems.append("%s has another schema" % DISPLAY)
+    problems += display_problems()
+    try:
+        pin = read(DISPLAY_PIN)
+        noted = release.get("presentation", {}).get("display", {})
+        if any(noted.get(key) != pin.get(key) for key in ("source_repository", "source_path", "source_revision", "sha256")):
+            problems.append("release.json names another display file than %s; it changes with the next reservation" % DISPLAY_PIN)
+    except (OSError, ValueError):
+        pass
     return problems
 
 
