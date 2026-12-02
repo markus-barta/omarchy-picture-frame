@@ -1032,7 +1032,7 @@ Window {
     // (frame-remote.py) may hand commands in through one file and read how
     // the frame stands from another. Both lie in the folder the launcher
     // names as remote=<folder>; without it nothing of this runs.
-    //   inbox.json  { form: 3, seq, commands: [{ id, name, until, args }],
+    //   inbox.json  { form: 3, for, seq, commands: [{ id, name, until, args }],
     //                 pair: "six digits" }
     //   state.json  what remoteState() gives
     // The frame stays the owner of its settings: nothing outside keeps them
@@ -1045,7 +1045,8 @@ Window {
     // A command is carried out once, and not at all if its time is up
     // ("until", in ms of this tablet's clock) or if it lay there when the
     // frame started: the first look after a start runs no command, whether a
-    // file is there then or not.
+    // file is there then or not. "for" names the server the commands come
+    // from: what the frame remembers as done holds for that one only.
     // While the client waits to be accepted by its server, "pair" is the code
     // to compare there; the foot of the settings shows it.
     readonly property string remoteDir: given("remote")
@@ -1061,7 +1062,8 @@ Window {
     readonly property var remoteCommands: ["next", "prev", "pause", "resume", "set"]
     property int remoteSeq: -1          // the inbox last taken in; -1: none since the start
     property bool remoteStarted: false  // the frame has looked for an inbox since its start
-    property var remoteDone: []         // the ids of the last commands carried out
+    property string remoteFor: ""       // the server the commands come from, as the client names it
+    property var remoteDone: []         // the ids of the last commands carried out, for that server
     property var remoteIgnored: []      // the settings of the last "set" the frame does not have, or not with that value
     property string remotePair: ""      // the code to compare at the server, while the frame waits to be accepted
     property string remoteWritten: ""   // the state as it was last written
@@ -1166,6 +1168,13 @@ Window {
             return
         remoteSeq = inbox.seq
         remotePair = typeof inbox.pair === "string" && /^[0-9]{6}$/.test(inbox.pair) ? inbox.pair : ""
+        const from = typeof inbox["for"] === "string" && /^[0-9a-f]{1,64}$/.test(inbox["for"]) ? inbox["for"] : ""
+        if (from !== remoteFor) {
+            // Another server, or the same one paired anew: its ids are its own.
+            remoteFor = from
+            remoteDone = []
+            remoteIgnored = []
+        }
         const done = remoteDone.slice(), now = Date.now()
         const commands = (Array.isArray(inbox.commands) ? inbox.commands : []).slice(0, 16)
         for (const command of commands) {
@@ -1193,6 +1202,7 @@ Window {
             choices.brightness = { from: 0, to: 1 }
         return {
             form: 3,
+            "for": remoteFor,
             seq: remoteSeq,
             done: remoteDone,
             ignored: remoteIgnored,

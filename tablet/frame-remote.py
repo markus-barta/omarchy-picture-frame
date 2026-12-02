@@ -37,8 +37,11 @@ of its files: twice a second it reads how the slideshow stands, takes in what
 the two other threads heard, and writes the inbox when there is something new.
 It never waits for the network. talk() sends the reports run() prepares, one
 at a time; listen() holds the question for commands. Both only pass on what
-they hear. What this client needs to go on after its own restart stands in
-client.json and the inbox, and is read from there before anything is written.
+they hear. A command is not carried over a restart of this client: what lies
+in the inbox then is written down as finished, and so are the commands the
+slideshow has done and those whose time ran out, before they leave the inbox.
+What is written down as finished never gets in again, for the server it came
+from.
 
 Nothing from the server is used unchecked: the ids and names of commands and
 what a "set" carries must be short and plain. Every exchange has a deadline
@@ -134,17 +137,6 @@ def whole(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and abs(value) < 2 ** 53 else None
 
 
-def number(value):
-    """A number that can be reckoned with, or None: no truth value, nothing huge, nothing that is not finite."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return float(value) if abs(value) < 2 ** 53 else None
-    if isinstance(value, float) and math.isfinite(value):
-        return value
-    return None
-
-
 def is_name(value):
     return isinstance(value, str) and NAME.fullmatch(value) is not None
 
@@ -219,29 +211,42 @@ class Wire:
 
     def call(self, method, path, body=None, patience=20.0):
         """One question; its status and its answer. Each step of the exchange
-        must come within `patience`, and the whole of it, headers and body of
-        any kind, within twice that: then the connection is shut from outside,
-        whatever the server is doing."""
+        must come within `patience`, and the whole of it within twice that,
+        from finding the server to the last piece of any answer. The exchange
+        runs in a thread of its own; when its time is up the caller goes on at
+        once, whatever that thread is held by, and the connection is shut
+        under it."""
         data = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
+        over, held, box = threading.Event(), [], {}
+
+        def work():
+            try:
+                box["answer"] = self.exchange(method, path, data, patience, held)
+            except BaseException as error:
+                box["error"] = error
+            finally:
+                over.set()
+
+        threading.Thread(target=work, daemon=True).start()
+        if not over.wait(2 * patience):
+            for sock in list(held):
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            raise Trouble("the answer takes too long")
+        if "error" in box:
+            raise box["error"]
+        return box["answer"]
+
+    def exchange(self, method, path, data, patience, held):
+        """The exchange itself. `held` gets the socket, so that call() can shut
+        it: the library lets go of its own once an answer says "close"."""
         headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
         kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         link = kind(self.host, self.port, timeout=patience)
-        late = threading.Event()
-        held = []       # the socket itself: the library lets go of its own once an answer says "close"
-
-        def shut():
-            late.set()
-            for sock in held:
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-
-        watch = threading.Timer(2 * patience, shut)
-        watch.daemon = True
-        watch.start()
         try:
             link.connect()
             held.append(link.sock)
@@ -249,15 +254,8 @@ class Wire:
             reply = link.getresponse()
             status = reply.status
             raw = reply.read(LARGEST + 1)
-        except Exception:
-            if late.is_set():
-                raise Trouble("the answer takes too long") from None
-            raise
         finally:
-            watch.cancel()
             link.close()
-        if late.is_set():
-            raise Trouble("the answer takes too long")
         if len(raw) > LARGEST:
             raise Trouble("the answer is too large")
         answer = {}
@@ -305,19 +303,14 @@ class Client:
         self.seq = max(whole(kept.get("seq")) or 0, whole(lying.get("seq")) or 0)
         # The commands it has seen leave the inbox, for this server and no other.
         self.finished = collections.deque(plain_ids(kept.get("finished")) if same else [], maxlen=256)
-        # The commands that lay in the inbox and are still good, each for the time
-        # it had left. One whose time ran out meanwhile is finished: it does not get in again.
+        # No command is carried over a restart: what lies in the inbox for this
+        # server is finished, done or not, and does not get in again.
         self.pending = []
-        now, clock = time.time() * 1000, time.monotonic()
-        for command in (lying.get("commands") if same and isinstance(lying.get("commands"), list) else [])[:MOST_COMMANDS]:
-            plain = plain_command(command)
-            if plain is None:
-                continue
-            until = number(command.get("until"))
-            if until is not None and now < until <= now + COMMAND_LIFE * 1000:
-                self.pending.append(dict(plain, until=int(until), end=clock + (until - now) / 1000))
-            else:
-                self.finished.append(plain["id"])
+        if lying.get("for") == identity and isinstance(lying.get("commands"), list):
+            for command in lying["commands"][:2 * MOST_COMMANDS]:
+                if isinstance(command, dict) and is_id(command.get("id")) and command["id"] not in self.finished:
+                    self.finished.append(command["id"])
+        self.unsaved = True         # what is finished is to be written down before the inbox is written
         # Owned by run():
         self.app = None             # how the slideshow stands, as last read
         self.stamp = None
@@ -374,9 +367,12 @@ class Client:
         if settings is None:
             return      # half written, or not the slideshow's: the next look takes it
         self.stamp = stamp
+        # What it has done, and what it did not take of a "set", belong to the
+        # server the commands came from: of another one, nothing is believed.
+        ours = state.get("for") == self.identity
         ignored = state.get("ignored")
-        self.app = dict(state, settings=settings, done=plain_ids(state.get("done")),
-                        ignored=[name for name in ignored if is_name(name)] if isinstance(ignored, list) else [])
+        self.app = dict(state, settings=settings, done=plain_ids(state.get("done")) if ours else [],
+                        ignored=[name for name in ignored if is_name(name)] if ours and isinstance(ignored, list) else [])
 
     def expire(self):
         """Out of the inbox: commands the slideshow has done, and those whose time is up."""
@@ -388,6 +384,7 @@ class Client:
             self.finished.extend(command["id"] for command in self.pending if command["id"] not in staying)
             self.pending = left
             self.dirty = True
+            self.unsaved = True
 
     def queue(self, fetched):
         """Commands the long poll brought: into the inbox, each good for a short time."""
@@ -406,16 +403,22 @@ class Client:
             self.dirty = True
 
     def publish(self):
-        """Write the inbox, if it is to be written. The count moves only with the file."""
+        """Write the inbox, if it is to be written. The count moves only with
+        the file, and a command leaves the inbox only after it was written
+        down as finished: first that, then the inbox, and both again with the
+        next look if either fails."""
         with self.lock:
             code = self.code
         if code != self.shown:
             self.dirty = True
+        if self.unsaved and not self.remember():
+            return
         if not self.dirty:
             return
         try:
             write_json(self.path("inbox.json"), {
                 "form": 3,
+                "for": self.identity,
                 "seq": self.seq + 1,
                 "commands": [{name: command[name] for name in ("id", "name", "until", "args") if name in command}
                              for command in self.pending],
@@ -431,11 +434,14 @@ class Client:
         self.remember()
 
     def remember(self):
-        """What this client needs to go on after its own restart."""
+        """Write down what this client needs to go on after its own restart; True if that worked."""
         try:
             write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished)})
         except OSError as error:
             self.grumble("files", error)
+            return False
+        self.unsaved = False
+        return True
 
     def settle(self, answer, told):
         """What talk() heard of the report that was on its way; an answer of None: it failed."""
