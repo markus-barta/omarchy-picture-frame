@@ -42,6 +42,9 @@ Item {
         if (top < originY) most = Math.min(most, originY / (originY - top))
         return Math.max(1, most)
     }
+    // The slow zoom as it is drawn: held inside that room at any moment, also
+    // when the room changes while the zoom runs (fit or fill, the stage turned).
+    readonly property real driftShown: Math.max(1, Math.min(drift, zoomRoom))
     readonly property bool ready: photo.status === Image.Ready
     readonly property bool failed: photo.status === Image.Error
 
@@ -53,7 +56,7 @@ Item {
     layer.smooth: true
     layer.textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
     transform: [
-        Scale { origin.x: cell.width * cell.originX; origin.y: cell.height * cell.originY; xScale: cell.drift; yScale: cell.drift },
+        Scale { origin.x: cell.width * cell.originX; origin.y: cell.height * cell.originY; xScale: cell.driftShown; yScale: cell.driftShown },
         Scale { origin.x: cell.width / 2; origin.y: cell.height / 2; xScale: cell.zoom; yScale: cell.zoom },
         Rotation { origin.x: cell.width / 2; origin.y: cell.height / 2; axis { x: 0; y: 1; z: 0 } angle: cell.angle },
         Translate { x: cell.shift }

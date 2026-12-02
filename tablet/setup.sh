@@ -37,9 +37,15 @@ cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$
 
 # Optional: finding faces needs OpenCV, kept in a Python environment of its
 # own beside the app, so an update of the app leaves it alone.
-if [ "${FRAME_FACES:-0}" = 1 ] && [ ! -x "$faces/bin/python" ]; then
+# It counts as there only when it can load the face finder: a download that
+# broke off leaves a Python without OpenCV behind, and the next run repairs it.
+faces_ready() {
+    [ -x "$faces/bin/python" ] && "$faces/bin/python" -c 'import cv2; cv2.FaceDetectorYN' >/dev/null 2>&1
+}
+if [ "${FRAME_FACES:-0}" = 1 ] && ! faces_ready; then
     echo "faces: installing OpenCV into $faces (about 170 MB)"
-    if python3 -m venv "$faces" && "$faces/bin/pip" install --quiet --disable-pip-version-check opencv-python-headless; then
+    if python3 -m venv "$faces" && "$faces/bin/pip" install --quiet --disable-pip-version-check opencv-python-headless \
+        && faces_ready; then
         echo "faces: ready"
     else
         echo "faces: OpenCV could not be installed; the frame works without it"
@@ -65,7 +71,7 @@ fi
 systemctl --user daemon-reload
 systemctl --user enable --now picture-frame-sync.timer picture-frame-sync.path
 systemctl --user start --no-block picture-frame-sync.service
-[ ! -x "$faces/bin/python" ] || systemctl --user start --no-block picture-frame-faces.service
+! faces_ready || systemctl --user start --no-block picture-frame-faces.service
 systemctl --user stop picture-frame.service 2>/dev/null || true
 "$app/picture-frame" start
 echo "started: sync and frame"

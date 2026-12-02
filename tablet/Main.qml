@@ -416,7 +416,10 @@ Window {
             return
         }
         const done = Math.min(1, (Date.now() - driftBegan) / driftLasts)
-        driftCell.drift = driftFrom + (driftEnd - driftFrom) * done
+        // Both ends stay inside the room the faces leave as it is now.
+        const room = driftCell.zoomRoom
+        const from = Math.min(driftFrom, room), end = Math.min(driftEnd, room)
+        driftCell.drift = from + (end - from) * done
         if (done >= 1)
             drifter.stop()
     }
