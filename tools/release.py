@@ -217,12 +217,54 @@ def check_draft(draft):
     return problems + check_texts(draft, True)
 
 
-def milestone_problems(first):
-    """The milestones are frozen history of before the first release (at the
-    moment `first`, None while there is none): in order, earlier than it, each
-    with its commit, and none with a version."""
+def snapshot_problems(every):
+    """Every frozen release names its version and a scheme that is known, is
+    frozen, and comes later than the one before."""
+    problems = []
+    before = None
+    for name, data in every:
+        if not isinstance(data, dict):
+            problems.append("release-notes/%s.json is not a release" % name)
+            continue
+        try:
+            at = moment_of(name)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
+        if before and at <= before:
+            problems.append("%s is not later than the release before" % name)
+        before = at
+        if data.get("version") != name or data.get("frozen") is not True:
+            problems.append("release-notes/%s.json does not name its version or is not frozen" % name)
+        if data.get("version_scheme") not in (SCHEME, EARLIER_SCHEME):
+            problems.append("release-notes/%s.json declares the scheme %r" % (name, data.get("version_scheme")))
+        problems += ["release-notes/%s.json: %s" % (name, problem) for problem in check_draft(data)]
+    return problems
+
+
+def history_problems(every):
+    """What the history the frame shows is built from, the frozen releases
+    `every` and the milestones, must be sound before anything is built."""
+    return snapshot_problems(every) + milestone_problems(every[0][0] if every else None)
+
+
+def milestone_problems(first_version):
+    """The milestones are frozen history of before the first release (the
+    version `first_version`, None while there is none): in order, earlier than
+    it, each with its commit on the main branch, and none with a version."""
     if not os.path.exists(path(MILESTONES)):
         return []
+    first = None
+    if first_version:
+        try:
+            first = moment_of(first_version)
+        except ValueError:
+            pass        # said with the releases
+    # The main branch as it was at the first release, where its tag is here;
+    # before there is one, as it is now.
+    anchor = "HEAD"
+    if first and git("rev-parse", "--verify", "--quiet", "refs/tags/v%s^{commit}" % first_version):
+        anchor = "v%s" % first_version
     try:
         data = read(MILESTONES)
     except (OSError, ValueError) as error:
@@ -255,7 +297,7 @@ def milestone_problems(first):
         if first and at >= first:
             problems.append("%s is not earlier than the first release" % where)
         if COMMIT.match(commit):
-            problems += ["%s: %s" % (where, problem) for problem in commit_problems(commit, at)]
+            problems += ["%s: %s" % (where, problem) for problem in commit_problems(commit, at, anchor)]
     return problems
 
 
@@ -268,10 +310,13 @@ def git(*arguments):
     return said.stdout.strip() if said.returncode == 0 else None
 
 
-def commit_problems(commit, at):
+def commit_problems(commit, at, anchor):
     """In a git checkout with its whole history, a milestone's commit must be
-    there and its second must be the commit's. Elsewhere (an unpacked archive,
-    a shallow clone) there is nothing to hold it against."""
+    there, its second must be the commit's, and it must lie on the main
+    branch: among the first parents of `anchor`. Work that was never merged,
+    and the commits a merge brought in from its branch, are not milestones of
+    main. Elsewhere (an unpacked archive, a shallow clone) there is nothing to
+    hold it against."""
     if git("rev-parse", "--is-shallow-repository") != "false":
         return []
     second = git("show", "-s", "--format=%ct", commit + "^{commit}")
@@ -279,15 +324,18 @@ def commit_problems(commit, at):
         return ["the commit %s is not in this repository" % commit[:7]]
     if second != str(int(at.timestamp())):
         return ["at is not the second of the commit %s" % commit[:7]]
+    line = git("rev-list", "--first-parent", anchor + "^{commit}")
+    if line is None:
+        return ["cannot hold the commit %s against the main branch: git does not list %s" % (commit[:7], anchor)]
+    if commit not in line.split():
+        return ["the commit %s is not on the main branch (the first parents of %s)" % (commit[:7], anchor)]
     return []
 
 
 def reserve(draft_path):
     with open(draft_path, encoding="utf-8") as handle:
         draft = json.load(handle)
-    earlier = snapshots()
-    problems = (check_draft(draft) + display_problems()
-                + milestone_problems(moment_of(earlier[0][0]) if earlier else None))
+    problems = check_draft(draft) + display_problems() + history_problems(snapshots())
     if problems:
         return problems
     # One reservation at a time in this checkout: the history is read and the
@@ -383,28 +431,9 @@ def check():
         problems.append("the newest file in release-notes/ is not the one of VERSION")
     if release.get("release_sequence") != len(every):
         problems.append("release_sequence is %s, there are %d releases" % (release.get("release_sequence"), len(every)))
-    before = None
-    for name, data in every:
-        try:
-            at = moment_of(name)
-        except ValueError as error:
-            problems.append(str(error))
-            continue
-        if before and at <= before:
-            problems.append("%s is not later than the release before" % name)
-        before = at
-        if data.get("version") != name or data.get("frozen") is not True:
-            problems.append("release-notes/%s.json does not name its version or is not frozen" % name)
-        if data.get("version_scheme") not in (SCHEME, EARLIER_SCHEME):
-            problems.append("release-notes/%s.json declares the scheme %r" % (name, data.get("version_scheme")))
-        problems += ["release-notes/%s.json: %s" % (name, problem) for problem in check_draft(data)]
-    try:
-        first = moment_of(every[0][0]) if every else None
-    except ValueError:
-        first = None
-    stones = milestone_problems(first)
-    problems += stones
-    if not stones:
+    sources = history_problems(every)
+    problems += sources
+    if not sources:
         try:
             if notes != build_notes():
                 problems.append("tablet/version/notes.json is not what release-notes/ and %s give" % MILESTONES)
@@ -424,10 +453,10 @@ def check():
 def notes():
     """Write tablet/version/notes.json anew. It is built from frozen files
     only, so this changes no release; it is for a change to what is built
-    from them (the milestones, the form of the file)."""
+    from them (the milestones, the form of the file). Nothing is written
+    while a frozen release or a milestone is not sound."""
     try:
-        every = snapshots()
-        problems = milestone_problems(moment_of(every[0][0]) if every else None)
+        problems = history_problems(snapshots())
         if not problems:
             write("tablet/version/notes.json", build_notes())
             print("wrote tablet/version/notes.json")
