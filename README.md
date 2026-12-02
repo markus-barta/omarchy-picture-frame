@@ -87,10 +87,11 @@ slow zoom and the cropping keep them in view. Everything happens on the
 tablet; no photo leaves it.
 
 - It downloads OpenCV from PyPI into a Python environment of its own,
-  `~/.local/share/picture-frame-faces` (about 60 MB). Without `--faces`
+  `~/.local/share/picture-frame-faces` (about 170 MB there). Without `--faces`
   nothing is downloaded and the frame works as before.
 - After each sync, new photos are looked at once, at the lowest priority, in
-  all four quarter turns (babies get photographed lying down). The result is
+  all four quarter turns (babies get photographed lying down). On an iPad
+  mini 4 the first pass over 196 photos took a minute and a half. The result is
   `~/.local/state/picture-frame/focus.json`.
 - With several people in a photo the zoom turns about the middle of all
   eyes, and it goes no further than every face stays on screen.

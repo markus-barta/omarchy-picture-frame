@@ -38,7 +38,7 @@ cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$
 # Optional: finding faces needs OpenCV, kept in a Python environment of its
 # own beside the app, so an update of the app leaves it alone.
 if [ "${FRAME_FACES:-0}" = 1 ] && [ ! -x "$faces/bin/python" ]; then
-    echo "faces: installing OpenCV into $faces (a download of about 60 MB)"
+    echo "faces: installing OpenCV into $faces (about 170 MB)"
     if python3 -m venv "$faces" && "$faces/bin/pip" install --quiet --disable-pip-version-check opencv-python-headless; then
         echo "faces: ready"
     else

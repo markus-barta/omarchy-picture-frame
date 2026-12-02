@@ -7,7 +7,7 @@
 #
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python
-# environment of its own there (about 60 MB); without it nothing is downloaded.
+# environment of its own there (about 170 MB); without it nothing is downloaded.
 #
 # The album link (https://www.icloud.com/sharedalbum/#...) is needed the first
 # time; without it an update keeps the link already on the tablet. It is sent
