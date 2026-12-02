@@ -57,6 +57,7 @@ Item {
             id: name
             width: parent.width
             text: row.label
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             color: row.warn ? "#FF9A8A" : Qt.rgba(1, 1, 1, 0.94)
             font.family: "Adwaita Sans"; font.pixelSize: 16
@@ -65,6 +66,7 @@ Item {
             visible: row.note !== ""
             width: parent.width
             text: row.note
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             color: Qt.rgba(1, 1, 1, 0.5)
             font.family: "Adwaita Sans"; font.pixelSize: 13

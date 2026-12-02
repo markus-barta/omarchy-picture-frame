@@ -52,6 +52,11 @@ today's date, both from any year; or the years you pick. A time without a
 photo in it shows all photos, and the sheet says so. The photos you left out
 are reached from there too; tap one to show it again.
 
+With names set up, the sheet also offers to show only the photos that carry
+one of them ("mit Anna"), alone or within the time chosen. Take that name off
+a photo while it is on screen and the photo stays until the bar closes, so a
+slip is put right with a second tap; then the show goes on without it.
+
 The Ken Burns sheet:
 
 | Setting | Choices |
