@@ -68,7 +68,7 @@ Window {
     property int pos: 0
     property int direction: 1       // the way the last change went
     property string wanted: ""      // URL waiting to come to the front
-    property string osd: ""         // "", "bar", "settings" or "hidden"
+    property string osd: ""         // "", "bar", "settings", "hidden" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
     property PhotoLayer front: layerA
@@ -96,6 +96,9 @@ Window {
     property bool brightnessWaiting: false
 
     readonly property var hiddenList: all.filter((url) => hidden[nameOf(url)] === true)
+    // The album overview shows the photos by date, whatever order they are shown in.
+    readonly property var albumUrls: all.filter((url) => hidden[nameOf(url)] !== true)
+        .sort((a, b) => (dates[a] - dates[b]) || (a < b ? -1 : 1))
 
     // The date under the photo changes with the photo by fading: out, then
     // the new one in, and the shade under it goes along. A next photo with
@@ -250,6 +253,16 @@ Window {
     }
     function next() { step(1) }
     function previous() { step(-1) }
+    // Straight to one photo, as the album overview asks for it.
+    function jumpTo(url) {
+        const at = order.indexOf(url)
+        if (at >= 0 && url !== currentUrl) {
+            direction = at > pos ? 1 : -1
+            pos = at
+            show(url)
+        }
+        open("")
+    }
 
     function show(url) {
         if (run.running) {
@@ -667,6 +680,7 @@ Window {
             else if (event.key === Qt.Key_H) win.hideCurrent()
             else if (event.key === Qt.Key_U) { if (win.hiddenList.length) win.unhide(win.hiddenList[win.hiddenList.length - 1]) }
             else if (event.key === Qt.Key_L) win.open(win.osd === "hidden" ? "" : "hidden")
+            else if (event.key === Qt.Key_A) win.open(win.osd === "album" ? "" : "album")
             else if (event.key === Qt.Key_F) prefs.fill = !prefs.fill
             else if (event.key === Qt.Key_D) prefs.date = cycle(["off", "year", "month", "day"], prefs.date)
             else if (event.key === Qt.Key_E) prefs.effect = cycle(["none", "fade", "slide", "zoom", "flip", "random"], prefs.effect)
@@ -881,6 +895,7 @@ Window {
                         width: 17; height: 64
                         Rectangle { anchors.centerIn: parent; width: 1; height: 26; color: Qt.rgba(1, 1, 1, 0.16) }
                     }
+                    RoundButton { kind: "album"; onActivated: win.open("album") }
                     RoundButton { kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
                     RoundButton { kind: "settings"; onActivated: win.open("settings") }
                     RoundButton { kind: "close"; onActivated: Qt.quit() }
@@ -1069,6 +1084,20 @@ Window {
                     }
                 }
             }
+        }
+
+        // ---- the whole album, to pick a photo from ----
+        AlbumView {
+            anchors.fill: parent
+            opacity: win.osd === "album" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            urls: visible ? win.albumUrls : []
+            dates: win.dates
+            current: win.currentUrl
+            serif: serif.name
+            onPicked: (url) => win.jumpTo(url)
+            onClosed: win.open("")
         }
 
         // ---- photos left out: tap one to show it again ----
