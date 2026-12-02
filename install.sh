@@ -22,20 +22,28 @@ set -euo pipefail
 
 faces=0
 names=
+remote=
 plain=()
 while [ $# -gt 0 ]; do
     case "$1" in
     --faces) faces=1 ;;
     --names) names=${2:?--names needs a list like "Anna,Ben", or none}; shift ;;
+    --remote) remote=${2:?--remote needs the address of the server, or none}; shift ;;
     *) plain+=("$1") ;;
     esac
     shift
 done
-target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"]}
+target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"] [--remote <address>]}
+# Said here, before anything is copied: setup.sh on the tablet checks it again.
+case "$remote" in
+"" | none | http://* | https://*) ;;
+*) echo "install.sh: --remote needs an address like http://server:8080/api/v2/clients/<name>, or none" >&2; exit 2 ;;
+esac
 album=${plain[1]:-}
 # Each goes over as one line (see below): a line break inside one would cut it.
 album=${album//[$'\r\n']/}
 names=${names//[$'\r\n']/ }
+remote=${remote//[$'\r\n']/}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 read -r -a ssh_opts <<<"${FRAME_SSH_OPTS:-}"
 
@@ -46,5 +54,6 @@ remote() { ssh "${ssh_opts[@]}" "$target" "$@"; }
 # notes). Compiled copies an earlier install took along are taken away.
 COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --exclude '.DS_Store' -C "$here/tablet" -cf - . |
     remote 'mkdir -p "$HOME/.local/share/picture-frame" && rm -rf "$HOME/.local/share/picture-frame/__pycache__" && tar -C "$HOME/.local/share/picture-frame" -xf -'
-# The album link and the names go over as two lines on stdin, not on a command line.
-printf '%s\n%s\n' "$album" "$names" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""
+# The album link, the names and the server's address go as three lines on
+# stdin, not on a command line.
+printf '%s\n%s\n%s\n' "$album" "$names" "$remote" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""

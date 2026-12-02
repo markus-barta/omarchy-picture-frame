@@ -1,11 +1,11 @@
 [Unit]
 Description=Fetch settings and commands for the picture frame from its server
-# Only where a server is named; without the file the frame runs as it always did.
-ConditionPathExists=%h/.config/picture-frame/remote.json
+# It looks for its settings itself (as the launcher does, also under
+# XDG_CONFIG_HOME) and ends at once where no server is named.
 
 [Service]
 ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-remote.py
-# It ends by itself only when the file names no server; then it stays ended.
+# Ended without an error (no server named) it stays ended; ended by one it starts again.
 Restart=on-failure
 RestartSec=30
 Nice=10

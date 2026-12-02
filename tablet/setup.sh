@@ -1,11 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Wire the picture frame into this user's session. No root. Safe to run again.
-# Run on the tablet by install.sh, with two lines on stdin: the album link (an
-# empty line keeps the link already in the config) and the names that can be
+# Run on the tablet by install.sh, with three lines on stdin: the album link
+# (an empty line keeps the link already in the config), the names that can be
 # set on photos, separated by commas (an empty line keeps the names already
-# there, "none" takes them away). FRAME_FACES=1 also sets up the optional
-# face finding.
+# there, "none" takes them away), and the address of a server to fetch
+# settings and commands from (an empty line keeps what is there, "none" takes
+# it away). FRAME_FACES=1 also sets up the optional face finding.
 set -eu
 app="$HOME/.local/share/picture-frame"
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame"
@@ -16,6 +17,7 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 IFS= read -r album || album=
 IFS= read -r names || names=
+IFS= read -r remote || remote=
 mkdir -p "$config_dir" "$unit_dir" "$HOME/Pictures/frame" "$HOME/.local/share/applications"
 python3 - "$config_dir/config.json" "$album" "$names" <<'EOF'
 import json, os, sys
@@ -37,6 +39,33 @@ with open(path, "w") as handle:
 os.chmod(path, 0o600)
 print("config: album link %s, %d names" % ("set" if config.get("album") else "MISSING", len(config.get("names", []))))
 EOF
+
+# The server to fetch settings and commands from. Naming it (again) starts a
+# new pairing: the frame makes up a token of its own and shows a code to
+# compare at the server; nothing of an earlier pairing is kept.
+python3 - "$config_dir/remote.json" "$remote" <<'REMOTE'
+import json, os, sys, urllib.parse
+path, address = sys.argv[1], sys.argv[2].strip()
+if address == "none":
+    try:
+        os.unlink(path)
+        print("remote: taken away")
+    except FileNotFoundError:
+        pass
+elif address:
+    parts = urllib.parse.urlsplit(address)
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.username or parts.password \
+            or not address.isprintable() or " " in address:
+        sys.exit("remote: that is no address like http://server:8080/api/v2/clients/<name>")
+    handle = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(handle, 0o600)
+        os.write(handle, (json.dumps({"url": address}, indent=1) + "\n").encode("ascii"))
+    finally:
+        os.close(handle)
+    os.replace(path + ".new", path)
+    print("remote: server named; the frame asks to be let in, its code stands at the foot of its settings")
+REMOTE
 
 chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/setup.sh" "$app/remove.sh"
 cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer \
