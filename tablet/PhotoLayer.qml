@@ -21,54 +21,79 @@ Item {
     property real zoom: 1
     property real angle: 0          // around the vertical axis
 
-    // The slow zoom while the photo is up (Ken Burns): "drift" is how far the
-    // photo is enlarged just now, "reach" how far it may go at most.
+    // ---- the slow zoom while the photo is up (Ken Burns) ----
+    // The pose just now: how far the photo is enlarged, and where its top
+    // left corner then stands, as shares of the stage (0 or less). The
+    // slideshow moves these three; nothing here changes them by itself, so a
+    // change of what is asked for never makes the photo jump.
     property real drift: 1
-    property real reach: 1.12
-    property real anchorX: 0.5      // without faces: the point the slideshow picked
-    property real anchorY: 0.4
-    // Where faces are known it is a ride towards the eyes: they move to a
-    // point a little above the middle while the photo grows, and it stops
-    // where an eye, a nose or a mouth would reach the edge. Without faces the
-    // photo grows about the picked point, and only half as far: there is
-    // nothing known to ride to.
+    property real slideX: 0
+    property real slideY: 0
+    // What the slideshow asks for:
+    property real reach: 1.12        // how far the photo may be enlarged at most
+    property string target: "eyes"   // what it goes to: "eyes", "center" or "random"
+    property bool keepFaces: true    // stop before an eye, a nose or a mouth reaches the edge
+    property real anchorX: 0.5       // the point picked at random for this photo
+    property real anchorY: 0.5
+    // The ride that follows from it: how far it goes, and the point the photo
+    // grows about. Something moves towards the middle of the stage while the
+    // photo grows: the eyes (to a little above the middle), the random point,
+    // or nothing, where the target is the middle itself. The point it grows
+    // about lies beyond that something, seen from where it is to go, and on
+    // the stage, so no edge of the photo comes into view.
     readonly property var ride: {
-        if (!hasFace || width <= 0 || height <= 0)
-            return { zoom: 1 + (Math.max(1, reach) - 1) / 2, x: anchorX, y: anchorY }
+        if (width <= 0 || height <= 0)
+            return { zoom: 1, x: 0.5, y: 0.5 }
         const within = (value) => Math.max(0, Math.min(1, value))
         const across = (share) => within((photo.x + share * photo.width) / width)
         const down = (share) => within((photo.y + share * photo.height) / height)
-        const eyeX = across(face[0]), eyeY = down(face[1])
-        const core = face.length >= 10 ? 6 : 2
-        const left = across(face[core]), top = down(face[core + 1])
-        const right = across(face[core + 2]), bottom = down(face[core + 3])
-        // The point the photo grows about lies beyond the eyes, seen from
-        // where they are to go, and on the stage, so no edge of the photo
-        // comes into view.
-        const about = (zoom, eye, aim) => zoom <= 1.001 ? eye : within(eye + (eye - aim) / (zoom - 1))
-        const fits = (zoom) => {
-            const x = about(zoom, eyeX, 0.5), y = about(zoom, eyeY, 0.44)
-            return x + zoom * (left - x) >= 0 && x + zoom * (right - x) <= 1
-                && y + zoom * (top - y) >= 0 && y + zoom * (bottom - y) <= 1
+        let far = Math.max(1, reach)
+        let fromX = 0.5, fromY = 0.5, toY = 0.5
+        if (target === "eyes" && hasFace) {
+            fromX = across(face[0]); fromY = down(face[1]); toY = 0.44
+        } else if (target !== "center") {
+            fromX = within(anchorX); fromY = within(anchorY)
+            // Asked for the eyes where none are known: a random point, and half as far.
+            if (target === "eyes")
+                far = 1 + (far - 1) / 2
         }
-        let low = 1, high = Math.max(1, reach)
-        if (fits(high)) {
-            low = high
-        } else {
-            for (let i = 0; i < 14; i++) {
-                const middle = (low + high) / 2
-                if (fits(middle)) low = middle; else high = middle
+        const about = (zoom, from, to) => zoom <= 1.001 ? from : within(from + (from - to) / (zoom - 1))
+        let zoom = far
+        if (keepFaces && hasFace) {
+            const core = face.length >= 10 ? 6 : 2
+            const left = across(face[core]), top = down(face[core + 1])
+            const right = across(face[core + 2]), bottom = down(face[core + 3])
+            const fits = (zoom) => {
+                const x = about(zoom, fromX, 0.5), y = about(zoom, fromY, toY)
+                return x + zoom * (left - x) >= 0 && x + zoom * (right - x) <= 1
+                    && y + zoom * (top - y) >= 0 && y + zoom * (bottom - y) <= 1
+            }
+            if (!fits(far)) {
+                let low = 1, high = far
+                for (let i = 0; i < 14; i++) {
+                    const middle = (low + high) / 2
+                    if (fits(middle)) low = middle; else high = middle
+                }
+                zoom = low
             }
         }
-        return { zoom: low, x: about(low, eyeX, 0.5), y: about(low, eyeY, 0.44) }
+        return { zoom: zoom, x: about(zoom, fromX, 0.5), y: about(zoom, fromY, toY) }
     }
-    readonly property real originX: ride.x
-    readonly property real originY: ride.y
-    // How far this photo can be enlarged.
+    // How far this photo's ride goes.
     readonly property real zoomRoom: ride.zoom
-    // The slow zoom as it is drawn: held inside that room at any moment, also
-    // when the room changes while the zoom runs (fit or fill, the stage turned).
-    readonly property real driftShown: Math.max(1, Math.min(drift, zoomRoom))
+    // Puts the photo on the way of its ride, enlarged by `enlarged`.
+    function place(enlarged) {
+        drift = enlarged
+        slideX = (1 - enlarged) * ride.x
+        slideY = (1 - enlarged) * ride.y
+    }
+    // The photo lies differently on the stage (fit or fill, the stage turned,
+    // faces newly known): a ride under way has to be set anew.
+    readonly property string lay: fill + " " + width + " " + height + " " + photo.x + " " + photo.y
+        + " " + photo.width + " " + photo.height + " " + JSON.stringify(face)
+    signal reshaped()
+    onLayChanged: reshaped()
+
     readonly property bool ready: photo.status === Image.Ready
     readonly property bool failed: photo.status === Image.Error
 
@@ -80,7 +105,8 @@ Item {
     layer.smooth: true
     layer.textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
     transform: [
-        Scale { origin.x: cell.width * cell.originX; origin.y: cell.height * cell.originY; xScale: cell.driftShown; yScale: cell.driftShown },
+        Scale { xScale: cell.drift; yScale: cell.drift },
+        Translate { x: cell.slideX * cell.width; y: cell.slideY * cell.height },
         Scale { origin.x: cell.width / 2; origin.y: cell.height / 2; xScale: cell.zoom; yScale: cell.zoom },
         Rotation { origin.x: cell.width / 2; origin.y: cell.height / 2; axis { x: 0; y: 1; z: 0 } angle: cell.angle },
         Translate { x: cell.shift }
