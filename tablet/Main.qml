@@ -1193,6 +1193,10 @@ Window {
     function remoteState() {
         const shown = shownUrl !== "" ? shownUrl : currentUrl
         const taken = dates[shown]
+        // The place told is that of the photo told. The show's own place moves
+        // at once when a change is asked for, the photo only once it is read:
+        // told apart, a place would come with the photo before it.
+        const at = shown === "" ? -1 : order.indexOf(shown)
         const choices = {}
         for (const name of Object.keys(remoteChoices)) {
             if (remoteHas(name))
@@ -1212,7 +1216,7 @@ Window {
             playing: prefs.auto,
             photo: shown === "" ? null
                 : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null },
-            position: { index: order.length ? pos + 1 : 0, of: order.length },
+            position: { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
             battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
             release: versionNow
         }

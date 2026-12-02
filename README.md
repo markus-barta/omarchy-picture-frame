@@ -236,8 +236,10 @@ the token is kept on the tablet in `~/.config/picture-frame/remote.json`, a
 file for its owner only. Naming the server again starts a new pairing.
 
 - **Commands**: next, previous, pause, resume, and "set" for settings. They
-  act within about a second. A command is good for twenty seconds; one the
-  frame could not take in that time is dropped, not made up for later.
+  act within about a second. The server hands a command out for thirty
+  seconds; once the frame has fetched it, it is good for twenty more. One
+  that was not fetched or not taken in that time is dropped, not made up
+  for later.
 - **Settings stay the frame's own.** The server keeps none for it: it shows
   what the frame reports, and a change made at the server comes as the
   command "set" with the settings to change: the interval, the order, fit or
@@ -246,8 +248,10 @@ file for its owner only. Naming the server again starts a new pairing.
   the frame tells the server which those are, and which of a "set" it did not
   take. So there is nothing to settle between two sides: whoever changes a
   setting, at the frame or through the server, changes the one value there
-  is. A change sent while the frame cannot be reached does not arrive, and is
-  not kept for later.
+  is. The server keeps a change for thirty seconds: after a short break in
+  the connection it still arrives, and the frame then has twenty seconds to
+  take it. One the frame could not fetch in those thirty seconds does not
+  arrive, and is not made up for later.
 - **What leaves the tablet**: the file name of the photo on screen and the day
   it was taken, the place in the show, playing or paused, the settings, the
   battery and the release. Not the album link, and no names of people.

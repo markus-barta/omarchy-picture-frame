@@ -40,17 +40,17 @@ at a time; listen() holds the question for commands. Both only pass on what
 they hear. A command is not carried over a restart of this client: what lies
 in the inbox then is written down as finished, and so are the commands the
 slideshow has done and those whose time ran out, before they leave the inbox.
-What is written down as finished never gets in again, for the server it came
-from.
+What is written down as finished does not get in again for as long as the
+server may hand it out once more.
 
 Nothing from the server is used unchecked: the ids and names of commands and
 what a "set" carries must be short and plain. Every exchange has a deadline
-for the whole of it, and no answer can end a thread.
+for the whole of it; one that was given up sends nothing any more, and no new
+one of its kind is begun before it is over; and no answer can end a thread.
 
 The talk with the server (class Wire) follows the server's contract. Nothing
 else in this file depends on it.
 """
-import collections
 import hashlib
 import http.client
 import json
@@ -67,9 +67,20 @@ import urllib.parse
 
 COMMAND_LIFE = 20.0     # seconds a command stays good for after it was fetched
 MOST_COMMANDS = 16      # commands in the inbox at once; the slideshow looks at no more
-PHOTO_GAP = 5.0         # seconds between two reports that tell nothing but a new photo
+# A report that tells nothing but a new photo waits until this long after the
+# one before: short, so that the photo a command brings is told soon after
+# the command itself was, and still no more than one report a second while
+# someone leafs through the photos at the frame.
+PHOTO_GAP = 1.0
 SAY_AGAIN = 300.0       # seconds after which the server is told how the frame stands, changed or not
 WAIT = 30               # seconds the server may hold the question for commands
+ASK_PATIENCE = WAIT + 15    # seconds each step of that question may take; the whole of it twice that
+SERVER_KEEPS = 30.0     # seconds the server hands a command out again for, by its contract
+# A finished command is remembered for as long as it could still come: the
+# server's own time, the longest an answer that carries it can be on its way,
+# and a minute on top.
+REMEMBER = SERVER_KEEPS + 2 * ASK_PATIENCE + 60
+MOST_REMEMBERED = 1024  # finished commands remembered at once; while full, no new one is taken in
 LONGEST_PAUSE = 300.0   # seconds between two tries while the server does not answer
 LARGEST = 1 << 20       # bytes of an answer, or of the slideshow's state, that are read
 # Whole-text patterns, used with fullmatch().
@@ -208,27 +219,44 @@ class Wire:
         self.port = parts.port or (443 if self.secure else 80)
         self.base = parts.path.rstrip("/")
         self.token = token
+        self.guard = threading.Lock()
+        self.given_up = set()   # the kinds of exchange (their paths) of which one was given up and is not over yet
 
     def call(self, method, path, body=None, patience=20.0):
         """One question; its status and its answer. Each step of the exchange
         must come within `patience`, and the whole of it within twice that,
         from finding the server to the last piece of any answer. The exchange
         runs in a thread of its own; when its time is up the caller goes on at
-        once, whatever that thread is held by, and the connection is shut
-        under it."""
+        once, whatever that thread is held by: the connection is shut under
+        it, and if it has not begun to send, it sends nothing any more. Until
+        it is over no new exchange of its kind is begun, so at most one of a
+        kind is ever held, and a report of how the frame stood cannot reach
+        the server after a newer one."""
         data = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
-        over, held, box = threading.Event(), [], {}
+        kind = path.partition("?")[0]
+        with self.guard:
+            if kind in self.given_up:
+                raise Trouble("an earlier try is still held")
+        over, gone, held, box = threading.Event(), threading.Event(), [], {}
 
         def work():
             try:
-                box["answer"] = self.exchange(method, path, data, patience, held)
+                box["answer"] = self.exchange(method, path, data, patience, held, gone)
             except BaseException as error:
                 box["error"] = error
             finally:
-                over.set()
+                with self.guard:
+                    over.set()
+                    if gone.is_set():
+                        self.given_up.discard(kind)
 
         threading.Thread(target=work, daemon=True).start()
         if not over.wait(2 * patience):
+            with self.guard:            # over, or given up: one of the two, never both
+                if not over.is_set():
+                    gone.set()
+                    self.given_up.add(kind)
+        if gone.is_set():
             for sock in list(held):
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
@@ -239,9 +267,11 @@ class Wire:
             raise box["error"]
         return box["answer"]
 
-    def exchange(self, method, path, data, patience, held):
+    def exchange(self, method, path, data, patience, held, gone):
         """The exchange itself. `held` gets the socket, so that call() can shut
-        it: the library lets go of its own once an answer says "close"."""
+        it: the library lets go of its own once an answer says "close". Once
+        `gone` is set nobody waits for this exchange, and it does not begin
+        to send."""
         headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
@@ -250,6 +280,8 @@ class Wire:
         try:
             link.connect()
             held.append(link.sock)
+            if gone.is_set():
+                raise Trouble("given up before anything was sent")
             link.request(method, self.base + path, body=data, headers=headers)
             reply = link.getresponse()
             status = reply.status
@@ -277,7 +309,7 @@ class Wire:
         return status == 200 and answer.get("status") == "paired"
 
     def commands(self):
-        return self.call("GET", "/commands?wait=%d" % WAIT, patience=WAIT + 15)[1]
+        return self.call("GET", "/commands?wait=%d" % WAIT, patience=ASK_PATIENCE)[1]
 
     def report(self, body):
         """How the frame stands, in the server's words for the place in the show and the battery."""
@@ -301,15 +333,20 @@ class Client:
         same = kept.get("for") == identity
         # Its own count goes on from where it was, whatever else changed.
         self.seq = max(whole(kept.get("seq")) or 0, whole(lying.get("seq")) or 0)
-        # The commands it has seen leave the inbox, for this server and no other.
-        self.finished = collections.deque(plain_ids(kept.get("finished")) if same else [], maxlen=256)
+        # The commands that left the inbox, for this server and no other: each
+        # id with the moment, by this client's own clock, from which it may be
+        # forgotten, which is not before the server can no longer hand it out.
+        # After a start all of them count as finished just now.
+        self.finished = {}
+        for ident in (plain_ids(kept.get("finished"))[-MOST_REMEMBERED:] if same else []):
+            self.finish(ident)
         # No command is carried over a restart: what lies in the inbox for this
         # server is finished, done or not, and does not get in again.
         self.pending = []
         if lying.get("for") == identity and isinstance(lying.get("commands"), list):
             for command in lying["commands"][:2 * MOST_COMMANDS]:
-                if isinstance(command, dict) and is_id(command.get("id")) and command["id"] not in self.finished:
-                    self.finished.append(command["id"])
+                if isinstance(command, dict) and is_id(command.get("id")):
+                    self.finish(command["id"])
         self.unsaved = True         # what is finished is to be written down before the inbox is written
         # Owned by run():
         self.app = None             # how the slideshow stands, as last read
@@ -374,14 +411,24 @@ class Client:
         self.app = dict(state, settings=settings, done=plain_ids(state.get("done")) if ours else [],
                         ignored=[name for name in ignored if is_name(name)] if ours and isinstance(ignored, list) else [])
 
+    def finish(self, ident):
+        """This command does not get in again while the server may still hand it out."""
+        self.finished[ident] = time.monotonic() + REMEMBER
+
     def expire(self):
-        """Out of the inbox: commands the slideshow has done, and those whose time is up."""
+        """Out of the inbox: commands the slideshow has done, and those whose
+        time is up. Out of what is remembered as finished: what the server can
+        no longer hand out."""
         done = self.app["done"] if self.app else []
         now = time.monotonic()
+        for ident in [ident for ident, until in self.finished.items() if until <= now]:
+            del self.finished[ident]        # the next write of client.json leaves it out
         left = [command for command in self.pending if command["id"] not in done and now < command["end"]]
         if len(left) != len(self.pending):
             staying = {command["id"] for command in left}
-            self.finished.extend(command["id"] for command in self.pending if command["id"] not in staying)
+            for command in self.pending:
+                if command["id"] not in staying:
+                    self.finish(command["id"])
             self.pending = left
             self.dirty = True
             self.unsaved = True
@@ -395,8 +442,11 @@ class Client:
             # was in the inbox before does not get in again, also after a restart.
             if command["id"] in known or command["id"] in done or command["id"] in self.finished:
                 continue
-            if len(self.pending) >= MOST_COMMANDS:
-                break       # no room now: the server hands the rest out again
+            if len(self.pending) >= MOST_COMMANDS or len(self.finished) + len(self.pending) >= MOST_REMEMBERED:
+                # No room in the inbox, or none to remember it by once it is
+                # finished: it is not taken in and not written down, and the
+                # server hands it out again while it is good.
+                break
             self.pending.append(dict(command, until=int((time.time() + COMMAND_LIFE) * 1000),
                                      end=time.monotonic() + COMMAND_LIFE))
             known.add(command["id"])
