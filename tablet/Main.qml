@@ -171,8 +171,15 @@ Window {
             }
             // The photo waiting behind the one on screen takes it over now; the
             // one on screen keeps its place until it has gone.
-            if (wanted === "" && !run.running)
-                back.face = faceOf(back.source.toString())
+            if (wanted !== "" || run.running)
+                return
+            back.face = faceOf(back.source.toString())
+            // A photo that is the only one never goes: it takes its faces over where it stands.
+            const found = faceOf(front.source.toString())
+            if (order.length === 1 && JSON.stringify(found) !== JSON.stringify(front.face)) {
+                front.face = found
+                startDrift()
+            }
         }
         request.open("GET", stateDir + "/focus.json")
         request.send()
