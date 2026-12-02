@@ -379,6 +379,7 @@ Window {
         back.anchorY = 0.25 + Math.random() * 0.5
         rideIn = prefs.motionWay === "in" ? true : prefs.motionWay === "out" ? false : !rideIn
         back.place(prefs.motion && !rideIn ? back.zoomRoom : 1)
+        comingReshaped = false
         if (effectNow === "none") {
             settled()
             return
@@ -428,9 +429,13 @@ Window {
         wanted = ""
         stopDrift()
         old.place(1)
-        // While it came in, the photo may have come to lie differently (fit or
-        // fill, the stage turned): its pose goes onto its ride as it is now.
-        shown.place(prefs.motion ? Math.min(shown.drift, shown.zoomRoom) : 1)
+        // Where the photo came to lie differently while it came in (fit or
+        // fill, the stage turned), its pose goes onto its ride as it is now.
+        // A change of what is asked of the ride leaves the pose alone: the
+        // ride goes on from it.
+        if (comingReshaped)
+            shown.place(prefs.motion ? Math.min(shown.drift, shown.zoomRoom) : 1)
+        comingReshaped = false
         startDrift()
         preload()
         if (prefs.auto)
@@ -479,14 +484,23 @@ Window {
         driftGone = 0
         driftLasts = rideMs()
         // How fast the fastest point of the photo moves at most, in screen
-        // pixels a second: the corner furthest from the point the photo grows
-        // about, at the larger end of the ride, and half as fast again where
-        // the ride starts and ends softly.
+        // pixels a second; the larger of two estimates. One is for growing:
+        // the corner furthest from the point the photo grows about, at the
+        // larger end of the ride. The other is the way the corners of the
+        // photo go from the pose it has to the end pose, which also counts a
+        // ride that only moves the photo (after another target was chosen).
+        // Half as fast again where the ride starts and ends softly.
         const far = Math.max(driftFromZ, driftEndZ)
         const reachX = Math.max(front.ride.x, 1 - front.ride.x) * front.width
         const reachY = Math.max(front.ride.y, 1 - front.ride.y) * front.height
-        const speed = Math.sqrt(reachX * reachX + reachY * reachY) * far * Math.abs(Math.log(driftEndZ / driftFromZ))
-            / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
+        const growing = Math.sqrt(reachX * reachX + reachY * reachY) * far * Math.abs(Math.log(driftEndZ / driftFromZ))
+        let going = 0
+        for (const corner of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            const acrossBy = ((driftEndZ - driftFromZ) * corner[0] + driftEndX - driftFromX) * front.width
+            const downBy = ((driftEndZ - driftFromZ) * corner[1] + driftEndY - driftFromY) * front.height
+            going = Math.max(going, Math.sqrt(acrossBy * acrossBy + downBy * downBy))
+        }
+        const speed = Math.max(growing, going) / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
         // A ride must look smooth. Moved with every frame the screen shows it
         // does at any speed, at the cost of drawing all the time. One so slow
         // that a step of the timer stays under a pixel is moved by the timer,
@@ -519,7 +533,10 @@ Window {
     }
     // The photo on screen lies differently on the stage now: its pose goes
     // onto the way of the ride as it is now, and the ride goes on from there.
+    property bool comingReshaped: false     // the photo coming in came to lie differently since it was placed
     function reseat(cell) {
+        if (cell === back && run.running)
+            comingReshaped = true
         if (cell !== front || run.running)
             return
         cell.place(prefs.motion ? Math.min(cell.drift, cell.zoomRoom) : 1)
