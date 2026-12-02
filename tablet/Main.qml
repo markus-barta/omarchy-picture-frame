@@ -63,6 +63,7 @@ Window {
     property var all: []            // every photo in the folder, by file name
     property var dates: ({})        // URL -> when the photo was taken
     property var hidden: ({})       // file name -> true
+    property var focus: ({})        // file name -> where the faces are, from frame-faces.py
     property var order: []          // the photos shown, in display order
     property string known: ""       // the folder's content the lists were built from
     property int pos: 0
@@ -121,6 +122,7 @@ Window {
     Component.onCompleted: {
         readBattery()
         readBrightness()
+        readFocus()
         try {
             const names = JSON.parse(prefs.hidden), set = {}
             for (const name of names) set[name] = true
@@ -131,6 +133,44 @@ Window {
     }
 
     function nameOf(url) { return url.substring(url.lastIndexOf("/") + 1) }
+
+    // ---- faces ----
+
+    function faceOf(url) {
+        const found = focus[nameOf(url)]
+        return found && found.length === 6 ? found : []
+    }
+    // A photo goes into a layer together with what is known about its faces.
+    function put(cell, url) {
+        cell.face = faceOf(url)
+        cell.source = url
+    }
+    // The face finder runs after a sync and writes its result as a file.
+    function readFocus() {
+        const request = new XMLHttpRequest()
+        request.onreadystatechange = function() {
+            if (request.readyState !== XMLHttpRequest.DONE)
+                return
+            try {
+                focus = JSON.parse(request.responseText)
+            } catch (error) {
+                return
+            }
+            // The photo waiting behind the one on screen takes it over now; the
+            // one on screen keeps its place until it has gone.
+            if (wanted !== "" || run.running)
+                return
+            back.face = faceOf(back.source.toString())
+            // A photo that is the only one never goes: it takes its faces over where it stands.
+            const found = faceOf(front.source.toString())
+            if (order.length === 1 && JSON.stringify(found) !== JSON.stringify(front.face)) {
+                front.face = found
+                startDrift()
+            }
+        }
+        request.open("GET", stateDir + "/focus.json")
+        request.send()
+    }
 
     function shuffled(list) {
         for (let i = list.length - 1; i > 0; i--) {
@@ -263,7 +303,7 @@ Window {
         }
         wanted = url
         if (back.source.toString() !== url)
-            back.source = url
+            put(back, url)
         advance.stop()
         tryStart()
     }
@@ -294,11 +334,13 @@ Window {
         directionNow = direction
         back.z = 2; front.z = 1
         // With motion on, the coming photo already stands where its slow zoom begins.
+        // It turns about the eyes, and no further than every face stays in view.
         const inward = Math.random() < 0.5
-        back.driftX = 0.25 + Math.random() * 0.5
-        back.driftY = 0.25 + Math.random() * 0.5
-        back.drift = prefs.motion ? (inward ? 1 : 1.12) : 1
-        driftTo = prefs.motion ? (inward ? 1.12 : 1) : 1
+        back.anchorX = 0.3 + Math.random() * 0.4
+        back.anchorY = 0.25 + Math.random() * 0.3
+        const most = Math.min(1.12, back.zoomRoom)
+        back.drift = prefs.motion ? (inward ? 1 : most) : 1
+        driftTo = prefs.motion ? (inward ? most : 1) : 1
         if (effectNow === "none") {
             settled()
             return
@@ -352,7 +394,7 @@ Window {
     // The photo after this one is decoded ahead, so the change starts at once.
     function preload() {
         if (order.length > 1)
-            back.source = order[(pos + 1) % order.length]
+            put(back, order[(pos + 1) % order.length])
     }
 
     // The slow zoom of the photo on screen, over the time it stays up.
@@ -362,8 +404,9 @@ Window {
             front.drift = 1
             return
         }
+        const most = Math.min(1.12, front.zoomRoom)
         if (front.drift === driftTo)
-            driftTo = front.drift > 1.06 ? 1 : 1.12
+            driftTo = front.drift > (1 + most) / 2 ? 1 : most
         driftCell = front
         driftFrom = front.drift
         // Its own copy: driftTo is set anew for the next photo while this one still moves.
@@ -380,7 +423,10 @@ Window {
             return
         }
         const done = Math.min(1, (Date.now() - driftBegan) / driftLasts)
-        driftCell.drift = driftFrom + (driftEnd - driftFrom) * done
+        // Both ends stay inside the room the faces leave as it is now.
+        const room = driftCell.zoomRoom
+        const from = Math.min(driftFrom, room), end = Math.min(driftEnd, room)
+        driftCell.drift = from + (end - from) * done
         if (done >= 1)
             drifter.stop()
     }
@@ -626,6 +672,7 @@ Window {
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
     Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
+    Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
     NumberAnimation {
