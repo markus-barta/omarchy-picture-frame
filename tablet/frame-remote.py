@@ -574,6 +574,8 @@ class Client:
         view = {
             "release": app.get("release"),
             "playing": app.get("playing"),
+            "next_at": whole(app.get("next_at")),
+            "screen": app.get("screen") if app.get("screen") in ("on", "dim", "off") else None,
             "photo": app.get("photo"),
             "position": app.get("position"),
             "battery": app.get("battery"),
@@ -587,7 +589,7 @@ class Client:
             if view == self.told:
                 return
             apart = [name for name in view if view[name] != self.told.get(name)]
-            if all(name in ("photo", "position") for name in apart) and since < PHOTO_GAP:
+            if all(name in ("photo", "position", "next_at") for name in apart) and since < PHOTO_GAP:
                 return
         self.awaiting = True
         with self.lock:

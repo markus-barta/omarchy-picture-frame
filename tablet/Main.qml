@@ -264,6 +264,8 @@ Window {
     // The photo on screen, or the one coming once its change has begun: a
     // photo that is still being read does not bring its date ahead of itself.
     property string shownUrl: ""
+    property real shownAt: 0            // when that photo began to come in (ms of the wall clock), for the server's page
+    property real advanceFrom: 0        // when the wait for the next photo began (ms of the wall clock)
     readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
 
     // ---- names on photos ----
@@ -451,6 +453,7 @@ Window {
         if (!order.length) {
             wanted = ""
             shownUrl = ""
+            shownAt = 0
             run.stop()
             for (const cell of [layerA, layerB]) { cell.source = ""; cell.opacity = 0 }
             return
@@ -467,7 +470,7 @@ Window {
                 preload()
                 // 2. A show that stood still on its only photo goes on when there are more again.
                 if (prefs.auto && order.length > 1 && !advance.running)
-                    advance.restart()
+                    restartAdvance()
             }
         }
     }
@@ -571,6 +574,7 @@ Window {
         if (!back.ready)
             return
         shownUrl = wanted
+        shownAt = Date.now()
         const first = front.source.toString() === "" || front.opacity === 0
         const choice = prefs.effect === "random"
             ? ["fade", "slide", "zoom", "flip"][Math.floor(Math.random() * 4)] : prefs.effect
@@ -643,7 +647,7 @@ Window {
         startDrift()
         preload()
         if (prefs.auto)
-            advance.restart()
+            restartAdvance()
     }
 
     // The photo after this one is decoded ahead, so the change starts at once.
@@ -771,7 +775,7 @@ Window {
 
     function setAuto(on) {
         prefs.auto = on
-        if (on) advance.restart(); else advance.stop()
+        if (on) restartAdvance(); else advance.stop()
     }
     function setSeconds(seconds) {
         prefs.seconds = seconds
@@ -1122,7 +1126,7 @@ Window {
             if (value !== prefs.seconds) {
                 prefs.seconds = value
                 if (prefs.auto)
-                    advance.restart()
+                    restartAdvance()
             }
         } else if (name === "order") {
             if ((value === "random") !== prefs.shuffle)
@@ -1260,8 +1264,13 @@ Window {
             choices: choices,
             commands: remoteCommands,
             playing: prefs.auto,
+            // For the server's page: when the next photo comes (none while
+            // the show stands still), and how the screen is lit.
+            next_at: prefs.auto && advance.running ? Math.round((advanceFrom + advance.interval) / 1000) : null,
+            screen: nightNow ? "dim" : "on",
             photo: shown === "" ? null
-                : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null },
+                : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null,
+                    shown_at: shownAt > 0 ? Math.round(shownAt / 1000) : null },
             position: shown !== "" && at < 0 ? null
                 : { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
             battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
@@ -1368,7 +1377,18 @@ Window {
     // longer than the ceiling, so a long first download shows up as it goes.
     Timer { id: settle; interval: 2500; onTriggered: win.rebuild() }
     Timer { id: ceiling; interval: 20000; onTriggered: win.rebuild() }
-    Timer { id: advance; interval: Math.max(3, prefs.seconds) * 1000; onTriggered: win.next() }
+    Timer {
+        id: advance
+        interval: Math.max(3, prefs.seconds) * 1000
+        onTriggered: win.next()
+        // A Timer that is running starts anew when its interval changes.
+        onRunningChanged: if (running) win.advanceFrom = Date.now()
+        onIntervalChanged: win.advanceFrom = Date.now()
+    }
+    function restartAdvance() {
+        advance.restart()
+        advanceFrom = Date.now()
+    }
     Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
     // A new day moves the time range on.
     Timer {
