@@ -317,6 +317,16 @@ def main():
 
     state_dir = os.path.join(state_home(), "picture-frame")
     os.makedirs(state_dir, exist_ok=True)
+    # While the frame's night is dark the album rests: the frame writes the
+    # moment its night ends (seconds of the wall clock) into this file.
+    try:
+        with open(os.path.join(state_dir, "night")) as handle:
+            until = int(handle.read(32).strip() or 0)
+    except (OSError, ValueError):
+        until = 0
+    if until > time.time() and not args.dry_run:
+        say("night: the album rests until %s" % time.strftime("%H:%M", time.localtime(until)))
+        return 0
     lock = open(os.path.join(state_dir, "sync.lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
