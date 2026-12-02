@@ -140,9 +140,15 @@ Window {
             return (when) => when.getMonth() === now.getMonth()
         if (range === "onthisday")
             return (when) => {
-                const then = new Date(now.getFullYear(), when.getMonth(), when.getDate(), 12).getTime()
-                const apart = Math.abs(then - now.getTime()) / day
-                return Math.min(apart, 365 - apart) <= 7.5
+                // The day of the photo in this year, the one before and the
+                // one after: the nearest of the three counts. A 29 February
+                // falls on 1 March in a year that has none.
+                let apart = Infinity
+                for (const year of [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1]) {
+                    const then = new Date(year, when.getMonth(), when.getDate(), 12).getTime()
+                    apart = Math.min(apart, Math.abs(then - now.getTime()) / day)
+                }
+                return apart <= 7.5
             }
         if (range.startsWith("years:")) {
             const years = range.substring(6).split(",").map((year) => parseInt(year))
@@ -173,7 +179,17 @@ Window {
     // A range without a photo in it shows all of them, and the settings say so.
     readonly property bool rangeEmpty: inRange.length === 0 && notLeftOut.length > 0
     readonly property var chosen: rangeEmpty ? notLeftOut : inRange
-    onChosenChanged: arrange()
+    // Where the photos to show change without anyone arranging them (the
+    // range, a new day), they are arranged once the change has settled. Who
+    // changes them and arranges at once (a folder read anew, a photo left
+    // out) has done it by then, and nothing is arranged twice.
+    onChosenChanged: Qt.callLater(arrangeIfStale)
+    function arrangeIfStale() {
+        const shown = new Set(order)
+        if (order.length === chosen.length && chosen.every((url) => shown.has(url)))
+            return
+        arrange()
+    }
     readonly property var albumYears: {
         const years = []
         for (const url of notLeftOut) {
@@ -347,7 +363,14 @@ Window {
             show(order[pos])
         } else {
             pos = at
-            preload()
+            // While a photo is awaited or coming in, the layer behind is its:
+            // the next one is made ready when it has arrived (see settled).
+            if (wanted === "" && !run.running) {
+                preload()
+                // 2. A show that stood still on its only photo goes on when there are more again.
+                if (prefs.auto && order.length > 1 && !advance.running)
+                    advance.restart()
+            }
         }
     }
 
@@ -1558,14 +1581,17 @@ Window {
                         }
                     }
                     SettingRow {
+                        id: yearsRow
                         icon: "calendar"; label: "Jahre"
-                        Row {
+                        Flow {
+                            // As wide as the years need, at most the row: then they go on in a further line.
+                            width: Math.min(yearsRow.room, win.albumYears.length * 64 + Math.max(0, win.albumYears.length - 1) * 6)
                             spacing: 6
                             Repeater {
                                 model: win.albumYears
                                 Chip {
                                     required property int modelData
-                                    height: 38
+                                    width: 64; height: 38
                                     label: String(modelData)
                                     selected: win.rangeYears.indexOf(modelData) >= 0
                                     onTapped: win.toggleYear(modelData)
