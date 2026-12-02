@@ -103,7 +103,10 @@ Window {
     // the same date leaves it standing.
     property string captionText: ""
     property real captionShown: 0   // 0 to 1
-    readonly property string captionWanted: dateText(currentUrl)
+    // The photo on screen, or the one coming once its change has begun: a
+    // photo that is still being read does not bring its date ahead of itself.
+    property string shownUrl: ""
+    readonly property string captionWanted: dateText(shownUrl)
     onCaptionWantedChanged: {
         if (captionText === "" || captionShown === 0) {
             captionText = captionWanted
@@ -213,6 +216,7 @@ Window {
         order = next
         if (!order.length) {
             wanted = ""
+            shownUrl = ""
             run.stop()
             for (const cell of [layerA, layerB]) { cell.source = ""; cell.opacity = 0 }
             return
@@ -315,6 +319,7 @@ Window {
         }
         if (!back.ready)
             return
+        shownUrl = wanted
         const first = front.source.toString() === "" || front.opacity === 0
         const choice = prefs.effect === "random"
             ? ["fade", "slide", "zoom", "flip"][Math.floor(Math.random() * 4)] : prefs.effect
