@@ -98,7 +98,7 @@ Window {
     property real driftEndZ: 1      // and the one it ends in
     property real driftEndX: 0
     property real driftEndY: 0
-    property double driftBegan: 0   // when it started, in ms
+    property real driftGone: 0      // how much of its time the ride has had, in ms
     property int driftLasts: 1      // and how long it takes, in ms
     property PhotoLayer driftCell: null
     readonly property bool nightNow: prefs.nightOn
@@ -421,7 +421,7 @@ Window {
         front = shown
         back = old
         wanted = ""
-        drifter.stop()
+        stopDrift()
         old.place(1)
         startDrift()
         preload()
@@ -453,8 +453,12 @@ Window {
     // the far one, or back to the whole photo. Called when a photo has come,
     // and whenever what is asked of the ride changes: it goes on from where
     // the photo stands, so nothing jumps.
-    function startDrift() {
+    function stopDrift() {
+        glide.stop()
         drifter.stop()
+    }
+    function startDrift() {
+        stopDrift()
         if (!prefs.motion || order.length === 0) {
             front.place(1)
             return
@@ -464,19 +468,36 @@ Window {
         driftFromZ = front.drift; driftFromX = front.slideX; driftFromY = front.slideY
         driftEndZ = end
         driftEndX = (1 - end) * front.ride.x; driftEndY = (1 - end) * front.ride.y
-        driftBegan = Date.now()
+        driftGone = 0
         driftLasts = rideMs()
-        // A step enlarges by a quarter of a percent at most; between 12 and 30 steps a second.
-        const way = Math.abs(Math.log(driftEndZ / driftFromZ))
-        drifter.interval = Math.round(Math.max(33, Math.min(80, 0.0025 * driftLasts / Math.max(way, 0.000001))))
-        drifter.start()
+        // How fast the fastest point of the photo moves at most, in screen
+        // pixels a second: the corner furthest from the point the photo grows
+        // about, at the larger end of the ride, and half as fast again where
+        // the ride starts and ends softly.
+        const far = Math.max(driftFromZ, driftEndZ)
+        const reachX = Math.max(front.ride.x, 1 - front.ride.x) * front.width
+        const reachY = Math.max(front.ride.y, 1 - front.ride.y) * front.height
+        const speed = Math.sqrt(reachX * reachX + reachY * reachY) * far * Math.abs(Math.log(driftEndZ / driftFromZ))
+            / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
+        // A ride must look smooth. Moved with every frame the screen shows it
+        // does at any speed, at the cost of drawing all the time. One so slow
+        // that a step of the timer stays under a pixel is moved by the timer,
+        // which leaves the tablet cool.
+        if (speed * drifter.interval / 1000 <= 1)
+            drifter.start()
+        else
+            glide.start()
     }
-    function driftStep() {
+    // `passed`: the ms since the step before. A frame that comes late counts
+    // for no more than a little over two: the ride then takes that much
+    // longer, which shows less than a jump to catch up.
+    function driftStep(passed) {
         if (!driftCell) {
-            drifter.stop()
+            stopDrift()
             return
         }
-        const gone = Math.min(1, (Date.now() - driftBegan) / driftLasts)
+        driftGone += Math.max(0, Math.min(passed, glide.running ? 36 : drifter.interval))
+        const gone = Math.min(1, driftGone / driftLasts)
         const done = prefs.motionEase ? gone * gone * (3 - 2 * gone) : gone
         // By the same factor in every step: the ride looks even, not slower the closer it gets.
         const enlarged = driftFromZ * Math.pow(driftEndZ / driftFromZ, done)
@@ -486,7 +507,7 @@ Window {
         driftCell.slideX = driftFromX + (driftEndX - driftFromX) * along
         driftCell.slideY = driftFromY + (driftEndY - driftFromY) * along
         if (gone >= 1)
-            drifter.stop()
+            stopDrift()
     }
     // The photo on screen lies differently on the stage now: its pose goes
     // onto the way of the ride as it is now, and the ride goes on from there.
@@ -805,7 +826,10 @@ Window {
         interval: 50
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
-    Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }   // startDrift sets the interval
+    // What moves a ride on: every frame the screen shows, or, for a very slow
+    // ride, a timer (64 ms: a whole number of the 16 ms its ticks come in).
+    FrameAnimation { id: glide; onTriggered: win.driftStep(frameTime * 1000) }
+    Timer { id: drifter; interval: 64; repeat: true; onTriggered: win.driftStep(interval) }
     Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
