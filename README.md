@@ -57,6 +57,9 @@ The Ken Burns sheet:
 | Dauer (duration) | 3, 5 or 10 s, half or all of the time a photo is shown, or any number of seconds with the stepper. A ride shorter than that time ends and the photo stands. |
 | Sanft anfahren (ease) | The ride starts and ends softly instead of at one speed |
 
+At the foot of the settings stands the name of the release that is
+installed, with its version in small; a tap shows what each release brought.
+
 The texts on screen are German.
 
 The orientation setting exists because display rotation does not work on
@@ -91,6 +94,19 @@ see the album, so treat it like a password. It is stored only in
 `~/.config/picture-frame/config.json` on the tablet.
 
 Videos in the album are skipped.
+
+## Versions
+
+A release is what `install.sh` puts on a tablet from the main branch. Its
+version is an INSPR calendar version, `YYMMDDhhmmss.0.0`: the second, in UTC,
+at which it was reserved, also the name of its git tag with a `v` in front.
+`tools/release.py reserve <draft.json>` reserves one and writes `VERSION`,
+`release-notes/<version>.json` (what the release brought, frozen) and the two
+files the frame shows from, `tablet/version/release.json` and `notes.json`;
+`tools/release.py check` fails if they disagree. How a version is drawn
+(every part at its own strength, the date tinted) comes from
+`tablet/version/calendar-version-display.json`, a copy of the file of that
+name in [inspr-modules](https://github.com/inspr-at/inspr-modules).
 
 ## Install
 
