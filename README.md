@@ -201,6 +201,7 @@ tablet; no photo leaves it.
 | `frame-faces.py`, `picture-frame-faces.service` | Optional: finds the faces in new photos after a sync |
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
+| `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches commands from a server and reports how the frame stands, see "Remote control" |
 
 On the tablet:
 
@@ -214,6 +215,56 @@ On the tablet:
 
 While the frame runs it sets Omarchy's stay-awake mark, so the tablet does not
 go to sleep, and takes it away again when it closes.
+
+## Remote control (optional)
+
+The frame takes no connections from outside. If a server for it exists, the
+frame asks that server: `frame-remote.py` fetches commands and reports how the
+frame stands. Without a server named, or with the server away, the frame runs
+exactly as without this.
+
+```sh
+./install.sh tablet@<address> --remote http://server:8080/api/v2/clients/<name>
+./install.sh tablet@<address> --remote none        # take it away again
+```
+
+No token is copied by hand. At its first start with a server the frame makes
+up a token of its own and a code of six digits, and asks the server to be let
+in. The code stands at the foot of the frame's settings ("Koppeln · 482 913")
+until whoever runs the server has compared it there and accepted. From then on
+the token is kept on the tablet in `~/.config/picture-frame/remote.json`, a
+file for its owner only. Naming the server again starts a new pairing.
+
+- **Commands**: next, previous, pause, resume, and "set" for settings. They
+  act within about a second. The server hands a command out for thirty
+  seconds; once the frame has fetched it, it is good for twenty more. One
+  that was not fetched or not taken in that time is dropped, not made up
+  for later.
+- **Settings stay the frame's own.** The server keeps none for it: it shows
+  what the frame reports, and a change made at the server comes as the
+  command "set" with the settings to change: the interval, the order, fit or
+  fill, the date, the night hours and their brightness, the brightness of the
+  day, the orientation. Only values the frame's own controls offer are taken;
+  the frame tells the server which those are, and which of a "set" it did not
+  take. So there is nothing to settle between two sides: whoever changes a
+  setting, at the frame or through the server, changes the one value there
+  is. The server keeps a change for thirty seconds: after a short break in
+  the connection it still arrives, and the frame then has twenty seconds to
+  take it. One the frame could not fetch in those thirty seconds does not
+  arrive, and is not made up for later.
+- **What leaves the tablet**: the file name of the photo on screen and the day
+  it was taken, the place in the show, playing or paused, the settings, the
+  battery and the release. Not the album link, and no names of people.
+- The slideshow itself never talks to a network. The client hands things over
+  through two small files in `~/.local/state/picture-frame/remote/`; the
+  slideshow looks at them once a second. Nothing from the server is used
+  unchecked.
+
+What the client and the server say to each other, in short: `POST <url>/pair`
+to be let in; `GET <url>/commands?wait=30`, held by the server until there is
+a command; `POST <url>/state` with how the frame stands. JSON over HTTP, the
+token as `Authorization: Bearer`. The server's side of this is not part of
+this repository.
 
 ## Remove
 

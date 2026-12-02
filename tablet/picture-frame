@@ -92,7 +92,16 @@ for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ] && [ -r "$light/max_brightness" ]; then backlight=$light; break; fi
 done
 
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "names=$names" &
+# Where a server for settings and commands is named, a client beside the frame
+# (frame-remote.py) hands them in through files; the slideshow is told the
+# folder only then, and otherwise does not look for any.
+remote=
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/remote.json" ]; then
+    remote="${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame/remote"
+    mkdir -p "$remote"
+fi
+
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "names=$names" "remote=$remote" &
 child=$!
 wait "$child"
 status=$?

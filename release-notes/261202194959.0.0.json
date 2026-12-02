@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202194959.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T19:49:59Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Remote control",
+  "headline_de": "Fernbedienung",
+  "items": [
+    {
+      "pill_en": "Remote control",
+      "pill_de": "Fernbedienung",
+      "benefit_en": "Settings and commands such as “next photo” or “pause” can be set from a server in the home network; the frame asks there by itself.",
+      "benefit_de": "Einstellungen und Befehle wie „nächstes Foto“ oder „Pause“ lassen sich von einem Server im Heimnetz aus setzen; der Rahmen fragt dort selbst nach.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Pairing",
+      "pill_de": "Koppeln",
+      "benefit_en": "To connect, the frame shows a six-digit code at the foot of its settings, to be compared and accepted at the server; no password is typed anywhere.",
+      "benefit_de": "Zum Verbinden zeigt der Rahmen in der Fußzeile der Einstellungen einen sechsstelligen Code, den man am Server vergleicht und bestätigt; ein Kennwort wird nirgends eingetippt.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

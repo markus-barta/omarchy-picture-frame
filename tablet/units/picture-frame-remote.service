@@ -1,0 +1,14 @@
+[Unit]
+Description=Fetch settings and commands for the picture frame from its server
+# It looks for its settings itself (as the launcher does, also under
+# XDG_CONFIG_HOME) and ends at once where no server is named.
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-remote.py
+# Ended without an error (no server named) it stays ended; ended by one it starts again.
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

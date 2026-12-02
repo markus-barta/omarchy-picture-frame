@@ -10,8 +10,9 @@ autostart="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/autostart"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 systemctl --user stop picture-frame.service picture-frame-sync.service picture-frame-faces.service 2>/dev/null || true
-systemctl --user disable --now picture-frame-sync.timer picture-frame-sync.path 2>/dev/null || true
-for unit in picture-frame.service picture-frame-sync.service picture-frame-sync.timer picture-frame-sync.path picture-frame-faces.service; do
+systemctl --user disable --now picture-frame-sync.timer picture-frame-sync.path picture-frame-remote.service 2>/dev/null || true
+for unit in picture-frame.service picture-frame-sync.service picture-frame-sync.timer picture-frame-sync.path picture-frame-faces.service \
+    picture-frame-remote.service; do
     [ ! -e "$unit_dir/$unit" ] || mv "$unit_dir/$unit" "$unit_dir/$unit.removed"
 done
 systemctl --user daemon-reload
