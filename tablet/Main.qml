@@ -50,6 +50,7 @@ Window {
         property string who: ""           // only the photos with this name are shown; empty: all
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
+        property int remoteRev: 0         // the last revision of settings taken from outside, see takeRemote()
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
@@ -1027,6 +1028,195 @@ Window {
         return when.toLocaleDateString(Qt.locale("de_AT"), pattern)
     }
 
+    // ---- settings and commands handed in from outside ----
+    // The frame itself never talks to a network. A client beside it
+    // (frame-remote.py) may hand settings and commands in through one file
+    // and read how the frame stands from another. Both lie in the folder the
+    // launcher names as remote=<folder>; without it nothing of this runs.
+    //   inbox.json  { form: 1, seq, rev, settings: { ... }, commands: [{ id, name }] }
+    //   state.json  what remoteState() gives
+    // Settings are taken once per revision. The number is kept over a
+    // restart, so an inbox that is still lying there does not undo a change
+    // made at the frame since. A command is carried out once, and none that
+    // lay there before the frame started. What is handed in goes through the
+    // functions the controls use, and only values the controls offer are
+    // taken (the steps below are those of the settings sheet).
+    readonly property string remoteDir: given("remote")
+    readonly property var remoteChoices: ({
+        interval: [5, 10, 20, 30, 60, 120, 300, 900],
+        order: ["date", "random"],
+        fit: ["fit", "fill"],
+        date: ["off", "year", "month", "day"],
+        night: ["off", "20-6", "21-7", "22-7", "23-7"],
+        night_brightness: [0.05, 0.1, 0.2, 0.3],
+        orientation: [0, 90, 180, 270]
+    })
+    readonly property var remoteCommands: ["next", "prev", "pause", "resume"]
+    property int remoteSeq: -1          // the inbox last taken in; -1: none since the start
+    property bool remoteStarted: false  // an inbox was looked at since the start
+    property var remoteDone: []         // the ids of the last commands carried out
+    property var remoteIgnored: []      // the settings of the last revision that were not taken
+    property string remoteWritten: ""   // the state as it was last written
+    property double remoteWrittenAt: 0
+
+    // Brightness and night dimming are there only where the backlight can be set.
+    function remoteHas(name) {
+        return brightnessMax > 0 || (name !== "brightness" && name !== "night" && name !== "night_brightness")
+    }
+    // The brightness of the day: during the night the rail stands at the night's.
+    readonly property real dayBrightness: nightNow && prefs.dayLevel >= 0 ? prefs.dayLevel : brightnessAt
+    function remoteSettings() {
+        const now = {
+            interval: prefs.seconds,
+            order: prefs.shuffle ? "random" : "date",
+            fit: prefs.fill ? "fill" : "fit",
+            date: prefs.date,
+            orientation: prefs.rotation
+        }
+        if (remoteHas("night")) {
+            now.night = prefs.night
+            now.night_brightness = Math.round(prefs.nightLevel * 100) / 100
+            now.brightness = Math.round(dayBrightness * 100) / 100
+        }
+        return now
+    }
+    // One setting handed in; false if the frame has no such setting or does not offer that value.
+    function takeSetting(name, value) {
+        if (!remoteHas(name))
+            return false
+        if (name === "brightness") {
+            if (typeof value !== "number" || !(value >= 0 && value <= 1))
+                return false
+            const position = Math.round(value * 100) / 100
+            if (Math.abs(position - dayBrightness) < 0.005)
+                return true
+            if (nightNow)
+                prefs.dayLevel = position   // in force from the morning
+            else
+                setBrightness(position)
+            return true
+        }
+        const choices = remoteChoices[name]
+        if (!Array.isArray(choices) || choices.indexOf(value) < 0)
+            return false
+        if (name === "interval") {
+            if (value !== prefs.seconds) {
+                prefs.seconds = value
+                if (prefs.auto)
+                    advance.restart()
+            }
+        } else if (name === "order") {
+            if ((value === "random") !== prefs.shuffle)
+                setShuffle(value === "random")
+        } else if (name === "fit") {
+            prefs.fill = value === "fill"
+        } else if (name === "date") {
+            prefs.date = value
+        } else if (name === "night") {
+            if (value !== prefs.night)
+                setNight(value)
+        } else if (name === "night_brightness") {
+            if (Math.abs(value - prefs.nightLevel) > 0.005)
+                setNightLevel(value)
+        } else if (name === "orientation") {
+            prefs.rotation = value
+        }
+        return true
+    }
+    function takeCommand(name) {
+        if (name === "next")
+            next()
+        else if (name === "prev")
+            previous()
+        else if (name === "pause")
+            setAuto(false)
+        else if (name === "resume")
+            setAuto(true)
+    }
+    function takeRemote(text) {
+        let inbox = null
+        try {
+            inbox = JSON.parse(text)
+        } catch (error) {
+            return      // half written, or not ours: the next look takes it
+        }
+        if (!inbox || typeof inbox !== "object" || inbox.form !== 1 || !Number.isInteger(inbox.seq))
+            return
+        const commands = (Array.isArray(inbox.commands) ? inbox.commands : [])
+            .filter((command) => command && typeof command.id === "string" && typeof command.name === "string")
+        if (!remoteStarted) {
+            // What lay there before the frame started: its commands are old.
+            remoteStarted = true
+            remoteDone = commands.map((command) => command.id).slice(-20)
+        } else if (inbox.seq === remoteSeq) {
+            return
+        }
+        remoteSeq = inbox.seq
+        if (Number.isInteger(inbox.rev) && inbox.rev > prefs.remoteRev
+                && inbox.settings && typeof inbox.settings === "object" && !Array.isArray(inbox.settings)) {
+            const ignored = []
+            for (const name of Object.keys(inbox.settings)) {
+                if (!takeSetting(name, inbox.settings[name]))
+                    ignored.push(name.substring(0, 40))
+            }
+            remoteIgnored = ignored.slice(0, 20)
+            prefs.remoteRev = inbox.rev
+        }
+        const done = remoteDone.slice()
+        for (const command of commands) {
+            if (done.indexOf(command.id) >= 0)
+                continue
+            takeCommand(command.name)   // one the frame does not know counts as done: it is not tried again
+            done.push(command.id)
+        }
+        remoteDone = done.slice(-20)
+    }
+    // How the frame stands, for the client: nothing in it names a person.
+    function remoteState() {
+        const shown = shownUrl !== "" ? shownUrl : currentUrl
+        const taken = dates[shown]
+        const choices = {}
+        for (const name of Object.keys(remoteChoices)) {
+            if (remoteHas(name))
+                choices[name] = remoteChoices[name]
+        }
+        if (remoteHas("brightness"))
+            choices.brightness = { from: 0, to: 1 }
+        return {
+            form: 1,
+            seq: remoteSeq,
+            applied_rev: prefs.remoteRev,
+            done: remoteDone,
+            ignored: remoteIgnored,
+            settings: remoteSettings(),
+            choices: choices,
+            commands: remoteCommands,
+            playing: prefs.auto,
+            photo: shown === "" ? null
+                : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? taken.toISOString() : null },
+            position: { index: order.length ? pos + 1 : 0, of: order.length },
+            battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
+            release: versionNow
+        }
+    }
+    // Once a second: take what was handed in, then write the state if it
+    // changed, and once a minute in any case, so the client sees the frame is there.
+    function remoteTick() {
+        readFile(remoteDir + "/inbox.json", function(text) {
+            if (text !== "")
+                takeRemote(text)
+            const state = JSON.stringify(remoteState())
+            const now = Date.now()
+            if (state === remoteWritten && now - remoteWrittenAt < 60000)
+                return
+            remoteWritten = state
+            remoteWrittenAt = now
+            const request = new XMLHttpRequest()
+            request.open("PUT", "file://" + remoteDir + "/state.json")
+            request.send(state)
+        })
+    }
+
     // ---- which release this is, and what each release brought ----
     // Three files that come with the app (see tools/release.py): the release
     // in force, the history to show, and how a version is drawn.
@@ -1124,6 +1314,7 @@ Window {
         }
     }
     Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
+    Timer { interval: 1000; repeat: true; running: win.remoteDir !== ""; onTriggered: win.remoteTick() }
     // The backlight is written at most every 50 ms while the slider moves.
     Timer {
         id: brightnessGap
