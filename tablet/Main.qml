@@ -31,10 +31,12 @@ Window {
         property string effect: "fade"    // none, fade, slide, zoom, flip, random
         property string date: "off"       // off, year, month, day
         property bool motion: false       // slow zoom while a photo is up (Ken Burns)
+        property string motionLevel: "medium"   // how far it goes: weak, medium or strong
         property bool dateFaint: false    // the date caption at half strength
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.18    // brightness slider position during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
+        property real dimAt: -1           // the brightness set, where it is darker than the backlight goes; -1: it is not
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
         property string albumView: "months"   // the album overview: months, tiles or plain
@@ -360,7 +362,7 @@ Window {
         const inward = Math.random() < 0.5
         back.anchorX = 0.3 + Math.random() * 0.4
         back.anchorY = 0.25 + Math.random() * 0.3
-        const most = Math.min(1.12, back.zoomRoom)
+        const most = Math.min(driftMost, back.zoomRoom)
         back.drift = prefs.motion ? (inward ? 1 : most) : 1
         driftTo = prefs.motion ? (inward ? most : 1) : 1
         if (effectNow === "none") {
@@ -426,7 +428,7 @@ Window {
             front.drift = 1
             return
         }
-        const most = Math.min(1.12, front.zoomRoom)
+        const most = Math.min(driftMost, front.zoomRoom)
         if (front.drift === driftTo)
             driftTo = front.drift > (1 + most) / 2 ? 1 : most
         driftCell = front
@@ -452,8 +454,18 @@ Window {
         if (done >= 1)
             drifter.stop()
     }
+    // How far the slow zoom enlarges a photo at most.
+    readonly property real driftMost: prefs.motionLevel === "weak" ? 1.06 : prefs.motionLevel === "strong" ? 1.2 : 1.12
     function setMotion(on) {
         prefs.motion = on
+        startDrift()
+    }
+    function setMotionLevel(level) {
+        prefs.motionLevel = level
+        prefs.motion = true
+        // A zoom on its way in goes on to the new end.
+        if (driftTo > 1)
+            driftTo = Math.min(driftMost, front.zoomRoom)
         startDrift()
     }
 
@@ -560,7 +572,19 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
-                brightnessAt = Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
+                if (atFloor && prefs.dimAt >= 0 && prefs.dimAt < floorAt) {
+                    // The backlight stands where the frame keeps it for a darker setting: that setting holds.
+                    brightnessAt = prefs.dimAt
+                } else {
+                    // What the backlight says, as set by the frame or from outside it.
+                    brightnessAt = atFloor ? floorAt : Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                    prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+                    // Set darker from outside than the controls can be seen at:
+                    // the backlight comes up to the floor and the veil takes over.
+                    if (brightnessAt < floorAt)
+                        applyBrightness()
+                }
                 checkNight()
             })
         })
@@ -569,7 +593,13 @@ Window {
         if (brightnessMax <= 0)
             return
         brightnessAt = Math.max(0, Math.min(1, position))
-        brightnessRaw = Math.max(1, Math.round(brightnessMax * (2 + 98 * brightnessAt * brightnessAt) / 100))
+        prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+        applyBrightness()
+    }
+    function applyBrightness() {
+        if (brightnessMax <= 0)
+            return
+        brightnessRaw = rawAt(Math.max(brightnessAt, floorAt))
         if (brightnessGap.running) {
             brightnessWaiting = true
             return
@@ -577,6 +607,19 @@ Window {
         writeBrightness()
         brightnessGap.start()
     }
+    // What a slider position means in percent of the backlight, and as its value.
+    function percentAt(position) { return 2 + 98 * position * position }
+    function rawAt(position) { return Math.max(1, Math.round(brightnessMax * percentAt(position) / 100)) }
+
+    // The controls must stay visible however dark the photo is set. So the
+    // backlight never goes below the middle of the rail: for a darker
+    // setting it stays there and a veil over the photo does the rest. The
+    // backlight then no longer tells the setting, which is kept in the
+    // settings as "dimAt".
+    readonly property real floorAt: 0.5
+    // Pixel values scale with a power of the light they give, hence the root.
+    readonly property real veil: brightnessMax > 0 && brightnessAt < floorAt
+        ? 1 - Math.pow(percentAt(brightnessAt) / percentAt(floorAt), 1 / 2.2) : 0
     // ---- day and night ----
 
     function isNight() {
@@ -707,12 +750,24 @@ Window {
 
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
 
-    component Heading: Text {
-        width: 112
-        height: 42
-        verticalAlignment: Text.AlignVCenter
-        color: Qt.rgba(1, 1, 1, 0.56)
-        font.family: "Adwaita Sans"; font.pixelSize: 14
+    // The way out of the frame, apart from every setting.
+    component QuitCard: Rectangle {
+        height: 58
+        radius: 18
+        color: Qt.rgba(1, 1, 1, quitPress.pressed ? 0.12 : 0.055)
+        border { width: 1; color: Qt.rgba(1, 1, 1, 0.07) }
+        Row {
+            anchors.centerIn: parent
+            spacing: 10
+            Glyph { kind: "power"; tone: "warn"; size: 20; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Bilderrahmen beenden"
+                color: "#FF9A8A"
+                font.family: "Adwaita Sans"; font.pixelSize: 16
+            }
+        }
+        MouseArea { id: quitPress; anchors.fill: parent; onClicked: Qt.quit() }
     }
 
     // ---- the stage, turned as a whole ----
@@ -800,6 +855,15 @@ Window {
         }
 
         // Touch: edges change the photo, the middle brings the controls.
+        // Darkens the photo where it is set darker than the backlight goes.
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.max(parent.width, parent.height); height: width
+            color: "black"
+            opacity: win.veil
+            visible: opacity > 0
+        }
+
         MouseArea {
             anchors.fill: parent
             property real startX: 0
@@ -843,13 +907,13 @@ Window {
             Behavior on opacity { NumberAnimation { duration: 400 } }
             Glyph {
                 kind: "battery"
-                level: Math.max(0.08, win.batteryPercent / 100)
-                ink: parent.veryLow ? "#FF8F7E" : "#F4F4F4"
+                level: win.batteryPercent / 100
+                tone: parent.veryLow ? "warn" : "light"
             }
             Text {
                 height: 28; verticalAlignment: Text.AlignVCenter
                 text: win.batteryPercent + " %"
-                color: parent.veryLow ? "#FF8F7E" : "#F4F4F4"
+                color: parent.veryLow ? "#FF9A8A" : "#F4F4F4"
                 style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
                 font.family: "Adwaita Sans"; font.pixelSize: 14
             }
@@ -881,272 +945,299 @@ Window {
         // ---- the bar: what you reach for most ----
         Item {
             id: bar
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 34 }
-            width: pill.width; height: pill.height + 28 + (dimmer.visible ? dimmer.height + 10 : 0)
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 22 }
+            width: pill.width; height: pill.height + (note.visible ? note.height + 10 : 0)
             opacity: win.osd === "bar" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-            // Where you are in the album, and how the battery is doing.
-            Rectangle {
-                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: -6 }
-                visible: status.text !== ""
-                width: status.implicitWidth + 28; height: 26; radius: 13
-                color: Qt.rgba(0.07, 0.07, 0.08, 0.62)
-                Text {
-                    id: status
-                    anchors.centerIn: parent
-                    text: (win.order.length ? (win.pos + 1) + " / " + win.order.length : "")
-                        + (win.order.length && win.batteryLine !== "" ? "   ·   " : "") + win.batteryLine
-                    color: Qt.rgba(1, 1, 1, 0.84)
-                    font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
-                }
-            }
-            // Brightness: drag along the line.
-            Rectangle {
-                id: dimmer
-                anchors { bottom: pill.top; bottomMargin: 10 }
-                visible: win.brightnessMax > 0
-                width: pill.width; height: 48; radius: 24
-                color: Qt.rgba(0.07, 0.07, 0.08, 0.78)
-                border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
-                Glyph { id: sun; kind: "sun"; x: 18; anchors.verticalCenter: parent.verticalCenter }
-                Item {
-                    id: track
-                    anchors { left: sun.right; leftMargin: 14; right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
-                    height: parent.height
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width; height: 4; radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.22)
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width * win.brightnessAt; height: 4; radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.92)
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: parent.width * win.brightnessAt - width / 2
-                        width: 22; height: 22; radius: 11
-                        color: "#F4F4F4"
-                    }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    preventStealing: true
-                    function follow(mouse) { win.setBrightness((mouse.x - track.x) / track.width) }
-                    onPressed: (mouse) => { hideBar.stop(); follow(mouse) }
-                    onPositionChanged: (mouse) => follow(mouse)
-                    onReleased: { if (win.nightNow) prefs.nightLevel = win.brightnessAt; win.touched() }
-                    onCanceled: win.touched()
-                }
-            }
             Rectangle {
                 id: pill
-                anchors.bottom: parent.bottom
-                width: row.width + 20; height: 72; radius: 36
-                color: Qt.rgba(0.07, 0.07, 0.08, 0.78)
+                anchors.top: parent.top
+                width: row.width + 24; height: 96; radius: 48
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
                 border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
                 MouseArea { anchors.fill: parent }   // taps on the pill never reach the photo
                 Row {
                     id: row
                     anchors.centerIn: parent
-                    RoundButton { kind: "previous"; onActivated: { win.previous(); win.touched() } }
-                    RoundButton { kind: prefs.auto ? "pause" : "play"; onActivated: { win.setAuto(!prefs.auto); win.touched() } }
-                    RoundButton { kind: "next"; onActivated: { win.next(); win.touched() } }
+                    RoundButton { size: 84; kind: "previous"; onActivated: { win.previous(); win.touched() } }
+                    RoundButton { size: 84; kind: prefs.auto ? "pause" : "play"; onActivated: { win.setAuto(!prefs.auto); win.touched() } }
+                    RoundButton { size: 84; kind: "next"; onActivated: { win.next(); win.touched() } }
                     Item {
-                        width: 17; height: 64
-                        Rectangle { anchors.centerIn: parent; width: 1; height: 26; color: Qt.rgba(1, 1, 1, 0.16) }
+                        width: 21; height: 84
+                        Rectangle { anchors.centerIn: parent; width: 1; height: 34; color: Qt.rgba(1, 1, 1, 0.16) }
                     }
-                    RoundButton { kind: "album"; onActivated: win.open("album") }
-                    RoundButton { kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
-                    RoundButton { kind: "settings"; onActivated: win.open("settings") }
-                    RoundButton { kind: "close"; onActivated: Qt.quit() }
+                    RoundButton { size: 84; kind: "album"; onActivated: win.open("album") }
+                    RoundButton { size: 84; kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
+                    RoundButton { size: 84; kind: "settings"; onActivated: win.open("settings") }
+                    RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
+                }
+            }
+            // Under the controls and quieter than them: where you are in the
+            // album, and how the battery is doing.
+            Rectangle {
+                id: note
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+                visible: status.text !== ""
+                width: status.implicitWidth + 28; height: 28; radius: 14
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.5)
+                Text {
+                    id: status
+                    anchors.centerIn: parent
+                    text: (win.order.length ? (win.pos + 1) + " / " + win.order.length : "")
+                        + (win.order.length && win.batteryLine !== "" ? "   ·   " : "") + win.batteryLine
+                    color: Qt.rgba(1, 1, 1, 0.68)
+                    font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                 }
             }
         }
 
+        // ---- brightness: a rail at the right edge, filled from the bottom ----
+        Rectangle {
+            id: dimmer
+            readonly property real inset: 6
+            readonly property real least: width - 2 * inset            // the filled part at its smallest: a disc
+            readonly property real travel: height - 2 * inset - least  // how far its top moves
+            anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter; verticalCenterOffset: -34 }
+            width: 76; height: Math.max(220, Math.min(380, stage.height - 330))
+            radius: width / 2
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+            opacity: win.osd === "bar" && win.brightnessMax > 0 ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: dimmer.inset }
+                width: dimmer.least; height: dimmer.least + dimmer.travel * win.brightnessAt
+                radius: width / 2
+                color: Qt.rgba(1, 1, 1, 0.94)
+                Glyph {
+                    kind: "sun"; tone: "dark"; size: 30
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (dimmer.least - height) / 2 }
+                }
+            }
+            MouseArea {
+                anchors { fill: parent; margins: -14 }
+                preventStealing: true
+                function follow(mouse) {
+                    win.setBrightness(1 - (mouse.y - 14 - dimmer.inset - dimmer.least / 2) / dimmer.travel)
+                }
+                onPressed: (mouse) => { hideBar.stop(); follow(mouse) }
+                onPositionChanged: (mouse) => follow(mouse)
+                onReleased: { if (win.nightNow) prefs.nightLevel = win.brightnessAt; win.touched() }
+                onCanceled: win.touched()
+            }
+        }
+
         // ---- the settings ----
+        // The photo steps back while they are open.
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.max(parent.width, parent.height); height: width
+            color: "black"
+            opacity: win.osd === "settings" ? 0.45 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+        }
         Rectangle {
             id: sheet
+            readonly property bool twoUp: stage.width >= 940
+            readonly property real half: twoUp ? (body.width - 20) / 2 : body.width
             anchors.centerIn: parent
-            width: Math.min(stage.width - 40, 860)
-            height: options.height + 44
+            width: Math.min(stage.width - 32, twoUp ? 992 : 720)
+            height: body.height + 46
             scale: Math.min(1, (stage.height - 24) / height)
-            radius: 26
-            color: Qt.rgba(0.07, 0.07, 0.08, 0.9)
-            border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
             opacity: win.osd === "settings" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             MouseArea { anchors.fill: parent }
 
             Column {
-                id: options
-                x: 24; y: 22
+                id: body
+                x: 24; y: 20
                 width: parent.width - 48
-                spacing: 10
-                readonly property real room: width - 112
+                spacing: 16
 
-                Row {
-                    Heading { text: "Anzeige" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip { label: "Einpassen"; selected: !prefs.fill; onTapped: prefs.fill = false }
-                        Chip { label: "Füllen"; selected: prefs.fill; onTapped: prefs.fill = true }
-                    }
-                }
-                Row {
-                    Heading { text: "Wechsel" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip { label: "Aus"; selected: !prefs.auto; onTapped: win.setAuto(false) }
-                        Repeater {
-                            model: [[5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
-                            Chip {
-                                required property var modelData
-                                label: modelData[1]
-                                selected: prefs.auto && prefs.seconds === modelData[0]
-                                onTapped: win.setSeconds(modelData[0])
-                            }
-                        }
-                    }
-                }
-                Row {
-                    Heading { text: "Übergang" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Repeater {
-                            model: [["none", "Keiner"], ["fade", "Blende"], ["slide", "Schieben"], ["zoom", "Zoom"], ["flip", "Wenden"], ["random", "Zufall"]]
-                            Chip {
-                                required property var modelData
-                                label: modelData[1]
-                                selected: prefs.effect === modelData[0]
-                                onTapped: prefs.effect = modelData[0]
-                            }
-                        }
-                    }
-                }
-                Row {
-                    Heading { text: "Bewegung" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip { label: "Aus"; selected: !prefs.motion; onTapped: win.setMotion(false) }
-                        Chip { label: "Ken Burns"; selected: prefs.motion; onTapped: win.setMotion(true) }
-                    }
-                }
-                Row {
-                    Heading { text: "Reihenfolge" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip { label: "Zufällig"; selected: prefs.shuffle; onTapped: win.setShuffle(true) }
-                        Chip { label: "Nach Datum"; selected: !prefs.shuffle; onTapped: win.setShuffle(false) }
-                    }
-                }
-                Row {
-                    Heading { text: "Datum" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Repeater {
-                            model: [["off", "Aus"], ["year", "Jahr"], ["month", "Monat"], ["day", "Tag"]]
-                            Chip {
-                                required property var modelData
-                                label: modelData[1]
-                                selected: prefs.date === modelData[0]
-                                onTapped: prefs.date = modelData[0]
-                            }
-                        }
-                        Item { width: 6; height: 42 }
-                        Chip { label: "Dezent"; selected: prefs.dateFaint; onTapped: prefs.dateFaint = !prefs.dateFaint }
-                    }
-                }
-                Row {
-                    visible: win.brightnessMax > 0
-                    Heading { text: "Nacht" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Repeater {
-                            model: [["off", "Aus"], ["20-6", "20–6 Uhr"], ["21-7", "21–7 Uhr"], ["22-7", "22–7 Uhr"], ["23-7", "23–7 Uhr"]]
-                            Chip {
-                                required property var modelData
-                                label: modelData[1]
-                                selected: prefs.night === modelData[0]
-                                onTapped: win.setNight(modelData[0])
-                            }
-                        }
-                    }
-                }
-                Row {
-                    visible: win.brightnessMax > 0 && prefs.night !== "off"
-                    Heading { text: "Nachthelligkeit" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Repeater {
-                            model: [2, 5, 10, 20]
-                            Chip {
-                                required property int modelData
-                                readonly property real position: Math.sqrt((modelData - 2) / 98)
-                                label: modelData + " %"
-                                selected: Math.abs(prefs.nightLevel - position) < 0.03
-                                onTapped: win.setNightLevel(position)
-                            }
-                        }
-                    }
-                }
-                Row {
-                    Heading { text: "Ausrichtung" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Repeater {
-                            model: [0, 90, 180, 270]
-                            Chip {
-                                required property int modelData
-                                label: modelData + "°"
-                                selected: prefs.rotation === modelData
-                                onTapped: prefs.rotation = modelData
-                            }
-                        }
-                    }
-                }
-                Row {
-                    Heading { text: "Ausgeblendet" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip {
-                            label: win.hiddenList.length === 1 ? "1 Foto ansehen" : win.hiddenList.length + " Fotos ansehen"
-                            visible: win.hiddenList.length > 0
-                            onTapped: win.open("hidden")
-                        }
-                        Text {
-                            visible: win.hiddenList.length === 0
-                            height: 42; verticalAlignment: Text.AlignVCenter
-                            text: "Keine"
-                            color: Qt.rgba(1, 1, 1, 0.82); font.family: "Adwaita Sans"; font.pixelSize: 15
-                        }
-                    }
-                }
-                Row {
-                    Heading { text: "Album" }
-                    Flow {
-                        width: options.room; spacing: 8
-                        Chip { label: "Jetzt abgleichen"; onTapped: win.requestSync() }
-                        Text {
-                            height: 42; verticalAlignment: Text.AlignVCenter
-                            text: win.syncLine
-                            color: Qt.rgba(1, 1, 1, 0.62); font.family: "Adwaita Sans"; font.pixelSize: 14
-                        }
-                    }
-                }
                 Item {
-                    width: options.width; height: 46
-                    Row {
-                        anchors { right: parent.right; bottom: parent.bottom }
-                        spacing: 8
-                        Chip { label: "Bilderrahmen beenden"; onTapped: Qt.quit() }
-                        Chip { label: "Fertig"; selected: true; onTapped: win.open("") }
+                    width: body.width; height: 46
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Einstellungen"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Chip {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        label: "Fertig"; selected: true
+                        onTapped: win.open("")
                     }
                 }
+
+                SettingsGroup {
+                    width: body.width
+                    title: "Wiedergabe"
+                    SettingRow {
+                        id: paceRow
+                        first: true
+                        icon: "timer"; label: "Wechsel"
+                        Segmented {
+                            limit: paceRow.room
+                            options: [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
+                            value: prefs.auto ? prefs.seconds : 0
+                            onPicked: (choice) => { if (choice === 0) win.setAuto(false); else win.setSeconds(choice) }
+                        }
+                    }
+                    SettingRow {
+                        id: orderRow
+                        icon: "shuffle"; label: "Reihenfolge"
+                        Segmented {
+                            limit: orderRow.room
+                            options: [[true, "Zufällig"], [false, "Nach Datum"]]
+                            value: prefs.shuffle
+                            onPicked: (choice) => win.setShuffle(choice)
+                        }
+                    }
+                    SettingRow {
+                        id: effectRow
+                        icon: "blend"; label: "Übergang"
+                        Segmented {
+                            limit: effectRow.room
+                            options: [["none", "Keiner"], ["fade", "Blende"], ["slide", "Schieben"], ["zoom", "Zoom"], ["flip", "Wenden"], ["random", "Zufall"]]
+                            value: prefs.effect
+                            onPicked: (choice) => prefs.effect = choice
+                        }
+                    }
+                    SettingRow {
+                        id: motionRow
+                        icon: "zoom-in"; label: "Bewegung"; note: "Ken Burns: langsames Zoomen im Bild"
+                        Segmented {
+                            limit: motionRow.room
+                            options: [["off", "Aus"], ["weak", "Schwach"], ["medium", "Mittel"], ["strong", "Stark"]]
+                            value: prefs.motion ? prefs.motionLevel : "off"
+                            onPicked: (choice) => { if (choice === "off") win.setMotion(false); else win.setMotionLevel(choice) }
+                        }
+                    }
+                }
+
+                Grid {
+                    columns: sheet.twoUp ? 2 : 1
+                    columnSpacing: 20; rowSpacing: 16
+
+                    Column {
+                        width: sheet.half
+                        spacing: 16
+                        SettingsGroup {
+                            width: parent.width
+                            title: "Darstellung"
+                            SettingRow {
+                                id: fillRow
+                                first: true
+                                icon: "maximize"; label: "Anzeige"
+                                Segmented {
+                                    limit: fillRow.room
+                                    options: [[false, "Einpassen"], [true, "Füllen"]]
+                                    value: prefs.fill
+                                    onPicked: (choice) => prefs.fill = choice
+                                }
+                            }
+                            SettingRow {
+                                id: dateRow
+                                icon: "calendar"; label: "Datum"
+                                Segmented {
+                                    limit: dateRow.room
+                                    options: [["off", "Aus"], ["year", "Jahr"], ["month", "Monat"], ["day", "Tag"]]
+                                    value: prefs.date
+                                    onPicked: (choice) => prefs.date = choice
+                                }
+                            }
+                            SettingRow {
+                                icon: "contrast"; label: "Datum dezent"
+                                opacity: prefs.date === "off" ? 0.4 : 1
+                                Toggle {
+                                    enabled: prefs.date !== "off"
+                                    on: prefs.dateFaint
+                                    onFlipped: (on) => prefs.dateFaint = on
+                                }
+                            }
+                            SettingRow {
+                                id: turnRow
+                                icon: "rotate-cw"; label: "Ausrichtung"
+                                Segmented {
+                                    limit: turnRow.room
+                                    options: [[0, "0°"], [90, "90°"], [180, "180°"], [270, "270°"]]
+                                    value: prefs.rotation
+                                    onPicked: (choice) => prefs.rotation = choice
+                                }
+                            }
+                        }
+                        QuitCard { width: parent.width; visible: sheet.twoUp }
+                    }
+
+                    Column {
+                        width: sheet.half
+                        spacing: 16
+                        SettingsGroup {
+                            width: parent.width
+                            visible: win.brightnessMax > 0
+                            title: "Nacht"
+                            SettingRow {
+                                id: nightRow
+                                first: true
+                                icon: "moon"; label: "Abdunkeln"; note: "von – bis, Uhr"
+                                Segmented {
+                                    limit: nightRow.room
+                                    options: [["off", "Aus"], ["20-6", "20–6"], ["21-7", "21–7"], ["22-7", "22–7"], ["23-7", "23–7"]]
+                                    value: prefs.night
+                                    onPicked: (choice) => win.setNight(choice)
+                                }
+                            }
+                            SettingRow {
+                                id: nightLevelRow
+                                visible: prefs.night !== "off"
+                                icon: "sun-dim"; label: "Helligkeit nachts"
+                                Segmented {
+                                    id: nightLevels
+                                    // The slider position that gives each percentage.
+                                    readonly property var steps: [2, 5, 10, 20].map((percent) => [Math.sqrt((percent - 2) / 98), percent + " %"])
+                                    limit: nightLevelRow.room
+                                    options: steps
+                                    value: {
+                                        for (const step of steps) {
+                                            if (Math.abs(prefs.nightLevel - step[0]) < 0.03)
+                                                return step[0]
+                                        }
+                                        return -1
+                                    }
+                                    onPicked: (choice) => win.setNightLevel(choice)
+                                }
+                            }
+                        }
+                        SettingsGroup {
+                            width: parent.width
+                            title: "Album"
+                            SettingRow {
+                                first: true
+                                icon: "refresh-cw"; label: "Abgleich"; note: win.syncLine
+                                Chip { label: "Jetzt abgleichen"; onTapped: win.requestSync() }
+                            }
+                            SettingRow {
+                                icon: "eye-off"; label: "Ausgeblendet"
+                                Chip {
+                                    label: win.hiddenList.length === 0 ? "Keine" : win.hiddenList.length === 1 ? "1 Foto ansehen" : win.hiddenList.length + " Fotos ansehen"
+                                    opacity: win.hiddenList.length === 0 ? 0.45 : 1
+                                    onTapped: if (win.hiddenList.length > 0) win.open("hidden")
+                                }
+                            }
+                        }
+                    }
+                }
+                QuitCard { width: body.width; visible: !sheet.twoUp }
             }
         }
 

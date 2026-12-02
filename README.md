@@ -17,22 +17,28 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | Touch | Does |
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, settings, close. Above it a brightness slider, and a line with the place in the album and the battery (percent, and the time left while on battery). |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, settings, quit. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
+
+The controls stay visible however dark you set the photo: the backlight never
+goes below the middle of the rail. For a darker setting it stays there and the
+photo itself is darkened on screen.
 
 Settings:
 
-| Setting | Choices |
-| --- | --- |
-| Anzeige (display) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
-| Wechsel (change) | Off, or every 5 s to 15 min |
-| Übergang (transition) | None, fade, slide, zoom, flip, random |
-| Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns). Where faces are known it turns about the eyes and stops before a face would leave the screen. |
-| Reihenfolge (order) | Random, or by date |
-| Datum (date) | Off, year, month or day the photo was taken, small in a corner; "Dezent" shows it at half strength |
-| Nacht (night) | Off, or hours during which the screen is dimmed to a chosen brightness; it returns to the day's brightness in the morning |
-| Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
-| Ausgeblendet (left out) | The photos you left out; tap one to show it again |
-| Album | Sync now, and the result of the last sync |
+| Group | Setting | Choices |
+| --- | --- | --- |
+| Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min |
+| | Reihenfolge (order) | Random, or by date |
+| | Übergang (transition) | None, fade, slide, zoom, flip, random |
+| | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong. Where faces are known it turns about the eyes and stops before a face would leave the screen. |
+| Darstellung (display) | Anzeige (fit) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
+| | Datum (date) | Off, year, month or day the photo was taken, small in a corner |
+| | Datum dezent (faint date) | Shows the date at half strength |
+| | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
+| Nacht (night) | Abdunkeln (dim) | Off, or hours during which the screen is dimmed; it returns to the day's brightness in the morning |
+| | Helligkeit nachts (night brightness) | 2, 5, 10 or 20 % |
+| Album | Abgleich (sync) | Sync now, and the result of the last sync |
+| | Ausgeblendet (left out) | The photos you left out; tap one to show it again |
 
 The texts on screen are German.
 
@@ -166,6 +172,10 @@ The date caption is set in Cormorant Garamond Italic by Christian Thalmann,
 shipped in `tablet/fonts/` under the SIL Open Font License
 (`tablet/fonts/OFL.txt`).
 
+The icons are from [Lucide](https://lucide.dev), shipped in `tablet/icons/`
+under the ISC licence (`tablet/icons/LICENSE-lucide.txt`), with the stroke
+colour and width changed for this app.
+
 Faces are found with the YuNet model by Shiqi Yu and others, from the OpenCV
 model zoo, shipped in `tablet/models/` under the MIT licence
 (`tablet/models/LICENSE-yunet.txt`).
@@ -179,5 +189,6 @@ the terms of the GNU Affero General Public License, version 3, as published by
 the Free Software Foundation (AGPL-3.0-only). It comes without any warranty.
 The full text is in [LICENSE](LICENSE).
 
-The font in `tablet/fonts/` and the model in `tablet/models/` are not part of
-that: they stay under their own licences, see above.
+The font in `tablet/fonts/`, the icons in `tablet/icons/` and the model in
+`tablet/models/` are not part of that: they stay under their own licences, see
+above.

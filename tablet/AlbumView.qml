@@ -432,14 +432,17 @@ Item {
             id: choices
             x: (parent.width - width) / 2
             y: head.oneLine ? 12 : 66
-            spacing: 6
-            Chip { label: "Monate"; selected: album.view === "months"; onTapped: album.viewPicked("months") }
-            Chip { label: "Kacheln"; selected: album.view === "tiles"; onTapped: album.viewPicked("tiles") }
-            Chip { label: "Nur Fotos"; selected: album.view === "plain"; onTapped: album.viewPicked("plain") }
-            Item { width: 18; height: 1 }
-            Chip { label: "Klein"; selected: album.zoom === "small"; onTapped: album.zoomPicked("small") }
-            Chip { label: "Mittel"; selected: album.zoom === "medium"; onTapped: album.zoomPicked("medium") }
-            Chip { label: "Groß"; selected: album.zoom === "large"; onTapped: album.zoomPicked("large") }
+            spacing: 14
+            Segmented {
+                options: [["months", "Monate"], ["tiles", "Kacheln"], ["plain", "Nur Fotos"]]
+                value: album.view
+                onPicked: (choice) => album.viewPicked(choice)
+            }
+            Segmented {
+                options: [["small", "Klein"], ["medium", "Mittel"], ["large", "Groß"]]
+                value: album.zoom
+                onPicked: (choice) => album.zoomPicked(choice)
+            }
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
