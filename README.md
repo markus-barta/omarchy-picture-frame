@@ -201,7 +201,7 @@ tablet; no photo leaves it.
 | `frame-faces.py`, `picture-frame-faces.service` | Optional: finds the faces in new photos after a sync |
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
-| `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches settings and commands from a server, see "Remote control" |
+| `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches commands from a server and reports how the frame stands, see "Remote control" |
 
 On the tablet:
 
@@ -219,9 +219,9 @@ go to sleep, and takes it away again when it closes.
 ## Remote control (optional)
 
 The frame takes no connections from outside. If a server for it exists, the
-frame asks that server: `frame-remote.py` fetches settings and commands and
-reports how the frame stands. Without a server named, or with the server away,
-the frame runs exactly as without this.
+frame asks that server: `frame-remote.py` fetches commands and reports how the
+frame stands. Without a server named, or with the server away, the frame runs
+exactly as without this.
 
 ```sh
 ./install.sh tablet@<address> --remote http://server:8080/api/v2/clients/<name>
@@ -235,23 +235,19 @@ until whoever runs the server has compared it there and accepted. From then on
 the token is kept on the tablet in `~/.config/picture-frame/remote.json`, a
 file for its owner only. Naming the server again starts a new pairing.
 
-- **Settings** that can be set from the server: the interval, the order, fit or
+- **Commands**: next, previous, pause, resume, and "set" for settings. They
+  act within about a second. A command is good for twenty seconds; one the
+  frame could not take in that time is dropped, not made up for later.
+- **Settings stay the frame's own.** The server keeps none for it: it shows
+  what the frame reports, and a change made at the server comes as the
+  command "set" with the settings to change: the interval, the order, fit or
   fill, the date, the night hours and their brightness, the brightness of the
   day, the orientation. Only values the frame's own controls offer are taken;
-  the frame tells the server which those are, and which it did not take.
-- **Commands**: next, previous, pause, resume. They act within about a second.
-  A command is good for twenty seconds; one the frame could not take in that
-  time is dropped, not made up for later.
-- **Which side wins** is settled by the server, by its count of changes, not by
-  clocks. A setting changed at the frame goes up with the count it was made
-  on, and the server takes it unless it has changed that same setting itself
-  since that count; then the server's value stands and comes back to the
-  frame. While both are connected this is "the last change wins". After a time
-  without connection it can differ: a change made at the server during that
-  time wins over a change made at the frame for the same setting, also when
-  the one at the frame was the later of the two. Settings changed on one side
-  only are never lost. At the first contact the frame's own settings are sent
-  up; a server's defaults do not replace them.
+  the frame tells the server which those are, and which of a "set" it did not
+  take. So there is nothing to settle between two sides: whoever changes a
+  setting, at the frame or through the server, changes the one value there
+  is. A change sent while the frame cannot be reached does not arrive, and is
+  not kept for later.
 - **What leaves the tablet**: the file name of the photo on screen and the day
   it was taken, the place in the show, playing or paused, the settings, the
   battery and the release. Not the album link, and no names of people.
@@ -261,11 +257,10 @@ file for its owner only. Naming the server again starts a new pairing.
   unchecked.
 
 What the client and the server say to each other, in short: `POST <url>/pair`
-to be let in; `GET <url>/sync` for the settings and the server's count of
-changes; `GET <url>/commands?wait=30`, held by the server until there is a
-command; `POST <url>/state` with how the frame stands and what was changed at
-it. JSON over HTTP, the token as `Authorization: Bearer`. The server's side of
-this is not part of this repository.
+to be let in; `GET <url>/commands?wait=30`, held by the server until there is
+a command; `POST <url>/state` with how the frame stands. JSON over HTTP, the
+token as `Authorization: Bearer`. The server's side of this is not part of
+this repository.
 
 ## Remove
 

@@ -50,7 +50,6 @@ Window {
         property string who: ""           // only the photos with this name are shown; empty: all
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
-        property int remoteRev: 0         // the last revision of settings taken from outside, see takeRemote()
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
@@ -1028,21 +1027,21 @@ Window {
         return when.toLocaleDateString(Qt.locale("de_AT"), pattern)
     }
 
-    // ---- settings and commands handed in from outside ----
+    // ---- commands handed in from outside ----
     // The frame itself never talks to a network. A client beside it
-    // (frame-remote.py) may hand settings and commands in through one file
-    // and read how the frame stands from another. Both lie in the folder the
-    // launcher names as remote=<folder>; without it nothing of this runs.
-    //   inbox.json  { form: 2, seq, rev, settings: { name: { to, from } },
-    //                 commands: [{ id, name, until }], pair: "six digits" }
+    // (frame-remote.py) may hand commands in through one file and read how
+    // the frame stands from another. Both lie in the folder the launcher
+    // names as remote=<folder>; without it nothing of this runs.
+    //   inbox.json  { form: 3, seq, commands: [{ id, name, until, args }],
+    //                 pair: "six digits" }
     //   state.json  what remoteState() gives
-    // A setting comes as a change: the value to take, and the value the
-    // client believes the frame has. It is taken only if the frame still has
-    // that value; one that was changed at the frame in the meantime stands,
-    // and is listed as kept. Settings are taken once per revision, and the
-    // number is kept over a restart. What is taken goes through the functions
-    // the controls use, and only values the controls offer are taken (the
-    // steps below are those of the settings sheet).
+    // The frame stays the owner of its settings: nothing outside keeps them
+    // for it, and what it writes to state.json is how they are. The command
+    // "set" asks for settings to be changed, as args { name: value }. Each
+    // goes through the function the controls use, and only values the
+    // controls offer are taken (the steps below are those of the settings
+    // sheet); the names of the last "set" that were not taken are listed as
+    // ignored.
     // A command is carried out once, and not at all if its time is up
     // ("until", in ms of this tablet's clock) or if it lay there when the
     // frame started: the first look after a start runs no command, whether a
@@ -1059,12 +1058,11 @@ Window {
         night_brightness: [0.05, 0.1, 0.2, 0.3],
         orientation: [0, 90, 180, 270]
     })
-    readonly property var remoteCommands: ["next", "prev", "pause", "resume"]
+    readonly property var remoteCommands: ["next", "prev", "pause", "resume", "set"]
     property int remoteSeq: -1          // the inbox last taken in; -1: none since the start
     property bool remoteStarted: false  // the frame has looked for an inbox since its start
     property var remoteDone: []         // the ids of the last commands carried out
-    property var remoteIgnored: []      // the settings of the last revision the frame does not have, or not with that value
-    property var remoteKept: []         // those it did not take because they were changed at the frame in the meantime
+    property var remoteIgnored: []      // the settings of the last "set" the frame does not have, or not with that value
     property string remotePair: ""      // the code to compare at the server, while the frame waits to be accepted
     property string remoteWritten: ""   // the state as it was last written
     property double remoteWrittenAt: 0
@@ -1090,7 +1088,7 @@ Window {
         }
         return now
     }
-    // One setting handed in; false if the frame has no such setting or does not offer that value.
+    // One setting asked for; false if the frame has no such setting or does not offer that value.
     function takeSetting(name, value) {
         if (!remoteHas(name))
             return false
@@ -1133,15 +1131,26 @@ Window {
         }
         return true
     }
-    function takeCommand(name) {
-        if (name === "next")
+    function takeCommand(command) {
+        const name = command.name
+        if (name === "next") {
             next()
-        else if (name === "prev")
+        } else if (name === "prev") {
             previous()
-        else if (name === "pause")
+        } else if (name === "pause") {
             setAuto(false)
-        else if (name === "resume")
+        } else if (name === "resume") {
             setAuto(true)
+        } else if (name === "set") {
+            const wanted = command.args, ignored = []
+            if (wanted && typeof wanted === "object" && !Array.isArray(wanted)) {
+                for (const setting of Object.keys(wanted).slice(0, 32)) {
+                    if (!takeSetting(setting, wanted[setting]))
+                        ignored.push(setting.substring(0, 40))
+                }
+            }
+            remoteIgnored = ignored
+        }
     }
     // An inbox; `first` for the one that lay there when the frame started.
     function takeRemote(text, first) {
@@ -1151,30 +1160,12 @@ Window {
         } catch (error) {
             return
         }
-        if (!inbox || typeof inbox !== "object" || inbox.form !== 2 || !Number.isInteger(inbox.seq))
+        if (!inbox || typeof inbox !== "object" || inbox.form !== 3 || !Number.isInteger(inbox.seq))
             return
         if (!first && inbox.seq === remoteSeq)
             return
         remoteSeq = inbox.seq
         remotePair = typeof inbox.pair === "string" && /^[0-9]{6}$/.test(inbox.pair) ? inbox.pair : ""
-        const changes = inbox.settings
-        if (Number.isInteger(inbox.rev) && inbox.rev > prefs.remoteRev
-                && changes && typeof changes === "object" && !Array.isArray(changes)) {
-            const ignored = [], kept = []
-            for (const name of Object.keys(changes).slice(0, 32)) {
-                const change = changes[name], mine = remoteSettings()[name]
-                if (!change || typeof change !== "object" || change.to === undefined || mine === undefined) {
-                    ignored.push(name.substring(0, 40))
-                } else if (change.from !== undefined && mine !== change.from && mine !== change.to) {
-                    kept.push(name.substring(0, 40))    // changed at the frame since: that stands
-                } else if (!takeSetting(name, change.to)) {
-                    ignored.push(name.substring(0, 40))
-                }
-            }
-            remoteIgnored = ignored
-            remoteKept = kept
-            prefs.remoteRev = inbox.rev
-        }
         const done = remoteDone.slice(), now = Date.now()
         const commands = (Array.isArray(inbox.commands) ? inbox.commands : []).slice(0, 16)
         for (const command of commands) {
@@ -1184,7 +1175,7 @@ Window {
             // One the frame does not know, one that is too old and one that lay
             // there at the start count as done all the same: none is tried again.
             if (!first && typeof command.until === "number" && now <= command.until)
-                takeCommand(command.name)
+                takeCommand(command)
             done.push(command.id)
         }
         remoteDone = done.slice(-64)
@@ -1201,12 +1192,10 @@ Window {
         if (remoteHas("brightness"))
             choices.brightness = { from: 0, to: 1 }
         return {
-            form: 2,
+            form: 3,
             seq: remoteSeq,
-            applied_rev: prefs.remoteRev,
             done: remoteDone,
             ignored: remoteIgnored,
-            kept: remoteKept,
             settings: remoteSettings(),
             choices: choices,
             commands: remoteCommands,
