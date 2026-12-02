@@ -160,8 +160,10 @@ Window {
             return (when) => when.getTime() >= from
         }
         if (range[0] === "m" && count > 0) {
-            const from = new Date(now)
-            from.setMonth(from.getMonth() - count)
+            // The same day so many months ago, or the last day of that month
+            // where it has no such day (from a 29 February, a 31st).
+            const from = new Date(now.getFullYear(), now.getMonth() - count, 1, 12)
+            from.setDate(Math.min(now.getDate(), new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()))
             return (when) => when.getTime() >= from.getTime()
         }
         return null     // "all", and anything not understood

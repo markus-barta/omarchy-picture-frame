@@ -40,11 +40,13 @@ same coordinate under its earlier name, is accepted in what is already
 written, never written anew.
 """
 import datetime
+import fcntl
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEME = "inspr-calver-3"
@@ -72,6 +74,18 @@ def write(name, data):
         json.dump(data, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
     os.replace(path(name) + ".new", path(name))
+
+
+def write_new(name, data):
+    """Write a file that must not be there yet; False if it is."""
+    os.makedirs(os.path.dirname(path(name)), exist_ok=True)
+    try:
+        with open(path(name), "x", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+    except FileExistsError:
+        return False
+    return True
 
 
 def moment_of(version):
@@ -159,13 +173,28 @@ def reserve(draft_path):
     problems = check_draft(draft) + display_problems()
     if problems:
         return problems
+    # One reservation at a time in this checkout: the history is read and the
+    # second is chosen under a lock on the repository folder.
+    folder = os.open(ROOT, os.O_RDONLY)
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        return reserve_locked(draft)
+    finally:
+        os.close(folder)
+
+
+def reserve_locked(draft):
     earlier = snapshots()
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
-    if earlier and now <= moment_of(earlier[-1][0]):
-        return ["the last version is not earlier than now; wait a second"]
+    # A version is later than the one before; in the same second it waits for the next.
+    while earlier and now <= moment_of(earlier[-1][0]):
+        if moment_of(earlier[-1][0]) - now > datetime.timedelta(seconds=5):
+            return ["the last version lies in the future: %s" % earlier[-1][0]]
+        time.sleep(0.25)
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     version = now.strftime("%y%m%d%H%M%S") + ".0.0"
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    write("release-notes/%s.json" % version, {
+    if not write_new("release-notes/%s.json" % version, {
         "schema": "inspr.release-note-snapshot.v1",
         "version": version,
         "version_scheme": SCHEME,
@@ -180,7 +209,8 @@ def reserve(draft_path):
                   for item in draft["items"]],
         "hidden": 0,
         "gaps": [],
-    })
+    }):
+        return ["release-notes/%s.json is there already; a frozen release is never written over" % version]
     pin = read(DISPLAY_PIN)
     write("tablet/version/release.json", {
         "version_scheme": SCHEME,
