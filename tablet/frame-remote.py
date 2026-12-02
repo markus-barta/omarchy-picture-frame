@@ -262,9 +262,9 @@ class Wire:
         it, and if it has not begun to send, it sends nothing any more. Until
         it is over no new exchange of its kind is begun, so at most one of a
         kind is ever held, and a report of how the frame stood cannot reach
-        the server after a newer one. Given a list as `stamps`, the thread
-        that received the answer puts into it, before anything else happens,
-        the awake clock and then the boot clock at that moment."""
+        the server after a newer one. Given a list as `stamps`, the exchange
+        puts into it the awake clock and then the boot clock at the moment the
+        last byte of the answer was read, before anything else is done with it."""
         data = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
         kind = path.partition("?")[0]
         with self.guard:
@@ -274,10 +274,7 @@ class Wire:
 
         def work():
             try:
-                answer = self.exchange(method, path, data, patience, held, gone)
-                if stamps is not None:
-                    stamps.extend((awake(), clock()))
-                box["answer"] = answer
+                box["answer"] = self.exchange(method, path, data, patience, held, gone, stamps)
             except BaseException as error:
                 box["error"] = error
             finally:
@@ -303,7 +300,7 @@ class Wire:
             raise box["error"]
         return box["answer"]
 
-    def exchange(self, method, path, data, patience, held, gone):
+    def exchange(self, method, path, data, patience, held, gone, stamps=None):
         """The exchange itself. `held` gets the socket, so that call() can shut
         it: the library lets go of its own once an answer says "close". Once
         `gone` is set nobody waits for this exchange, and it does not begin
@@ -322,6 +319,8 @@ class Wire:
             reply = link.getresponse()
             status = reply.status
             raw = reply.read(LARGEST + 1)
+            if stamps is not None:
+                stamps.extend((awake(), clock()))     # first, before closing and decoding
         finally:
             link.close()
         if len(raw) > LARGEST:
