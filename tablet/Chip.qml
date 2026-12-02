@@ -22,6 +22,12 @@ Rectangle {
     Text {
         id: text
         anchors.centerIn: parent
+        // A label is shown as it is written, never read as markup; one that
+        // is longer than its button is cut with an ellipsis.
+        textFormat: Text.PlainText
+        width: Math.min(implicitWidth, Math.max(0, chip.width - 20))
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
         text: chip.label
         color: chip.primary || chip.selected ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.9)
         font.family: "Adwaita Sans"; font.pixelSize: 15

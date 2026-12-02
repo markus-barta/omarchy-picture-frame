@@ -284,7 +284,10 @@ Window {
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
-    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" ? 0 : 1
+    // So does it where the status line of the open bar would come to lie on
+    // it: a caption with names can be long, and a tall stage is narrow.
+    readonly property bool captionUnderBar: osd === "bar" && note.visible && caption.x + caption.implicitWidth + 12 > bar.x + note.x
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" || captionUnderBar ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
@@ -1184,6 +1187,7 @@ Window {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             text: win.captionText
+            textFormat: Text.PlainText
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
@@ -1292,19 +1296,29 @@ Window {
                 id: naming
                 visible: win.names.length > 0 && win.shownUrl !== ""
                 anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
-                width: namingRow.width + 32; height: 58; radius: 29
+                // As wide as the names need, at most the stage: then they go on
+                // in further lines, and a very long name is cut.
+                readonly property real room: stage.width - 48 - 32
+                width: Math.min(room, namingFlow.childrenRect.width) + 32
+                height: namingFlow.childrenRect.height + 16
+                radius: Math.min(29, height / 2)
                 color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
                 border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
                 MouseArea { anchors.fill: parent }   // taps on it never reach the photo
-                Row {
-                    id: namingRow
-                    anchors.centerIn: parent
+                Flow {
+                    id: namingFlow
+                    x: 16; y: 8
+                    width: naming.room
                     spacing: 8
-                    Glyph { kind: "tag"; size: 22; opacity: 0.72; anchors.verticalCenter: parent.verticalCenter }
+                    Item {
+                        width: 22; height: 42
+                        Glyph { kind: "tag"; size: 22; opacity: 0.72; anchors.centerIn: parent }
+                    }
                     Repeater {
                         model: win.names
                         Chip {
                             required property string modelData
+                            width: Math.min(implicitWidth, 220, naming.room - 30)
                             label: modelData
                             selected: win.namesOf(win.shownUrl).indexOf(modelData) >= 0
                             onTapped: { win.toggleName(modelData); win.touched() }
