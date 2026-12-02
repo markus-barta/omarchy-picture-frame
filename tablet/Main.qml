@@ -34,7 +34,7 @@ Window {
         property string motionLevel: "medium"   // how far it goes: weak, medium or strong
         property bool dateFaint: false    // the date caption at half strength
         property string night: "off"      // off, or the hours it lasts, as "22-7"
-        property real nightLevel: 0.18    // brightness slider position during the night
+        property real nightLevel: 0.1     // position on the brightness rail during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
         property real dimAt: -1           // the brightness set, where it is darker than the backlight goes; -1: it is not
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
@@ -131,6 +131,9 @@ Window {
         }
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
+    // Under the settings and the list of photos left out the date steps away: it would show at their edge.
+    property real captionRoom: osd === "settings" || osd === "hidden" ? 0 : 1
+    Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
@@ -578,7 +581,7 @@ Window {
                     brightnessAt = prefs.dimAt
                 } else {
                     // What the backlight says, as set by the frame or from outside it.
-                    brightnessAt = atFloor ? floorAt : Math.sqrt(Math.max(0, Math.min(1, (raw * 100 / top - 2) / 98)))
+                    brightnessAt = atFloor ? floorAt : Math.max(0, Math.min(1, raw / top))
                     prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
                     // Set darker from outside than the controls can be seen at:
                     // the backlight comes up to the floor and the veil takes over.
@@ -607,19 +610,17 @@ Window {
         writeBrightness()
         brightnessGap.start()
     }
-    // What a slider position means in percent of the backlight, and as its value.
-    function percentAt(position) { return 2 + 98 * position * position }
-    function rawAt(position) { return Math.max(1, Math.round(brightnessMax * percentAt(position) / 100)) }
+    // A position on the rail is that share of the backlight's range.
+    function rawAt(position) { return Math.max(1, Math.round(brightnessMax * position)) }
 
-    // The controls must stay visible however dark the photo is set. So the
-    // backlight never goes below the middle of the rail: for a darker
-    // setting it stays there and a veil over the photo does the rest. The
-    // backlight then no longer tells the setting, which is kept in the
-    // settings as "dimAt".
-    readonly property real floorAt: 0.5
-    // Pixel values scale with a power of the light they give, hence the root.
+    // The controls must stay visible however dark the photo is set, also in
+    // a bright room. So the backlight never goes below this share: for a
+    // darker setting it stays there and a veil over the photo does the rest,
+    // down to a tenth at the bottom of the rail. The backlight then no longer
+    // tells the setting, which is kept in the settings as "dimAt".
+    readonly property real floorAt: 0.55
     readonly property real veil: brightnessMax > 0 && brightnessAt < floorAt
-        ? 1 - Math.pow(percentAt(brightnessAt) / percentAt(floorAt), 1 / 2.2) : 0
+        ? Math.min(0.9, 1 - brightnessAt / floorAt) : 0
     // ---- day and night ----
 
     function isNight() {
@@ -668,7 +669,7 @@ Window {
         const request = new XMLHttpRequest()
         request.open("PUT", stateDir + "/sync-request")
         request.send(String(Date.now()))
-        syncLine = "Abgleich angefordert"
+        syncLine = "Angefordert …"
     }
     function readSync() {
         const request = new XMLHttpRequest()
@@ -681,8 +682,8 @@ Window {
                 const clock = at.toLocaleTimeString(Qt.locale("de_AT"), "HH:mm")
                 const day = at.toLocaleDateString(Qt.locale("de_AT"), "d. MMM")
                 syncLine = last.ok
-                    ? last.photos + " Fotos im Album, abgeglichen " + day + " " + clock
-                    : "Abgleich " + day + " " + clock + " fehlgeschlagen"
+                    ? (last.photos === 1 ? "1 Foto" : last.photos + " Fotos") + " · " + day + " " + clock
+                    : "Fehlgeschlagen · " + day + " " + clock
             } catch (error) {
                 if (syncLine === "") syncLine = "Noch kein Abgleich"
             }
@@ -749,26 +750,6 @@ Window {
     }
 
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
-
-    // The way out of the frame, apart from every setting.
-    component QuitCard: Rectangle {
-        height: 58
-        radius: 18
-        color: Qt.rgba(1, 1, 1, quitPress.pressed ? 0.12 : 0.055)
-        border { width: 1; color: Qt.rgba(1, 1, 1, 0.07) }
-        Row {
-            anchors.centerIn: parent
-            spacing: 10
-            Glyph { kind: "power"; tone: "warn"; size: 20; anchors.verticalCenter: parent.verticalCenter }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Bilderrahmen beenden"
-                color: "#FF9A8A"
-                font.family: "Adwaita Sans"; font.pixelSize: 16
-            }
-        }
-        MouseArea { id: quitPress; anchors.fill: parent; onClicked: Qt.quit() }
-    }
 
     // ---- the stage, turned as a whole ----
     Item {
@@ -837,7 +818,7 @@ Window {
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: 150
-            opacity: win.captionShown
+            opacity: win.captionShown * win.captionRoom
             visible: opacity > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
@@ -848,7 +829,7 @@ Window {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             text: win.captionText
-            opacity: win.captionShown * (prefs.dateFaint ? 0.5 : 0.92)
+            opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
@@ -1037,7 +1018,7 @@ Window {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
             color: "black"
-            opacity: win.osd === "settings" ? 0.45 : 0
+            opacity: win.osd === "settings" || win.osd === "hidden" ? 0.5 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
@@ -1046,9 +1027,9 @@ Window {
             readonly property bool twoUp: stage.width >= 940
             readonly property real half: twoUp ? (body.width - 20) / 2 : body.width
             anchors.centerIn: parent
-            width: Math.min(stage.width - 32, twoUp ? 992 : 720)
-            height: body.height + 46
-            scale: Math.min(1, (stage.height - 24) / height)
+            width: Math.min(stage.width - 48, twoUp ? 976 : 704)
+            height: body.height + 44
+            scale: Math.min(1, (stage.height - 32) / height)
             radius: 30
             color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
@@ -1061,10 +1042,10 @@ Window {
                 id: body
                 x: 24; y: 20
                 width: parent.width - 48
-                spacing: 16
+                spacing: 14
 
                 Item {
-                    width: body.width; height: 46
+                    width: body.width; height: 44
                     Text {
                         x: 6
                         anchors.verticalCenter: parent.verticalCenter
@@ -1074,7 +1055,7 @@ Window {
                     }
                     Chip {
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                        label: "Fertig"; selected: true
+                        label: "Fertig"; primary: true
                         onTapped: win.open("")
                     }
                 }
@@ -1125,13 +1106,14 @@ Window {
                     }
                 }
 
+                // Four cards of two rows each: side by side they form an even grid.
                 Grid {
                     columns: sheet.twoUp ? 2 : 1
-                    columnSpacing: 20; rowSpacing: 16
+                    columnSpacing: 20; rowSpacing: 14
 
                     Column {
                         width: sheet.half
-                        spacing: 16
+                        spacing: 14
                         SettingsGroup {
                             width: parent.width
                             title: "Darstellung"
@@ -1147,25 +1129,6 @@ Window {
                                 }
                             }
                             SettingRow {
-                                id: dateRow
-                                icon: "calendar"; label: "Datum"
-                                Segmented {
-                                    limit: dateRow.room
-                                    options: [["off", "Aus"], ["year", "Jahr"], ["month", "Monat"], ["day", "Tag"]]
-                                    value: prefs.date
-                                    onPicked: (choice) => prefs.date = choice
-                                }
-                            }
-                            SettingRow {
-                                icon: "contrast"; label: "Datum dezent"
-                                opacity: prefs.date === "off" ? 0.4 : 1
-                                Toggle {
-                                    enabled: prefs.date !== "off"
-                                    on: prefs.dateFaint
-                                    onFlipped: (on) => prefs.dateFaint = on
-                                }
-                            }
-                            SettingRow {
                                 id: turnRow
                                 icon: "rotate-cw"; label: "Ausrichtung"
                                 Segmented {
@@ -1176,12 +1139,35 @@ Window {
                                 }
                             }
                         }
-                        QuitCard { width: parent.width; visible: sheet.twoUp }
+                        SettingsGroup {
+                            width: parent.width
+                            title: "Datum"
+                            SettingRow {
+                                id: dateRow
+                                first: true
+                                icon: "calendar"; label: "Anzeigen"
+                                Segmented {
+                                    limit: dateRow.room
+                                    options: [["off", "Aus"], ["year", "Jahr"], ["month", "Monat"], ["day", "Tag"]]
+                                    value: prefs.date
+                                    onPicked: (choice) => prefs.date = choice
+                                }
+                            }
+                            SettingRow {
+                                icon: "contrast"; label: "Dezent"
+                                opacity: prefs.date === "off" ? 0.4 : 1
+                                Toggle {
+                                    enabled: prefs.date !== "off"
+                                    on: prefs.dateFaint
+                                    onFlipped: (on) => prefs.dateFaint = on
+                                }
+                            }
+                        }
                     }
 
                     Column {
                         width: sheet.half
-                        spacing: 16
+                        spacing: 14
                         SettingsGroup {
                             width: parent.width
                             visible: win.brightnessMax > 0
@@ -1192,19 +1178,22 @@ Window {
                                 icon: "moon"; label: "Abdunkeln"; note: "von – bis, Uhr"
                                 Segmented {
                                     limit: nightRow.room
+                                    side: 10
                                     options: [["off", "Aus"], ["20-6", "20–6"], ["21-7", "21–7"], ["22-7", "22–7"], ["23-7", "23–7"]]
                                     value: prefs.night
                                     onPicked: (choice) => win.setNight(choice)
                                 }
                             }
+                            // Always there, so the cards keep their size; it only means something at night.
                             SettingRow {
                                 id: nightLevelRow
-                                visible: prefs.night !== "off"
-                                icon: "sun-dim"; label: "Helligkeit nachts"
+                                icon: "sun-dim"; label: "Helligkeit"
+                                opacity: prefs.night === "off" ? 0.4 : 1
                                 Segmented {
                                     id: nightLevels
-                                    // The slider position that gives each percentage.
-                                    readonly property var steps: [2, 5, 10, 20].map((percent) => [Math.sqrt((percent - 2) / 98), percent + " %"])
+                                    // Positions on the brightness rail.
+                                    readonly property var steps: [5, 10, 20, 30].map((percent) => [percent / 100, percent + " %"])
+                                    enabled: prefs.night !== "off"
                                     limit: nightLevelRow.room
                                     options: steps
                                     value: {
@@ -1224,20 +1213,33 @@ Window {
                             SettingRow {
                                 first: true
                                 icon: "refresh-cw"; label: "Abgleich"; note: win.syncLine
-                                Chip { label: "Jetzt abgleichen"; onTapped: win.requestSync() }
+                                Chip { height: 38; label: "Jetzt abgleichen"; onTapped: win.requestSync() }
                             }
                             SettingRow {
                                 icon: "eye-off"; label: "Ausgeblendet"
+                                note: win.hiddenList.length === 0 ? "Keine Fotos" : win.hiddenList.length === 1 ? "1 Foto" : win.hiddenList.length + " Fotos"
                                 Chip {
-                                    label: win.hiddenList.length === 0 ? "Keine" : win.hiddenList.length === 1 ? "1 Foto ansehen" : win.hiddenList.length + " Fotos ansehen"
-                                    opacity: win.hiddenList.length === 0 ? 0.45 : 1
-                                    onTapped: if (win.hiddenList.length > 0) win.open("hidden")
+                                    visible: win.hiddenList.length > 0
+                                    width: visible ? implicitWidth : 0
+                                    height: 38
+                                    label: "Ansehen"
+                                    onTapped: win.open("hidden")
                                 }
                             }
                         }
                     }
                 }
-                QuitCard { width: body.width; visible: !sheet.twoUp }
+
+                // The way out of the frame: a row like the others, in a card of its own.
+                SettingsGroup {
+                    width: body.width
+                    SettingRow {
+                        first: true
+                        action: true; warn: true
+                        icon: "power"; label: "Bilderrahmen beenden"
+                        onTapped: Qt.quit()
+                    }
+                }
             }
         }
 
@@ -1264,11 +1266,11 @@ Window {
         Rectangle {
             id: leftOut
             anchors.centerIn: parent
-            width: Math.min(stage.width - 40, 700)
+            width: Math.min(stage.width - 48, 704)
             height: leftOutColumn.height + 44
-            radius: 26
-            color: Qt.rgba(0.07, 0.07, 0.08, 0.92)
-            border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
             opacity: win.osd === "hidden" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -1278,13 +1280,29 @@ Window {
 
             Column {
                 id: leftOutColumn
-                x: 24; y: 22
+                x: 24; y: 20
                 width: parent.width - 48
                 spacing: 14
 
+                Item {
+                    width: parent.width; height: 44
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Ausgeblendet"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Chip {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        label: "Fertig"; primary: true
+                        onTapped: win.open("")
+                    }
+                }
                 Text {
-                    text: win.hiddenList.length ? "Ausgeblendete Fotos: Antippen zeigt ein Foto wieder an" : "Keine ausgeblendeten Fotos"
-                    color: Qt.rgba(1, 1, 1, 0.82); font.family: "Adwaita Sans"; font.pixelSize: 15
+                    leftPadding: 6
+                    text: win.hiddenList.length ? "Antippen zeigt ein Foto wieder an." : "Keine ausgeblendeten Fotos."
+                    color: Qt.rgba(1, 1, 1, 0.6); font.family: "Adwaita Sans"; font.pixelSize: 14
                 }
                 Flow {
                     width: parent.width
@@ -1294,7 +1312,7 @@ Window {
                         Rectangle {
                             id: tile
                             required property string modelData
-                            width: 153; height: 115; radius: 12
+                            width: 156; height: 117; radius: 12
                             color: Qt.rgba(1, 1, 1, tileTap.pressed ? 0.2 : 0.06)
                             Image {
                                 anchors { fill: parent; margins: 6 }
@@ -1321,11 +1339,10 @@ Window {
                         }
                         Chip { label: "Weiter"; onTapped: win.hiddenPage = Math.min(leftOut.pages - 1, win.hiddenPage + 1) }
                     }
-                    Row {
+                    Chip {
                         anchors.right: parent.right
-                        spacing: 8
-                        Chip { label: "Einstellungen"; onTapped: win.open("settings") }
-                        Chip { label: "Fertig"; selected: true; onTapped: win.open("") }
+                        label: "Einstellungen"
+                        onTapped: win.open("settings")
                     }
                 }
             }

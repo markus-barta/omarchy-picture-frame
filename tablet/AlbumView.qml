@@ -425,7 +425,7 @@ Item {
         }
         Chip {
             x: parent.width - width - album.edge; y: 12
-            label: "Fertig"
+            label: "Fertig"; primary: true
             onTapped: album.closed()
         }
         Row {

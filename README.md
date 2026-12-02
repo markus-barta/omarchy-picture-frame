@@ -19,9 +19,9 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, settings, quit. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
 
-The controls stay visible however dark you set the photo: the backlight never
-goes below the middle of the rail. For a darker setting it stays there and the
-photo itself is darkened on screen.
+The rail reads in percent of the backlight, full at the top. The controls stay
+visible however dark you set the photo: the backlight never goes below 55 %.
+Lower on the rail it stays there and the photo itself is darkened on screen.
 
 Settings:
 
@@ -32,11 +32,11 @@ Settings:
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
 | | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong. Where faces are known it turns about the eyes and stops before a face would leave the screen. |
 | Darstellung (display) | Anzeige (fit) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
-| | Datum (date) | Off, year, month or day the photo was taken, small in a corner |
-| | Datum dezent (faint date) | Shows the date at half strength |
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
+| Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |
+| | Dezent (faint) | Shows the date at half strength |
 | Nacht (night) | Abdunkeln (dim) | Off, or hours during which the screen is dimmed; it returns to the day's brightness in the morning |
-| | Helligkeit nachts (night brightness) | 2, 5, 10 or 20 % |
+| | Helligkeit (brightness) | The position on the brightness rail during those hours: 5, 10, 20 or 30 % |
 | Album | Abgleich (sync) | Sync now, and the result of the last sync |
 | | Ausgeblendet (left out) | The photos you left out; tap one to show it again |
 

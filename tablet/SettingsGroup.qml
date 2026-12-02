@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Settings that belong together: a quiet title, and a card with a row each.
+// Settings that belong together: a quiet title (or none), and a card with a
+// row each.
 import QtQuick
 
 Column {
     id: group
 
-    property string title
+    property string title: ""
     default property alias rows: list.data
 
     spacing: 8
 
     Text {
+        visible: group.title !== ""
         leftPadding: 8
         text: group.title.toUpperCase()
         color: Qt.rgba(1, 1, 1, 0.5)
