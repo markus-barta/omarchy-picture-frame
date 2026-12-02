@@ -1032,7 +1032,7 @@ Window {
     // (frame-remote.py) may hand commands in through one file and read how
     // the frame stands from another. Both lie in the folder the launcher
     // names as remote=<folder>; without it nothing of this runs.
-    //   inbox.json  { form: 3, for, seq, commands: [{ id, name, args }],
+    //   inbox.json  { form: 3, for, seq, commands: [{ id, name, args, by }],
     //                 pair: "six digits" }
     //   state.json  what remoteState() gives
     // The frame stays the owner of its settings: nothing outside keeps them
@@ -1043,10 +1043,12 @@ Window {
     // sheet); the names of the last "set" that were not taken are listed as
     // ignored.
     // A command is carried out once, and not at all if it lay there when the
-    // frame started: the first look after a start runs no command, whether a
-    // file is there then or not. When a command's time is up is the client's
-    // to say, by a clock that does not jump: it takes the command out of the
-    // inbox then. "for" names the server the commands come
+    // frame started (the first look after a start runs no command, whether a
+    // file is there then or not) or if its time is up. "by" is that moment in
+    // seconds since the tablet started, the time it was asleep included: the
+    // first number in /proc/uptime, read before each look. That clock does not
+    // jump when the tablet's time is set, and the client keeps the same one.
+    // "for" names the server the commands come
     // from: what the frame remembers as done holds for that one only.
     // While the client waits to be accepted by its server, "pair" is the code
     // to compare there; the foot of the settings shows it.
@@ -1156,7 +1158,7 @@ Window {
         }
     }
     // An inbox; `first` for the one that lay there when the frame started.
-    function takeRemote(text, first) {
+    function takeRemote(text, first, uptime) {
         let inbox = null
         try {
             inbox = JSON.parse(text)
@@ -1182,9 +1184,11 @@ Window {
             if (!command || typeof command.id !== "string" || typeof command.name !== "string"
                     || done.indexOf(command.id) >= 0)
                 continue
-            // One the frame does not know and one that lay there at the start
-            // count as done all the same: none is tried again.
-            if (!first)
+            // One the frame does not know, one whose time is up and one that
+            // lay there at the start count as done all the same: none is tried
+            // again. Should the clock not be readable, the client's own taking
+            // the command out of the inbox in time is all there is.
+            if (!first && (isNaN(uptime) || (typeof command.by === "number" && uptime < command.by)))
                 takeCommand(command)
             done.push(command.id)
         }
@@ -1229,21 +1233,25 @@ Window {
     // Once a second: take what was handed in, then write the state if it
     // changed, and once a minute in any case, so the client sees the frame is there.
     function remoteTick() {
-        readFile(remoteDir + "/inbox.json", function(text) {
-            const first = !remoteStarted
-            remoteStarted = true
-            if (text !== "")
-                takeRemote(text, first)
-            const state = JSON.stringify(remoteState())
-            const now = Date.now()
-            if (state === remoteWritten && now - remoteWrittenAt < 60000)
-                return
-            remoteWritten = state
-            remoteWrittenAt = now
-            const request = new XMLHttpRequest()
-            request.open("PUT", "file://" + remoteDir + "/state.json")
-            request.send(state)
+        readFile("/proc/uptime", function(clockText) {
+            const uptime = parseFloat(clockText)
+            readFile(remoteDir + "/inbox.json", function(text) { remoteLook(text, uptime) })
         })
+    }
+    function remoteLook(text, uptime) {
+        const first = !remoteStarted
+        remoteStarted = true
+        if (text !== "")
+            takeRemote(text, first, uptime)
+        const state = JSON.stringify(remoteState())
+        const now = Date.now()
+        if (state === remoteWritten && now - remoteWrittenAt < 60000)
+            return
+        remoteWritten = state
+        remoteWrittenAt = now
+        const request = new XMLHttpRequest()
+        request.open("PUT", "file://" + remoteDir + "/state.json")
+        request.send(state)
     }
 
     // ---- which release this is, and what each release brought ----
