@@ -81,6 +81,7 @@ SERVER_KEEPS = 30.0     # seconds the server hands a command out again for, by i
 # and a minute on top.
 REMEMBER = SERVER_KEEPS + 2 * ASK_PATIENCE + 60
 MOST_REMEMBERED = 1024  # finished commands remembered at once; while full, no new one is taken in
+SLEPT = 1.0             # seconds of sleep inside one question for commands that throw its answer away
 LONGEST_PAUSE = 300.0   # seconds between two tries while the server does not answer
 LARGEST = 1 << 20       # bytes of an answer, or of the slideshow's state, that are read
 # Whole-text patterns, used with fullmatch().
@@ -100,6 +101,21 @@ def clock():
 
 
 BOOTTIME = getattr(time, "CLOCK_BOOTTIME", None)
+
+
+def awake():
+    """Seconds by the clock that stops while the tablet sleeps. Set against
+    clock(), it shows whether the tablet slept in between."""
+    return time.monotonic()
+
+
+def boot_id():
+    """Which start of the tablet this is; empty where it cannot be read."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
+            return handle.read(64).strip()
+    except OSError:
+        return ""
 
 
 def home_of(variable, fallback):
@@ -355,6 +371,19 @@ class Client:
         self.finished = {}
         for ident in (plain_ids(kept.get("finished"))[-MOST_REMEMBERED:] if same else []):
             self.finish(ident)
+        # When each command the server handed out first arrived, by the boot
+        # clock: its twenty seconds count from then, however often it comes
+        # again. Kept over a restart of this client while the tablet has not
+        # started anew (the boot clock begins again then).
+        self.boot = boot_id()
+        self.first = {}
+        arrivals = kept.get("first") if same and kept.get("boot") == self.boot else None
+        if isinstance(arrivals, dict):
+            now = clock()
+            for ident, when in list(arrivals.items())[:MOST_REMEMBERED]:
+                if is_id(ident) and isinstance(when, (int, float)) and not isinstance(when, bool) \
+                        and math.isfinite(when) and now - REMEMBER < when <= now:
+                    self.first[ident] = float(when)
         # No command is carried over a restart: what lies in the inbox for this
         # server is finished, done or not, and does not get in again.
         self.pending = []
@@ -438,6 +467,8 @@ class Client:
         now = clock()
         for ident in [ident for ident, until in self.finished.items() if until <= now]:
             del self.finished[ident]        # the next write of client.json leaves it out
+        for ident in [ident for ident, when in self.first.items() if when + REMEMBER <= now]:
+            del self.first[ident]
         left = [command for command in self.pending if command["id"] not in done and now < command["end"]]
         if len(left) != len(self.pending):
             staying = {command["id"] for command in left}
@@ -452,17 +483,31 @@ class Client:
         """Commands the long poll brought: into the inbox, each good for a short time."""
         done = self.app["done"] if self.app else []
         known = {command["id"] for command in self.pending}
+        now = clock()
         for command in fetched:
             # A server hands a command out until it hears it was done. One that
             # was in the inbox before does not get in again, also after a restart.
             if command["id"] in known or command["id"] in done or command["id"] in self.finished:
+                continue
+            # Its time counts from its first arrival, whatever copy this is.
+            if command["id"] not in self.first:
+                if len(self.first) >= MOST_REMEMBERED:
+                    break
+                self.first[command["id"]] = command["arrived"]
+                self.unsaved = True
+            end = self.first[command["id"]] + COMMAND_LIFE
+            if end <= now:
+                # Its time ran out before it got into the inbox (the tablet
+                # slept): it is not taken, now or later, and lapses at the server.
+                self.finish(command["id"])
+                self.unsaved = True
                 continue
             if len(self.pending) >= MOST_COMMANDS or len(self.finished) + len(self.pending) >= MOST_REMEMBERED:
                 # No room in the inbox, or none to remember it by once it is
                 # finished: it is not taken in and not written down, and the
                 # server hands it out again while it is good.
                 break
-            self.pending.append(dict(command, end=clock() + COMMAND_LIFE))
+            self.pending.append(dict(command, end=end))
             known.add(command["id"])
             self.dirty = True
 
@@ -485,7 +530,7 @@ class Client:
                 "for": self.identity,
                 "seq": self.seq + 1,
                 "commands": [dict({name: command[name] for name in ("id", "name", "args") if name in command},
-                                  by=round(command["end"], 3))
+                                  by=math.floor(command["end"] * 1000) / 1000)
                              for command in self.pending],
                 "pair": code,
             })
@@ -501,7 +546,8 @@ class Client:
     def remember(self):
         """Write down what this client needs to go on after its own restart; True if that worked."""
         try:
-            write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished)})
+            write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished),
+                                                  "boot": self.boot, "first": self.first})
         except OSError as error:
             self.grumble("files", error)
             return False
@@ -639,7 +685,7 @@ class Client:
         while True:
             if pause:
                 time.sleep(pause)
-            asked = clock()
+            asked, asked_awake = clock(), awake()
             try:
                 answer = self.wire.commands()
             except Exception as error:
@@ -651,12 +697,22 @@ class Client:
             self.fine("commands")
             # A server that answers at once is not asked in a tight loop.
             pause = 1.0 if clock() - asked < 1.0 else 0.0
+            arrived, took = clock(), awake() - asked_awake
+            if (arrived - asked) - took > SLEPT or took > 2 * ASK_PATIENCE:
+                # The tablet slept while the answer was on its way, or the
+                # answer came later than the question's deadline allows (it
+                # won a race with that deadline): what is still good comes again.
+                continue
             fresh = plain_commands(answer.get("commands"))
             if fresh:
                 # The server hands out every command it has not heard of as
                 # done, each time: its newest answer holds all an older one did.
+                # A command still waiting from an older answer keeps the time it
+                # arrived then.
                 with self.lock:
-                    self.fetched = fresh
+                    before = {command["id"]: command["arrived"] for command in self.fetched}
+                    self.fetched = [dict(command, arrived=min(arrived, before.get(command["id"], arrived)))
+                                    for command in fresh]
 
 
 def guarded(work):
