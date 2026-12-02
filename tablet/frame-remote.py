@@ -691,14 +691,21 @@ def keep(url, token, code):
 
 
 def main():
-    if not os.path.exists(CONFIG):
+    # Only a settings file that is not there means "no server". One that
+    # cannot be opened for another reason (a folder that may not be entered,
+    # a disk error) or that is not settings is an error, so that systemd
+    # tries again and the log says why.
+    try:
+        with open(CONFIG, encoding="utf-8") as handle:
+            config = json.loads(handle.read(LARGEST))
+    except FileNotFoundError:
         say("not set up (%s is not there): nothing to do" % CONFIG)
         return 0
-    config = read_json(CONFIG)
-    if config is None:
-        # There, but not readable as settings: not taken for "no server", so
-        # that systemd tries again and the log says why.
-        say("cannot read %s as settings; trying again" % CONFIG)
+    except (OSError, ValueError, RecursionError) as error:
+        say("cannot read %s as settings (%s); trying again" % (CONFIG, reason(error) if isinstance(error, OSError) else "not JSON"))
+        return 1
+    if not isinstance(config, dict):
+        say("cannot read %s as settings (not a JSON object); trying again" % CONFIG)
         return 1
     url, token, code = config.get("url"), config.get("token"), config.get("code")
     parts = urllib.parse.urlsplit(url) if isinstance(url, str) and url.isprintable() and " " not in url else None
