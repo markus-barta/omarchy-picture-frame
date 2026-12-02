@@ -59,6 +59,10 @@ Window {
     // The battery and the backlight of the tablet in /sys, or "" where there is none.
     readonly property string batteryDir: given("battery")
     readonly property string backlightDir: given("backlight")
+    // Where the level that is set is noted while the backlight is held up
+    // for the controls (see "floorAt"), or "": the launcher puts it back if
+    // the frame ends in that state, and so does the next start.
+    readonly property string heldFile: given("held")
     // Photos are decoded no larger than the screen's longer side in real pixels.
     readonly property int pixelBound: Math.max(64, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio))
 
@@ -134,7 +138,7 @@ Window {
 
     Component.onCompleted: {
         readBattery()
-        readBrightness()
+        recoverBrightness()
         readFocus()
         try {
             const names = JSON.parse(prefs.hidden), set = {}
@@ -568,7 +572,8 @@ Window {
                 return
             brightnessMax = top
             readFile(backlightDir + "/brightness", function(now) {
-                const raw = parseInt(now)
+                const raw = recovered > 0 ? Math.min(recovered, top) : parseInt(now)
+                recovered = 0
                 // While the backlight is held up for the controls it does not say what is set.
                 if (isNaN(raw) || brightnessGap.running || lifted || veiled)
                     return
@@ -667,9 +672,45 @@ Window {
     }
 
     function writeBrightness() {
+        const set = brightnessMax > 0 ? Math.max(1, Math.round(brightnessMax * percentAt(brightnessAt) / 100)) : 0
+        const held = lifted && set > 0 && brightnessRaw !== set
+        // The note is there before the held level goes out, and gone only
+        // after the level that is set is back.
+        if (held)
+            noteHeld(set)
         const request = new XMLHttpRequest()
         request.open("PUT", "file://" + backlightDir + "/brightness")
         request.send(String(brightnessRaw))
+        if (!held)
+            noteHeld(0)
+    }
+    property int heldNoted: 0
+    function noteHeld(raw) {
+        if (heldFile === "" || raw === heldNoted)
+            return
+        heldNoted = raw
+        const request = new XMLHttpRequest()
+        request.open("PUT", "file://" + heldFile)
+        request.send(String(raw))
+    }
+    // A run that ended while the backlight was held up left a note of the
+    // level that was set: that level goes back before anything is read.
+    property int recovered: 0
+    function recoverBrightness() {
+        if (heldFile === "" || backlightDir === "") {
+            readBrightness()
+            return
+        }
+        readFile(heldFile, function(text) {
+            const raw = parseInt(text)
+            if (!isNaN(raw) && raw > 0) {
+                recovered = raw
+                brightnessRaw = raw
+                heldNoted = raw
+                writeBrightness()
+            }
+            readBrightness()
+        })
     }
 
     // The sync runs as its own service; a request file starts it, and its
