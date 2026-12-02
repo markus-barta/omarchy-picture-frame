@@ -143,6 +143,17 @@ def whole(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and abs(value) < 2 ** 53 else None
 
 
+def number(value):
+    """A number that can be reckoned with, or None: no truth value, nothing huge, nothing that is not finite."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return float(value) if abs(value) < 2 ** 53 else None
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
 def seconds(value, least, most, otherwise):
     """A time span the server named, kept within bounds; `otherwise` if it named none that can be read."""
     if isinstance(value, bool):
@@ -244,11 +255,11 @@ class Wire:
         kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         link = kind(self.host, self.port, timeout=patience)
         late = threading.Event()
+        held = []       # the socket itself: the library lets go of its own once an answer says "close"
 
         def shut():
             late.set()
-            sock = link.sock
-            if sock is not None:
+            for sock in held:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
@@ -258,6 +269,8 @@ class Wire:
         watch.daemon = True
         watch.start()
         try:
+            link.connect()
+            held.append(link.sock)
             link.request(method, self.base + path, body=data, headers=headers)
             reply = link.getresponse()
             status = reply.status
@@ -332,15 +345,18 @@ class Client:
         elif same and whole(lying.get("rev")) == self.rev:
             self.changes = plain_changes(lying.get("settings"))
         # The commands that lay in the inbox and are still good, each for the time it had left.
+        # One whose time ran out meanwhile is finished: it does not get in again.
         self.pending = []
         now, clock = time.time() * 1000, time.monotonic()
         for command in (lying.get("commands") if same and isinstance(lying.get("commands"), list) else [])[:MOST_COMMANDS]:
-            until = command.get("until") if isinstance(command, dict) else None
-            if isinstance(command, dict) and is_id(command.get("id")) and is_name(command.get("name")) \
-                    and isinstance(until, (int, float)) and not isinstance(until, bool) \
-                    and math.isfinite(until) and now < until <= now + COMMAND_LIFE * 1000:
+            if not isinstance(command, dict) or not is_id(command.get("id")):
+                continue
+            until = number(command.get("until"))
+            if is_name(command.get("name")) and until is not None and now < until <= now + COMMAND_LIFE * 1000:
                 self.pending.append({"id": command["id"], "name": command["name"], "until": int(until),
                                      "end": clock + (until - now) / 1000})
+            else:
+                self.finished.append(command["id"])
         # Owned by run():
         self.app = None             # how the slideshow stands, as last read
         self.stamp = None

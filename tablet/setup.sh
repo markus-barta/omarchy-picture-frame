@@ -43,10 +43,25 @@ EOF
 # The server to fetch settings and commands from. Naming it (again) starts a
 # new pairing: the frame makes up a token of its own and shows a code to
 # compare at the server; nothing of an earlier pairing is kept.
+# The address is looked at before anything is stopped.
+python3 - "$remote" <<'ADDRESS'
+import sys, urllib.parse
+address = sys.argv[1].strip()
+if address and address != "none":
+    try:
+        parts = urllib.parse.urlsplit(address)
+        fine = parts.scheme in ("http", "https") and bool(parts.hostname) and not parts.username \
+            and not parts.password and (parts.port or True) and address.isprintable() and " " not in address
+    except ValueError:
+        fine = False
+    if not fine:
+        sys.exit("remote: that is no address like http://server:8080/api/v2/clients/<name>")
+ADDRESS
 # The client writes that file too (its token, at its first start and when the
-# server accepts it), so it is stopped before the file is touched, and started
-# again further down.
+# server accepts it), so it is stopped before the file is touched. It is
+# started again further down, and also if this script ends before that.
 systemctl --user stop picture-frame-remote.service 2>/dev/null || true
+trap 'systemctl --user start --no-block picture-frame-remote.service 2>/dev/null || true' EXIT
 python3 - "$config_dir/remote.json" "$remote" <<'REMOTE'
 import json, os, sys, urllib.parse
 path, address = sys.argv[1], sys.argv[2].strip()
@@ -57,10 +72,6 @@ if address == "none":
     except FileNotFoundError:
         pass
 elif address:
-    parts = urllib.parse.urlsplit(address)
-    if parts.scheme not in ("http", "https") or not parts.netloc or parts.username or parts.password \
-            or not address.isprintable() or " " in address:
-        sys.exit("remote: that is no address like http://server:8080/api/v2/clients/<name>")
     handle = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.fchmod(handle, 0o600)

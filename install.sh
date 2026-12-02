@@ -36,9 +36,14 @@ done
 target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"] [--remote <address>]}
 # Said here, before anything is copied: setup.sh on the tablet checks it again.
 case "$remote" in
-"" | none | http://* | https://*) ;;
-*) echo "install.sh: --remote needs an address like http://server:8080/api/v2/clients/<name>, or none" >&2; exit 2 ;;
+*@* | *" "*) remote_fine=0 ;;      # no name or password in it, no blank
+"" | none | http://* | https://*) remote_fine=1 ;;
+*) remote_fine=0 ;;
 esac
+if [ "$remote_fine" = 0 ]; then
+    echo "install.sh: --remote needs an address like http://server:8080/api/v2/clients/<name>, or none" >&2
+    exit 2
+fi
 album=${plain[1]:-}
 # Each goes over as one line (see below): a line break inside one would cut it.
 album=${album//[$'\r\n']/}
