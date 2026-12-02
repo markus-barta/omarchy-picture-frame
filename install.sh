@@ -3,7 +3,12 @@
 # Install or update the picture frame on a tablet over ssh. User-level only:
 # everything lands in that user's home, nothing needs root.
 #
-#   ./install.sh <user@host> [album link] [--faces]
+#   ./install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"]
+#
+# --names gives the names that can be set on photos from the bar of the frame
+# and then stand beside the date: six at most, and the frame shows the first
+# 24 characters of each. They are kept only on the tablet; without the option
+# the names already there stay, and "--names none" takes them away.
 #
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python
@@ -16,11 +21,17 @@
 set -euo pipefail
 
 faces=0
+names=
 plain=()
-for word in "$@"; do
-    if [ "$word" = --faces ]; then faces=1; else plain+=("$word"); fi
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --faces) faces=1 ;;
+    --names) names=${2:?--names needs a list like "Anna,Ben", or none}; shift ;;
+    *) plain+=("$1") ;;
+    esac
+    shift
 done
-target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces]}
+target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"]}
 album=${plain[1]:-}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 read -r -a ssh_opts <<<"${FRAME_SSH_OPTS:-}"
@@ -30,4 +41,5 @@ remote() { ssh "${ssh_opts[@]}" "$target" "$@"; }
 # Plain files only: no macOS metadata entries for the tablet to trip over.
 COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$here/tablet" -cf - . |
     remote 'mkdir -p "$HOME/.local/share/picture-frame" && tar -C "$HOME/.local/share/picture-frame" -xf -'
-printf '%s\n' "$album" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""
+# The album link and the names go over as two lines on stdin, not on a command line.
+printf '%s\n%s\n' "$album" "$names" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""

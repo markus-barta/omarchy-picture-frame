@@ -1,9 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Wire the picture frame into this user's session. No root. Safe to run again.
-# Run on the tablet by install.sh, with the album link as one line on stdin
-# (an empty line keeps the link already in the config). FRAME_FACES=1 also
-# sets up the optional face finding.
+# Run on the tablet by install.sh, with two lines on stdin: the album link (an
+# empty line keeps the link already in the config) and the names that can be
+# set on photos, separated by commas (an empty line keeps the names already
+# there, "none" takes them away). FRAME_FACES=1 also sets up the optional
+# face finding.
 set -eu
 app="$HOME/.local/share/picture-frame"
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame"
@@ -13,10 +15,11 @@ faces="$HOME/.local/share/picture-frame-faces"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 IFS= read -r album || album=
+IFS= read -r names || names=
 mkdir -p "$config_dir" "$unit_dir" "$HOME/Pictures/frame" "$HOME/.local/share/applications"
-python3 - "$config_dir/config.json" "$album" <<'EOF'
+python3 - "$config_dir/config.json" "$album" "$names" <<'EOF'
 import json, os, sys
-path, album = sys.argv[1], sys.argv[2].strip()
+path, album, names = sys.argv[1], sys.argv[2].strip(), sys.argv[3].strip()
 try:
     config = json.load(open(path))
 except (OSError, ValueError):
@@ -24,11 +27,15 @@ except (OSError, ValueError):
 if album:
     config["album"] = album
 config.setdefault("photos_dir", "~/Pictures/frame")
+if names == "none":
+    config["names"] = []
+elif names:
+    config["names"] = [name.strip() for name in names.split(",") if name.strip()][:6]
 with open(path, "w") as handle:
     json.dump(config, handle, indent=1)
     handle.write("\n")
 os.chmod(path, 0o600)
-print("config: album link %s" % ("set" if config.get("album") else "MISSING"))
+print("config: album link %s, %d names" % ("set" if config.get("album") else "MISSING", len(config.get("names", []))))
 EOF
 
 chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/setup.sh" "$app/remove.sh"

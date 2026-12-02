@@ -48,6 +48,15 @@ except (OSError, ValueError):
     folder = "~/Pictures/frame"
 print(os.path.expanduser(folder))' "$config")
 
+# The names that can be set on photos, as one word for the slideshow.
+names=$(python3 -c '
+import json, sys
+try:
+    names = json.load(open(sys.argv[1])).get("names", [])
+except (OSError, ValueError):
+    names = []
+print(",".join(" ".join(str(name).replace(",", " ").split()) for name in names if str(name).strip()))' "$config")
+
 # Omarchy sleeps when idle unless its stay-awake mark is set. Set it for the
 # time the frame runs and take it away again only if the frame set it.
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
@@ -83,7 +92,7 @@ for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ] && [ -r "$light/max_brightness" ]; then backlight=$light; break; fi
 done
 
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" &
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "names=$names" &
 child=$!
 wait "$child"
 status=$?

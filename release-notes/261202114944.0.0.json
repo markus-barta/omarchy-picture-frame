@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202114944.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T11:49:44Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Names on photos",
+  "headline_de": "Namen am Foto",
+  "items": [
+    {
+      "pill_en": "Names",
+      "pill_de": "Namen",
+      "benefit_en": "In the controls a tap sets a name on the photo on screen and a second takes it off; the names set stand beside the date.",
+      "benefit_de": "Im Bedienfeld setzt ein Tipp einen Namen am gezeigten Foto, ein zweiter nimmt ihn wieder weg; die gesetzten Namen stehen dezent neben dem Datum.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

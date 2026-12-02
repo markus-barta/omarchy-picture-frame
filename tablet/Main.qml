@@ -46,6 +46,7 @@ Window {
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
+        property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
     }
@@ -233,7 +234,57 @@ Window {
     // The photo on screen, or the one coming once its change has begun: a
     // photo that is still being read does not bring its date ahead of itself.
     property string shownUrl: ""
-    readonly property string captionWanted: dateText(shownUrl)
+    readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
+
+    // ---- names on photos ----
+    // The names that can be set come from the launcher (they are kept in the
+    // config on the tablet, see install.sh --names). Which photo has which is
+    // kept in the settings. In the bar a tap on a name sets it on the photo
+    // on screen, a second takes it off; beside the date stand the names set.
+    // Whatever the config holds, a name here is one line of at most
+    // nameLength characters and stands once, and there are six at most: so
+    // no name can outgrow a button or a line of the caption.
+    readonly property int nameLength: 24
+    readonly property var names: {
+        const list = []
+        for (const word of given("names").split(",")) {
+            const name = Array.from(word.replace(/\s+/g, " ").trim()).slice(0, nameLength).join("").trim()
+            if (name !== "" && list.indexOf(name) < 0 && list.length < 6)
+                list.push(name)
+        }
+        return list
+    }
+    property var tags: ({})
+    function stemOf(url) {
+        const name = nameOf(url), dot = name.lastIndexOf(".")
+        return dot > 0 ? name.substring(0, dot) : name
+    }
+    // The names on a photo, in the order they were given at install.
+    function namesOf(url) {
+        const set = url === "" ? undefined : tags[stemOf(url)]
+        return Array.isArray(set) ? names.filter((name) => set.indexOf(name) >= 0) : []
+    }
+    function namesText(url) {
+        const set = namesOf(url)
+        return set.length < 2 ? set.join("") : set.slice(0, -1).join(", ") + " & " + set[set.length - 1]
+    }
+    function toggleName(name) {
+        if (shownUrl === "" || names.indexOf(name) < 0)
+            return
+        const stem = stemOf(shownUrl), next = Object.assign({}, tags)
+        const set = Array.isArray(next[stem]) ? next[stem].slice() : []
+        const at = set.indexOf(name)
+        if (at >= 0)
+            set.splice(at, 1)
+        else
+            set.push(name)
+        if (set.length)
+            next[stem] = set
+        else
+            delete next[stem]
+        tags = next
+        prefs.tags = JSON.stringify(next)
+    }
     onCaptionWantedChanged: {
         if (captionText === "" || captionShown === 0) {
             captionText = captionWanted
@@ -245,7 +296,10 @@ Window {
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
-    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" ? 0 : 1
+    // So does it where the status line of the open bar would come to lie on
+    // it: a caption with names can be long, and a tall stage is narrow.
+    readonly property bool captionUnderBar: osd === "bar" && note.visible && caption.x + caption.width + 12 > bar.x + note.x
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" || captionUnderBar ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
@@ -255,6 +309,12 @@ Window {
         carryOver()
         readBrightness()
         readFocus()
+        try {
+            const kept = JSON.parse(prefs.tags)
+            tags = kept && typeof kept === "object" && !Array.isArray(kept) ? kept : ({})
+        } catch (error) {
+            tags = ({})
+        }
         try {
             const names = JSON.parse(prefs.hidden), set = {}
             for (const name of names) set[name] = true
@@ -1138,7 +1198,14 @@ Window {
         Text {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
+            // Within the stage: a date with many names takes a second line, and
+            // is cut after that. A word too long for a line is broken.
+            width: Math.min(implicitWidth, parent.width - 60)
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
             text: win.captionText
+            textFormat: Text.PlainText
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
@@ -1237,14 +1304,52 @@ Window {
         Item {
             id: bar
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 22 }
-            width: pill.width; height: pill.height + (note.visible ? note.height + 10 : 0)
+            width: pill.width; height: (naming.visible ? naming.height + 10 : 0) + pill.height + (note.visible ? note.height + 10 : 0)
             opacity: win.osd === "bar" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
+            // The names: a tap sets one on the photo on screen, a second takes it off.
+            Rectangle {
+                id: naming
+                visible: win.names.length > 0 && win.shownUrl !== ""
+                anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
+                // As wide as the names need, at most the stage: then they go on
+                // in further lines, and a very long name is cut.
+                // The brightness rail at the right edge lies above this panel:
+                // the panel stays clear of the rail and of the margin around
+                // it that takes touches, on both sides, as it stands in the middle.
+                readonly property real room: stage.width - 32 - 2 * (win.brightnessMax > 0 ? stage.width - dimmer.x + dimmer.reach + 12 : 24)
+                width: Math.min(room, namingFlow.childrenRect.width) + 32
+                height: namingFlow.childrenRect.height + 16
+                radius: Math.min(29, height / 2)
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
+                border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+                MouseArea { anchors.fill: parent }   // taps on it never reach the photo
+                Flow {
+                    id: namingFlow
+                    x: 16; y: 8
+                    width: naming.room
+                    spacing: 8
+                    Item {
+                        width: 22; height: 42
+                        Glyph { kind: "tag"; size: 22; opacity: 0.72; anchors.centerIn: parent }
+                    }
+                    Repeater {
+                        model: win.names
+                        Chip {
+                            required property string modelData
+                            width: Math.min(implicitWidth, 220, naming.room - 30)
+                            label: modelData
+                            selected: win.namesOf(win.shownUrl).indexOf(modelData) >= 0
+                            onTapped: { win.toggleName(modelData); win.touched() }
+                        }
+                    }
+                }
+            }
             Rectangle {
                 id: pill
-                anchors.top: parent.top
+                anchors { top: parent.top; topMargin: naming.visible ? naming.height + 10 : 0 }
                 width: row.width + 24; height: 96; radius: 48
                 color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
                 border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
@@ -1292,6 +1397,7 @@ Window {
             readonly property real travel: height - 2 * inset - least  // how far its top moves
             anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter; verticalCenterOffset: -34 }
             width: 76; height: Math.max(220, Math.min(380, stage.height - 330))
+            readonly property real reach: 14   // how far around the rail a touch still counts as on it
             radius: width / 2
             color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
@@ -1310,7 +1416,7 @@ Window {
                 }
             }
             MouseArea {
-                anchors { fill: parent; margins: -14 }
+                anchors { fill: parent; margins: -dimmer.reach }
                 preventStealing: true
                 function follow(mouse) {
                     win.setBrightness(1 - (mouse.y - 14 - dimmer.inset - dimmer.least / 2) / dimmer.travel)
