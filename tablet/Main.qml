@@ -1266,7 +1266,7 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running ? Math.round((advanceFrom + advance.interval) / 1000) : null,
+            next_at: prefs.auto && advance.running && order.length > 1 ? Math.round((advanceFrom + advance.interval) / 1000) : null,
             screen: nightNow ? "dim" : "on",
             photo: shown === "" ? null
                 : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null,

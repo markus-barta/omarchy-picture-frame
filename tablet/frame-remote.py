@@ -253,7 +253,7 @@ class Wire:
         self.guard = threading.Lock()
         self.given_up = set()   # the kinds of exchange (their paths) of which one was given up and is not over yet
 
-    def call(self, method, path, body=None, patience=20.0):
+    def call(self, method, path, body=None, patience=20.0, stamps=None):
         """One question; its status and its answer. Each step of the exchange
         must come within `patience`, and the whole of it within twice that,
         from finding the server to the last piece of any answer. The exchange
@@ -262,7 +262,9 @@ class Wire:
         it, and if it has not begun to send, it sends nothing any more. Until
         it is over no new exchange of its kind is begun, so at most one of a
         kind is ever held, and a report of how the frame stood cannot reach
-        the server after a newer one."""
+        the server after a newer one. Given a list as `stamps`, the thread
+        that received the answer puts into it, before anything else happens,
+        the awake clock and then the boot clock at that moment."""
         data = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
         kind = path.partition("?")[0]
         with self.guard:
@@ -272,7 +274,10 @@ class Wire:
 
         def work():
             try:
-                box["answer"] = self.exchange(method, path, data, patience, held, gone)
+                answer = self.exchange(method, path, data, patience, held, gone)
+                if stamps is not None:
+                    stamps.extend((awake(), clock()))
+                box["answer"] = answer
             except BaseException as error:
                 box["error"] = error
             finally:
@@ -340,7 +345,10 @@ class Wire:
         return status == 200 and answer.get("status") == "paired"
 
     def commands(self):
-        return self.call("GET", "/commands?wait=%d" % WAIT, patience=ASK_PATIENCE)[1]
+        """The server's commands, and the awake and boot clocks when they came in."""
+        stamps = []
+        answer = self.call("GET", "/commands?wait=%d" % WAIT, patience=ASK_PATIENCE, stamps=stamps)[1]
+        return answer, stamps[0], stamps[1]
 
     def report(self, body):
         """How the frame stands, in the server's words for the place in the show and the battery."""
@@ -696,7 +704,7 @@ class Client:
                 time.sleep(pause)
             asked, asked_awake = clock(), awake()
             try:
-                answer = self.wire.commands()
+                answer, came_awake, arrived = self.wire.commands()
             except Exception as error:
                 self.grumble("commands", error)
                 pause = min(max(5.0, pause * 2), LONGEST_PAUSE)
@@ -709,9 +717,12 @@ class Client:
             # The awake clock is read before the boot clock, and the deadline
             # by a second awake reading after it: time lost between two
             # readings can only make a sleep look longer and an answer later.
-            took = awake() - asked_awake
-            arrived = clock()
-            if (arrived - asked) - took > SLEPT or awake() - asked_awake > 2 * ASK_PATIENCE:
+            # The arrival is the moment the answer came in, stamped by the
+            # thread that received it (the awake clock read before the boot
+            # clock): a delay before this thread gets to it can make a sleep
+            # look longer, never give a command more time.
+            took = came_awake - asked_awake
+            if (arrived - asked) - took > SLEPT or took > 2 * ASK_PATIENCE:
                 # The tablet slept while the answer was on its way, or the
                 # answer came later than the question's deadline allows (it
                 # won a race with that deadline): what is still good comes again.
