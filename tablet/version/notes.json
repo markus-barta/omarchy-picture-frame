@@ -1,5 +1,19 @@
 [
   {
+    "version": "261202114944.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "feature",
+    "headline": "Namen am Foto",
+    "intro": "",
+    "items": [
+      {
+        "label": "Namen",
+        "text": "Im Bedienfeld setzt ein Tipp einen Namen am gezeigten Foto, ein zweiter nimmt ihn wieder weg; die gesetzten Namen stehen dezent neben dem Datum."
+      }
+    ]
+  },
+  {
     "version": "261202104754.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",
