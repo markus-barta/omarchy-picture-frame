@@ -38,9 +38,10 @@ os.chmod(path, 0o600)
 print("config: album link %s, %d names" % ("set" if config.get("album") else "MISSING", len(config.get("names", []))))
 EOF
 
-chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/setup.sh" "$app/remove.sh"
+chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/setup.sh" "$app/remove.sh"
 cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer \
-    "$app"/units/picture-frame-sync.path "$app"/units/picture-frame-faces.service "$unit_dir/"
+    "$app"/units/picture-frame-sync.path "$app"/units/picture-frame-faces.service "$app"/units/picture-frame-remote.service \
+    "$unit_dir/"
 
 # Optional: finding faces needs OpenCV, kept in a Python environment of its
 # own beside the app, so an update of the app leaves it alone.
@@ -79,6 +80,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now picture-frame-sync.timer picture-frame-sync.path
 systemctl --user start --no-block picture-frame-sync.service
 ! faces_ready || systemctl --user start --no-block picture-frame-faces.service
+# The client that fetches settings and commands: it starts with the session,
+# and only where remote.json names a server.
+systemctl --user enable picture-frame-remote.service
+systemctl --user restart --no-block picture-frame-remote.service
 systemctl --user stop picture-frame.service 2>/dev/null || true
 "$app/picture-frame" start
 echo "started: sync and frame"

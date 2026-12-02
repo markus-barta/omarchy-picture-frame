@@ -201,6 +201,7 @@ tablet; no photo leaves it.
 | `frame-faces.py`, `picture-frame-faces.service` | Optional: finds the faces in new photos after a sync |
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
+| `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches settings and commands from a server, see "Remote control" |
 
 On the tablet:
 
@@ -214,6 +215,44 @@ On the tablet:
 
 While the frame runs it sets Omarchy's stay-awake mark, so the tablet does not
 go to sleep, and takes it away again when it closes.
+
+## Remote control (optional)
+
+The frame takes no connections from outside. If a server for it exists, the
+frame asks that server: `frame-remote.py` fetches settings and commands and
+reports how the frame stands. Without a server named, or with the server away,
+the frame runs exactly as without this.
+
+The server and the token it knows this frame by are named in
+`~/.config/picture-frame/remote.json` on the tablet, a file for its owner only
+(mode 600):
+
+```json
+{ "url": "http://server:port/api/v2/clients/<name>", "token": "..." }
+```
+
+After writing it, run `install.sh` again or restart the session; the client
+(`picture-frame-remote.service`) and the slideshow pick it up at their start.
+
+- **Settings** that can be set from the server: the interval, the order, fit or
+  fill, the date, the night hours and their brightness, the brightness, the
+  orientation. Only values the frame's own controls offer are taken; the frame
+  tells the server which those are.
+- **Commands**: next, previous, pause, resume. They act within about a second
+  or two. A command the frame could not take in time is dropped, not made up
+  for later.
+- **Which side wins**: every setting has the value that was set last, at the
+  frame or at the server. At the first contact the frame's own settings are
+  sent up; a server's defaults do not replace them.
+- **What leaves the tablet**: the file name of the photo on screen and when it
+  was taken, the place in the show, playing or paused, the settings, the
+  battery and the release. Not the album link, and no names of people.
+- The slideshow itself never talks to a network. The client hands things over
+  through two small files in `~/.local/state/picture-frame/remote/`; the
+  slideshow looks at them once a second.
+
+The talk with the server follows a draft of that server's contract and will
+change with it.
 
 ## Remove
 
