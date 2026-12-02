@@ -310,6 +310,18 @@ class Wire:
             headers["Content-Type"] = "application/json"
         kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         link = kind(self.host, self.port, timeout=patience)
+        if stamps is not None:
+            class Stamping(http.client.HTTPResponse):
+                """The library closes the response itself once the last byte of
+                the body is read, before read() returns: the arrival is stamped
+                first, before that closing."""
+
+                def _close_conn(response):
+                    if not stamps:
+                        stamps.extend((awake(), clock()))
+                    http.client.HTTPResponse._close_conn(response)
+
+            link.response_class = Stamping
         try:
             link.connect()
             held.append(link.sock)
@@ -319,8 +331,8 @@ class Wire:
             reply = link.getresponse()
             status = reply.status
             raw = reply.read(LARGEST + 1)
-            if stamps is not None:
-                stamps.extend((awake(), clock()))     # first, before closing and decoding
+            if stamps is not None and not stamps:
+                stamps.extend((awake(), clock()))     # a body that ends with the connection: right after the read
         finally:
             link.close()
         if len(raw) > LARGEST:
