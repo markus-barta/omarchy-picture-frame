@@ -1,5 +1,19 @@
 [
   {
+    "version": "261202153522.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "feature",
+    "headline": "Die Geschichte von Anfang an",
+    "intro": "",
+    "items": [
+      {
+        "label": "Versionen",
+        "text": "Die Versionsgeschichte reicht jetzt bis zum Projektstart zurück: unter den Versionen stehen fünf Meilensteine aus der Zeit davor."
+      }
+    ]
+  },
+  {
     "version": "261202120811.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",
