@@ -11,37 +11,61 @@ Item {
     property int bound: 2048        // longest side the photo is decoded to, in real pixels
     property bool fill: false       // cover the stage (cropping) instead of fitting into it
     // Where the faces are, as fractions of the photo: [x, y, left, top, right,
-    // bottom], the middle of the eyes and the box around all faces; [] if
-    // none are known.
+    // bottom], the middle of the eyes and the box around all faces, and, from
+    // a newer face finder, four more: the box around eyes, noses and mouths.
+    // [] if none are known.
     property var face: []
-    readonly property bool hasFace: face.length === 6
+    readonly property bool hasFace: face.length >= 6
     // What a transition moves:
     property real shift: 0          // sideways, in pixels
     property real zoom: 1
     property real angle: 0          // around the vertical axis
-    // The slow zoom while the photo is up (Ken Burns). It turns about the
-    // eyes where faces are known, else about a point the slideshow picks.
+
+    // The slow zoom while the photo is up (Ken Burns): "drift" is how far the
+    // photo is enlarged just now, "reach" how far it may go at most.
     property real drift: 1
-    property real anchorX: 0.5
+    property real reach: 1.12
+    property real anchorX: 0.5      // without faces: the point the slideshow picked
     property real anchorY: 0.4
-    readonly property real originX: hasFace && width > 0
-        ? Math.max(0.05, Math.min(0.95, (photo.x + face[0] * photo.width) / width)) : anchorX
-    readonly property real originY: hasFace && height > 0
-        ? Math.max(0.05, Math.min(0.95, (photo.y + face[1] * photo.height) / height)) : anchorY
-    // How far the photo may be enlarged about that point before a face
-    // leaves the stage; 2 where no faces are known.
-    readonly property real zoomRoom: {
+    // Where faces are known it is a ride towards the eyes: they move to a
+    // point a little above the middle while the photo grows, and it stops
+    // where an eye, a nose or a mouth would reach the edge. Without faces the
+    // photo grows about the picked point, and only half as far: there is
+    // nothing known to ride to.
+    readonly property var ride: {
         if (!hasFace || width <= 0 || height <= 0)
-            return 2
-        const left = (photo.x + face[2] * photo.width) / width, right = (photo.x + face[4] * photo.width) / width
-        const top = (photo.y + face[3] * photo.height) / height, bottom = (photo.y + face[5] * photo.height) / height
-        let most = 2
-        if (right > originX) most = Math.min(most, (1 - originX) / (right - originX))
-        if (left < originX) most = Math.min(most, originX / (originX - left))
-        if (bottom > originY) most = Math.min(most, (1 - originY) / (bottom - originY))
-        if (top < originY) most = Math.min(most, originY / (originY - top))
-        return Math.max(1, most)
+            return { zoom: 1 + (Math.max(1, reach) - 1) / 2, x: anchorX, y: anchorY }
+        const within = (value) => Math.max(0, Math.min(1, value))
+        const across = (share) => within((photo.x + share * photo.width) / width)
+        const down = (share) => within((photo.y + share * photo.height) / height)
+        const eyeX = across(face[0]), eyeY = down(face[1])
+        const core = face.length >= 10 ? 6 : 2
+        const left = across(face[core]), top = down(face[core + 1])
+        const right = across(face[core + 2]), bottom = down(face[core + 3])
+        // The point the photo grows about lies beyond the eyes, seen from
+        // where they are to go, and on the stage, so no edge of the photo
+        // comes into view.
+        const about = (zoom, eye, aim) => zoom <= 1.001 ? eye : within(eye + (eye - aim) / (zoom - 1))
+        const fits = (zoom) => {
+            const x = about(zoom, eyeX, 0.5), y = about(zoom, eyeY, 0.44)
+            return x + zoom * (left - x) >= 0 && x + zoom * (right - x) <= 1
+                && y + zoom * (top - y) >= 0 && y + zoom * (bottom - y) <= 1
+        }
+        let low = 1, high = Math.max(1, reach)
+        if (fits(high)) {
+            low = high
+        } else {
+            for (let i = 0; i < 14; i++) {
+                const middle = (low + high) / 2
+                if (fits(middle)) low = middle; else high = middle
+            }
+        }
+        return { zoom: low, x: about(low, eyeX, 0.5), y: about(low, eyeY, 0.44) }
     }
+    readonly property real originX: ride.x
+    readonly property real originY: ride.y
+    // How far this photo can be enlarged.
+    readonly property real zoomRoom: ride.zoom
     // The slow zoom as it is drawn: held inside that room at any moment, also
     // when the room changes while the zoom runs (fit or fill, the stage turned).
     readonly property real driftShown: Math.max(1, Math.min(drift, zoomRoom))

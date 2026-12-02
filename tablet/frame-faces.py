@@ -9,10 +9,12 @@ Optional. It needs OpenCV (the cv2 module) and the YuNet face model next to
 this script; without them it says so and ends, and the frame works as before.
 
 Writes ~/.local/state/picture-frame/focus.json: for every photo its file name
-and either [] (no face found) or [x, y, left, top, right, bottom], all as
-fractions of the photo's width and height: the point to hold on to (the
-middle of the box around all eyes) and the box around all faces. A photo
-that has an entry is not looked at again.
+and either [] (no face found) or ten numbers, all as fractions of the photo's
+width and height: x, y, the point to ride to (the middle of the box around
+all eyes); left, top, right, bottom of the box around all faces; and left,
+top, right, bottom of the box around all eyes, noses and mouths with some
+room, the part that must stay in view. A photo that has such an entry is not
+looked at again; one with the six numbers of an earlier version is.
 """
 import argparse
 import json
@@ -23,6 +25,7 @@ import time
 LONG_SIDE = 800         # faces are looked for on a copy scaled to this
 MIN_SCORE = 0.75
 MIN_SHARE = 0.15        # a face under this share of the largest one's area is a passer-by
+CORE_ROOM = 0.3         # room around eyes, nose and mouth, as a share of their box's longer side
 
 
 def state_home():
@@ -43,7 +46,8 @@ def photos_dir():
 
 def turned_back(face, turns, width, height):
     """A face found on a copy turned `turns` quarter turns counter-clockwise, as
-    (box, eyes, score) in the upright copy of `width` x `height`."""
+    (box, eyes, score, core) in the upright copy of `width` x `height`; core
+    is the box around eyes, nose and mouth with some room."""
     def point(x, y):
         if turns == 1:
             return width - 1 - y, x
@@ -57,7 +61,13 @@ def turned_back(face, turns, width, height):
     left, right = sorted(corner[0] for corner in corners)
     top, bottom = sorted(corner[1] for corner in corners)
     eyes = [point(face[4], face[5]), point(face[6], face[7])]
-    return (left, top, right, bottom), eyes, float(face[14])
+    # Both eyes, the tip of the nose and the corners of the mouth.
+    marks = [point(face[i], face[i + 1]) for i in range(4, 14, 2)]
+    marks_x, marks_y = [x for x, _ in marks], [y for _, y in marks]
+    room = CORE_ROOM * max(max(marks_x) - min(marks_x), max(marks_y) - min(marks_y))
+    core = (max(left, min(marks_x) - room), max(top, min(marks_y) - room),
+            min(right, max(marks_x) + room), min(bottom, max(marks_y) + room))
+    return (left, top, right, bottom), eyes, float(face[14]), core
 
 
 def overlap(a, b):
@@ -71,7 +81,7 @@ def overlap(a, b):
 
 
 def look(cv2, detector, path):
-    """[] or [x, y, left, top, right, bottom] for one photo; None if it cannot be read."""
+    """[] or the ten numbers for one photo; None if it cannot be read."""
     image = cv2.imread(path, cv2.IMREAD_COLOR)
     if image is None:
         return None
@@ -105,15 +115,17 @@ def look(cv2, detector, path):
 
     largest = max(area(face) for face in kept)
     kept = [face for face in kept if area(face) >= MIN_SHARE * largest]
-    eyes_x = [x for _, eyes, _ in kept for x, _ in eyes]
-    eyes_y = [y for _, eyes, _ in kept for _, y in eyes]
+    eyes_x = [x for _, eyes, _, _ in kept for x, _ in eyes]
+    eyes_y = [y for _, eyes, _, _ in kept for _, y in eyes]
 
     def share(value, whole):
         return round(min(1.0, max(0.0, float(value) / whole)), 4)
 
     return [share((min(eyes_x) + max(eyes_x)) / 2, width), share((min(eyes_y) + max(eyes_y)) / 2, height),
             share(min(face[0][0] for face in kept), width), share(min(face[0][1] for face in kept), height),
-            share(max(face[0][2] for face in kept), width), share(max(face[0][3] for face in kept), height)]
+            share(max(face[0][2] for face in kept), width), share(max(face[0][3] for face in kept), height),
+            share(min(face[3][0] for face in kept), width), share(min(face[3][1] for face in kept), height),
+            share(max(face[3][2] for face in kept), width), share(max(face[3][3] for face in kept), height)]
 
 
 def main():
@@ -140,7 +152,8 @@ def main():
     except (OSError, ValueError):
         known = {}
     names = sorted(name for name in os.listdir(folder) if name.lower().endswith((".jpg", ".jpeg", ".png")))
-    focus = {name: known[name] for name in names if name in known}
+    # An entry of another length is from an earlier version: that photo is looked at again.
+    focus = {name: known[name] for name in names if name in known and len(known[name]) in (0, 10)}
     todo = [name for name in names if name not in focus]
     if not todo and len(focus) == len(known):
         print("faces: nothing new among %d photos" % len(names), flush=True)

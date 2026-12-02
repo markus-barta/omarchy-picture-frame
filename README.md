@@ -30,7 +30,7 @@ Settings:
 | Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min |
 | | Reihenfolge (order) | Random, or by date |
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
-| | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong. Where faces are known it turns about the eyes and stops before a face would leave the screen. |
+| | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong (up to 1.25, 1.6 or 2.3 times). Where faces are known it is a ride towards the eyes: they move towards the middle while the photo grows, and it stops before an eye, a nose or a mouth would reach the edge. Without faces the photo grows half as far, about a point picked at random. |
 | Darstellung (display) | Anzeige (fit) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |

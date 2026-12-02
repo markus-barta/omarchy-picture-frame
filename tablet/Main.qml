@@ -157,7 +157,7 @@ Window {
 
     function faceOf(url) {
         const found = focus[nameOf(url)]
-        return found && found.length === 6 ? found : []
+        return found && found.length >= 6 ? found : []
     }
     // A photo goes into a layer together with what is known about its faces.
     function put(cell, url) {
@@ -364,10 +364,11 @@ Window {
         back.z = 2; front.z = 1
         // With motion on, the coming photo already stands where its slow zoom begins.
         // It turns about the eyes, and no further than every face stays in view.
-        const inward = Math.random() < 0.5
+        // Towards the eyes where there are faces; else in or out, as it falls.
+        const inward = back.hasFace || Math.random() < 0.5
         back.anchorX = 0.3 + Math.random() * 0.4
         back.anchorY = 0.25 + Math.random() * 0.3
-        const most = Math.min(driftMost, back.zoomRoom)
+        const most = back.zoomRoom
         back.drift = prefs.motion ? (inward ? 1 : most) : 1
         driftTo = prefs.motion ? (inward ? most : 1) : 1
         if (effectNow === "none") {
@@ -433,7 +434,7 @@ Window {
             front.drift = 1
             return
         }
-        const most = Math.min(driftMost, front.zoomRoom)
+        const most = front.zoomRoom
         if (front.drift === driftTo)
             driftTo = front.drift > (1 + most) / 2 ? 1 : most
         driftCell = front
@@ -455,12 +456,13 @@ Window {
         // Both ends stay inside the room the faces leave as it is now.
         const room = driftCell.zoomRoom
         const from = Math.min(driftFrom, room), end = Math.min(driftEnd, room)
-        driftCell.drift = from + (end - from) * done
+        // By the same factor in every step: the ride looks even, not slower the closer it gets.
+        driftCell.drift = from * Math.pow(end / from, done)
         if (done >= 1)
             drifter.stop()
     }
     // How far the slow zoom enlarges a photo at most.
-    readonly property real driftMost: prefs.motionLevel === "weak" ? 1.06 : prefs.motionLevel === "strong" ? 1.2 : 1.12
+    readonly property real driftMost: prefs.motionLevel === "weak" ? 1.25 : prefs.motionLevel === "strong" ? 2.3 : 1.6
     function setMotion(on) {
         prefs.motion = on
         startDrift()
@@ -470,7 +472,7 @@ Window {
         prefs.motion = true
         // A zoom on its way in goes on to the new end.
         if (driftTo > 1)
-            driftTo = Math.min(driftMost, front.zoomRoom)
+            driftTo = front.zoomRoom
         startDrift()
     }
 
@@ -771,7 +773,13 @@ Window {
         interval: 50
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
-    Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
+    // A stronger ride moves further per second and gets more steps, so it does not jerk.
+    Timer {
+        id: drifter
+        interval: prefs.motionLevel === "strong" ? 50 : prefs.motionLevel === "medium" ? 64 : 80
+        repeat: true
+        onTriggered: win.driftStep()
+    }
     Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
@@ -827,8 +835,8 @@ Window {
         // stays inside this item, below everything else on the stage.
         Item {
             anchors.fill: parent
-            PhotoLayer { id: layerA; bound: win.pixelBound; fill: prefs.fill; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
-            PhotoLayer { id: layerB; bound: win.pixelBound; fill: prefs.fill; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
+            PhotoLayer { id: layerA; bound: win.pixelBound; fill: prefs.fill; reach: win.driftMost; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
+            PhotoLayer { id: layerB; bound: win.pixelBound; fill: prefs.fill; reach: win.driftMost; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
         }
 
         // Nothing to show.
