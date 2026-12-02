@@ -396,8 +396,13 @@ Window {
             coming.opacity = t
         } else if (effectNow === "slide") {
             coming.opacity = 1
-            coming.shift = (1 - t) * directionNow * stage.width
-            going.shift = -t * directionNow * stage.width
+            // Each photo travels as far as it takes to be off the stage at the
+            // far end of its way: an enlarged one is wider than the stage and
+            // does not stand at its left edge.
+            const leftOf = (cell) => -(cell.slideX + cell.drift) * cell.width
+            const rightOf = (cell) => (1 - cell.slideX) * cell.width
+            coming.shift = (1 - t) * (directionNow > 0 ? rightOf(coming) : leftOf(coming))
+            going.shift = t * (directionNow > 0 ? leftOf(going) : rightOf(going))
         } else if (effectNow === "zoom") {
             coming.opacity = Math.min(1, t * 1.25)
             coming.zoom = 1.18 - 0.18 * t
@@ -423,6 +428,9 @@ Window {
         wanted = ""
         stopDrift()
         old.place(1)
+        // While it came in, the photo may have come to lie differently (fit or
+        // fill, the stage turned): its pose goes onto its ride as it is now.
+        shown.place(prefs.motion ? Math.min(shown.drift, shown.zoomRoom) : 1)
         startDrift()
         preload()
         if (prefs.auto)
@@ -526,6 +534,13 @@ Window {
     function setMotionLevel(level) {
         prefs.motionLevel = level
         prefs.motion = true
+        startDrift()
+    }
+    // The photo on screen turns with it: inwards from where it stands, or back out.
+    function setMotionWay(way) {
+        prefs.motionWay = way
+        if (way !== "both")
+            rideIn = way === "in"
         startDrift()
     }
 
@@ -1430,7 +1445,7 @@ Window {
                             limit: wayRow.room
                             options: [["in", "Hinein"], ["out", "Heraus"], ["both", "Abwechselnd"]]
                             value: prefs.motionWay
-                            onPicked: (choice) => prefs.motionWay = choice
+                            onPicked: (choice) => win.setMotionWay(choice)
                         }
                     }
                     SettingRow {
@@ -1450,7 +1465,7 @@ Window {
                         opacity: prefs.motion ? 1 : 0.4
                         Stepper {
                             enabled: prefs.motion
-                            value: win.rideSeconds
+                            value: Math.min(most, win.rideSeconds)
                             unit: " s"
                             chosen: ["3", "5", "10", "half", "full"].indexOf(prefs.motionTime) < 0
                             onMoved: (value) => { prefs.motionTime = String(value); win.startDrift() }
