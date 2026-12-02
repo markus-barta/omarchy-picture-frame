@@ -96,6 +96,26 @@ Window {
     property bool brightnessWaiting: false
 
     readonly property var hiddenList: all.filter((url) => hidden[nameOf(url)] === true)
+
+    // The date under the photo changes with the photo by fading: out, then
+    // the new one in, and the shade under it goes along. A next photo with
+    // the same date leaves it standing.
+    property string captionText: ""
+    property real captionShown: 0   // 0 to 1
+    // The photo on screen, or the one coming once its change has begun: a
+    // photo that is still being read does not bring its date ahead of itself.
+    property string shownUrl: ""
+    readonly property string captionWanted: dateText(shownUrl)
+    onCaptionWantedChanged: {
+        if (captionText === "" || captionShown === 0) {
+            captionText = captionWanted
+            captionShown = captionWanted === "" ? 0 : 1
+        } else {
+            captionShown = 0
+            captionSwap.restart()
+        }
+    }
+    Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
@@ -163,6 +183,7 @@ Window {
         order = next
         if (!order.length) {
             wanted = ""
+            shownUrl = ""
             run.stop()
             for (const cell of [layerA, layerB]) { cell.source = ""; cell.opacity = 0 }
             return
@@ -265,6 +286,7 @@ Window {
         }
         if (!back.ready)
             return
+        shownUrl = wanted
         const first = front.source.toString() === "" || front.opacity === 0
         const choice = prefs.effect === "random"
             ? ["fade", "slide", "zoom", "flip"][Math.floor(Math.random() * 4)] : prefs.effect
@@ -588,6 +610,14 @@ Window {
     Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
     Timer { id: syncPoll; interval: 3000; repeat: true; onTriggered: win.readSync() }
     Timer { id: undoTimer; interval: 7000; onTriggered: win.undoUrl = "" }
+    Timer {
+        id: captionSwap
+        interval: 460
+        onTriggered: {
+            win.captionText = win.captionWanted
+            win.captionShown = win.captionWanted === "" ? 0 : 1
+        }
+    }
     Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
     // The backlight is written at most every 50 ms while the slider moves.
     Timer {
@@ -679,7 +709,8 @@ Window {
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: 150
-            visible: caption.text !== ""
+            opacity: win.captionShown
+            visible: opacity > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, prefs.dateFaint ? 0.2 : 0.42) }
@@ -688,12 +719,11 @@ Window {
         Text {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
-            text: win.wanted === "" ? win.dateText(win.currentUrl) : ""
-            opacity: text === "" ? 0 : prefs.dateFaint ? 0.5 : 0.92
+            text: win.captionText
+            opacity: win.captionShown * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
-            Behavior on opacity { NumberAnimation { duration: 500 } }
         }
 
         // Touch: edges change the photo, the middle brings the controls.
