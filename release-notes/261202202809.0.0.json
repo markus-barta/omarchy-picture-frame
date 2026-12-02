@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202202809.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T20:28:09Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Remote control, more reliable",
+  "headline_de": "Fernbedienung, verlässlicher",
+  "items": [
+    {
+      "pill_en": "Sleep",
+      "pill_de": "Ruhezustand",
+      "benefit_en": "A command that arrived just before the tablet slept no longer runs late after it wakes; its time counts the sleep too.",
+      "benefit_de": "Ein Befehl, der kurz vor dem Ruhezustand ankam, läuft nach dem Aufwachen nicht mehr verspätet; seine Frist zählt die Schlafzeit mit.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Pairing",
+      "pill_de": "Kopplung",
+      "benefit_en": "The file that holds the pairing is written whole or not at all; should it be unreadable all the same, the frame tries again instead of quietly turning the remote control off.",
+      "benefit_de": "Die Datei mit der Kopplung wird nur ganz geschrieben; ist sie doch einmal unlesbar, versucht der Rahmen es wieder, statt die Fernbedienung still abzuschalten.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

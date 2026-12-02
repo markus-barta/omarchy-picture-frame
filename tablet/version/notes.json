@@ -1,5 +1,23 @@
 [
   {
+    "version": "261202202809.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "fix",
+    "headline": "Fernbedienung, verlässlicher",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ruhezustand",
+        "text": "Ein Befehl, der kurz vor dem Ruhezustand ankam, läuft nach dem Aufwachen nicht mehr verspätet; seine Frist zählt die Schlafzeit mit."
+      },
+      {
+        "label": "Kopplung",
+        "text": "Die Datei mit der Kopplung wird nur ganz geschrieben; ist sie doch einmal unlesbar, versucht der Rahmen es wieder, statt die Fernbedienung still abzuschalten."
+      }
+    ]
+  },
+  {
     "version": "261202194959.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",
