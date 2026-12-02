@@ -1,5 +1,7 @@
 [Unit]
 Description=Mirror the shared album for the picture frame
+# New photos are then looked at for faces, where that is set up.
+OnSuccess=picture-frame-faces.service
 StartLimitIntervalSec=900
 StartLimitBurst=6
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=Find the faces in the picture frame's photos
+# Only where the optional face support was installed (install.sh --faces).
+ConditionPathExists=%h/.local/share/picture-frame-faces/bin/python
+# A sync that is under way finishes first, so its new photos are looked at too.
+After=picture-frame-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/picture-frame-faces/bin/python %h/.local/share/picture-frame/frame-faces.py
+# It can wait for everything else.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
