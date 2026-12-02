@@ -1,7 +1,8 @@
 pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: AGPL-3.0-only
-// The whole album as small pictures, oldest first: tap one to go there. The
-// photo on screen is framed, and the view opens on its page.
+// The whole album as small pictures, oldest first, in one list to scroll: tap
+// a picture to go there. The photo on screen is framed, and the list opens
+// where it is.
 //
 // Three ways to show where a month and a year begin:
 //   "months"  a line of its own with the name, the year above it where it starts
@@ -9,9 +10,13 @@ pragma ComponentBehavior: Bound
 //   "plain"   pictures only; a new year starts a row and is written beside it
 // and three sizes of the pictures.
 //
-// It is laid out in pages, not as one long list to scroll: a tablet whose
-// display has no frame sync tears and stutters while a full screen moves, and
-// a page that stands still does neither.
+// What makes it scroll smoothly on a small tablet: every picture is a small
+// square copy made beforehand (see frame-sync.py), so nothing large is read
+// while the list moves and nothing has to be cut to shape; and a row is one
+// item with a fixed number of places that is handed on as the list moves,
+// not built anew. A photo that has no small copy yet is shown from the photo
+// itself, cut square; only then the list is drawn into a texture of its own,
+// because cutting needs that on a turned stage.
 import QtQuick
 import QtQuick.Window
 
@@ -24,6 +29,8 @@ Item {
     property string serif: ""        // font family for the years and the title
     property string view: "months"   // "months", "tiles" or "plain"
     property string zoom: "medium"   // "small", "medium" or "large"
+    property string thumbsDir: ""    // folder (as a URL) with a small square copy "<name without ending>.jpg" per photo
+    property var thumbs: ({})        // the names without ending that have one
     signal picked(string url)
     signal closed()
     signal viewPicked(string name)
@@ -36,55 +43,49 @@ Item {
     readonly property real across: width - 2 * edge - gutter
     readonly property int columns: Math.max(3, Math.floor((across + gap) / (aim + gap)))
     readonly property real tile: Math.max(24, Math.floor((across - (columns - 1) * gap) / columns))
-    readonly property int thumb: Math.ceil(tile * Screen.devicePixelRatio)
-    readonly property real room: Math.max(tile + 90, height - head.height - foot.height - 12)
-    readonly property int rowsFit: Math.max(1, Math.floor((room + gap) / (tile + gap)))
-    // Where every row is a row of pictures, a full page sits in the middle.
-    readonly property real lead: view === "months" ? 0
-        : Math.max(0, Math.floor((room - rowsFit * (tile + gap) + gap) / 2))
+    readonly property int thumb: Math.min(384, Math.ceil(tile * Screen.devicePixelRatio))
 
-    property int page: 0
-    property string pressedUrl: ""
-    // The photo the view stays with when it is laid out anew; "": the one on screen.
-    property string keep: ""
-    // A page is a list of rows: { kind: "head", big, small } or
-    // { kind: "cells", cells, mark }, each with y, h and year. A cell is a
-    // photo { url, year } or the box of a month { url: "", year, first, short }.
-    readonly property var pages: build(urls, dates, view, columns, tile, room, rowsFit)
-    readonly property var shown: pages.length ? pages[Math.min(page, pages.length - 1)] : []
-    // The page the first photo of every year is on, for the row of years at
-    // the foot. A row of pictures can hold the end of one year and the start
-    // of the next.
+    // The rows of the list: { kind: "head", big, small } or { kind: "cells",
+    // cells, mark }, each with h, year and the place of its first photo among
+    // the photos. A cell is a photo { url, year } or the box of a month
+    // { url: "", year, first, short }.
+    readonly property var rows: build(urls, dates, view, columns, tile)
+    // The first row of every year, for the years at the foot.
     readonly property var years: {
         const list = []
         const seen = {}
-        for (let i = 0; i < pages.length; i++) {
-            for (const row of pages[i]) {
-                for (const cell of row.cells) {
-                    if (cell.url !== "" && cell.year > 0 && seen[cell.year] !== true) {
-                        seen[cell.year] = true
-                        list.push({ year: cell.year, page: i })
-                    }
+        for (let i = 0; i < rows.length; i++) {
+            for (const cell of rows[i].cells) {
+                if (cell.url !== "" && cell.year > 0 && seen[cell.year] !== true) {
+                    seen[cell.year] = true
+                    // Where a line with the year or the month stands above, the list goes to that.
+                    let from = i
+                    while (from > 0 && rows[from - 1].kind === "head" && rows[from - 1].year === cell.year)
+                        from -= 1
+                    list.push({ year: cell.year, row: from })
                 }
             }
         }
         return list
     }
-    // The latest year on the page: the one a tap on a year has just gone to.
+    // What can be seen just now: the rows at the upper and the lower edge.
+    readonly property int upperRow: rows.length ? Math.max(0, list.indexAt(edge + gutter + 1, list.contentY + head.height + 8)) : -1
+    readonly property int lowerRow: rows.length ? Math.max(upperRow, list.indexAt(edge + gutter + 1, list.contentY + height - foot.height - 8)) : -1
     readonly property int yearShown: {
-        let latest = 0
-        for (const row of shown) {
-            latest = Math.max(latest, row.year)
-            for (const cell of row.cells)
-                latest = Math.max(latest, cell.year)
+        // The list may still count the rows of the layout before.
+        for (let i = Math.min(rows.length - 1, lowerRow); i >= 0 && i >= upperRow; i--) {
+            if (rows[i].year > 0)
+                return rows[i].year
         }
-        return latest
+        return 0
     }
-    // What the page spans, as "AUG – OKT 2025".
+    // What is in view, as "AUG – OKT 2025".
     readonly property string span: {
+        if (upperRow < 0)
+            return ""
         let first = null, last = null
-        for (const row of shown) {
-            for (const cell of row.cells) {
+        for (let i = upperRow; i <= lowerRow && i < rows.length; i++) {
+            for (const cell of rows[i].cells) {
                 const when = cell.url === "" ? undefined : dates[cell.url]
                 if (!when || isNaN(when.getTime()))
                     continue
@@ -104,8 +105,22 @@ Item {
             return (month(first).substring(0, 3) + " – " + month(last).substring(0, 3) + " " + last.getFullYear()).toUpperCase()
         return (month(first) + " " + first.getFullYear()).toUpperCase()
     }
+    // Some photo has no small copy (yet): see the note at the top.
+    readonly property bool cutting: {
+        for (const url of urls) {
+            if (thumbs[stemOf(url)] !== true)
+                return true
+        }
+        return false
+    }
 
-    function build(urls, dates, view, columns, tile, room, rowsFit) {
+    function stemOf(url) {
+        const name = url.substring(url.lastIndexOf("/") + 1)
+        const dot = name.lastIndexOf(".")
+        return dot > 0 ? name.substring(0, dot) : name
+    }
+
+    function build(urls, dates, view, columns, tile) {
         const place = Qt.locale("de_AT")
         const months = []
         let last = null
@@ -129,46 +144,24 @@ Item {
             last.urls.push(url)
         }
 
-        const pages = []
+        const rows = []
         const step = tile + gap
-        let rows = null, used = 0
-        const turn = () => { rows = []; used = 0; pages.push(rows) }
-        const add = (row) => { row.y = used; rows.push(row); used += row.h }
-
         if (view === "months") {
             for (const month of months) {
+                const big = month.first && month.year > 0 ? String(month.year) : ""
+                rows.push({ kind: "head", big: big, small: month.name.toUpperCase(), cells: [], mark: "",
+                            h: big !== "" ? 84 : 44, year: month.year })
                 const left = month.urls.map((url) => ({ url: url, year: month.year }))
-                let begun = false
-                while (left.length) {
-                    const big = !begun && month.first && month.year > 0 ? String(month.year) : ""
-                    const height = big !== "" ? 84 : 44
-                    if (!rows || (used > 0 && used + height + step > room))
-                        turn()
-                    // At the top of a page a month says its year too, unless the year stands above it.
-                    const withYear = used === 0 && big === "" && month.year > 0
-                    add({ kind: "head", big: big, small: (withYear ? month.name + " " + month.year : month.name).toUpperCase(),
-                          cells: [], mark: "", h: height, year: month.year })
-                    begun = true
-                    let placed = 0
-                    while (left.length && (placed === 0 || used + step <= room)) {
-                        add({ kind: "cells", big: "", small: "", cells: left.splice(0, columns), mark: "", h: step, year: month.year })
-                        placed += 1
-                    }
-                    if (left.length)
-                        turn()
-                }
+                while (left.length)
+                    rows.push({ kind: "cells", big: "", small: "", cells: left.splice(0, columns), mark: "", h: step, year: month.year })
             }
-            return pages
+            return rows
         }
-
-        // One run of cells, cut into rows and the rows into pages.
+        // One run of cells, cut into rows.
         let line = null
         const flush = () => {
-            if (line) {
-                if (!rows || rows.length >= rowsFit)
-                    turn()
-                add(line)
-            }
+            if (line)
+                rows.push(line)
             line = null
         }
         const put = (cell, mark) => {
@@ -181,11 +174,6 @@ Item {
         for (const month of months) {
             let mark = ""
             if (view === "tiles") {
-                // The box of a month does not stand alone at the end of a
-                // page: it moves on, to stand with its first photo.
-                const rowOnPage = !rows || rows.length >= rowsFit ? 0 : rows.length
-                if (line && line.cells.length === columns - 1 && rowOnPage === rowsFit - 1)
-                    flush()
                 put({ url: "", year: month.year, first: month.first, short: month.short }, "")
             } else if (month.first) {
                 flush()   // a year starts a row of its own
@@ -197,63 +185,67 @@ Item {
             }
         }
         flush()
-        return pages
+        return rows
     }
 
-    function holds(rows, url) {
-        for (const row of rows) {
-            for (const cell of row.cells) {
+    function rowOf(url) {
+        for (let i = 0; i < rows.length; i++) {
+            for (const cell of rows[i].cells) {
                 if (cell.url === url)
-                    return true
+                    return i
             }
         }
-        return false
+        return -1
     }
-    function pageOf(url) {
-        for (let i = 0; i < pages.length; i++) {
-            if (holds(pages[i], url))
-                return i
-        }
-        return 0
-    }
-    function firstPhoto(rows) {
-        for (const row of rows) {
-            for (const cell of row.cells) {
+    function firstPhoto(row) {
+        for (let i = Math.max(0, row); i < rows.length; i++) {
+            for (const cell of rows[i].cells) {
                 if (cell.url !== "")
                     return cell.url
             }
         }
         return ""
     }
-    function go(to) {
-        if (!pages.length)
+    // The list goes to a row: to the upper edge, or with the row in the middle.
+    function show(row, middle) {
+        if (row < 0 || row >= rows.length)
             return
-        const next = Math.max(0, Math.min(pages.length - 1, to))
-        if (next === page)
-            return
-        page = next
-        keep = holds(pages[next], current) ? "" : firstPhoto(pages[next])
+        glide.stop()
+        list.positionViewAtIndex(row, middle ? ListView.Center : ListView.Beginning)
     }
-    // The photo at a point of the page, or "".
-    function at(x, y) {
-        const from = x - edge - gutter
-        const column = Math.floor(from / (tile + gap))
-        if (column < 0 || from - column * (tile + gap) > tile)
-            return ""
-        for (const row of shown) {
-            const top = lead + row.y
-            if (row.kind === "cells" && y >= top && y < top + tile)
-                return column < row.cells.length ? row.cells[column].url : ""
+    // By most of what is in view up (-1) or down (1), for the keys.
+    function turn(by) {
+        const reach = Math.max(tile, height - head.height - foot.height - tile)
+        const least = list.originY - list.topMargin
+        const most = Math.max(least, list.originY + list.contentHeight - list.height + list.bottomMargin)
+        glide.to = Math.max(least, Math.min(most, list.contentY + by * reach))
+        glide.restart()
+    }
+
+    // The photo the list stays with when it is laid out anew (another view or
+    // size): the first one in view; when the album opens, the one on screen.
+    property string hold: ""
+    property bool settling: false
+    onUpperRowChanged: if (!settling && visible) hold = firstPhoto(upperRow)
+    onRowsChanged: {
+        settling = true
+        Qt.callLater(function() {
+            album.show(album.rowOf(album.hold !== "" ? album.hold : album.current), album.hold === "")
+            album.settling = false
+        })
+    }
+    onVisibleChanged: {
+        if (visible) {
+            settling = true
+            hold = ""
+            Qt.callLater(function() {
+                album.show(album.rowOf(album.current), true)
+                album.settling = false
+            })
         }
-        return ""
     }
 
-    onPagesChanged: page = pageOf(keep !== "" ? keep : current)
-    onVisibleChanged: if (!visible) keep = ""
-
-    // Drawn into a texture of its own while it is up: inside it the small
-    // pictures can be cut square whichever way the stage is turned.
-    layer.enabled: visible
+    layer.enabled: visible && cutting
     layer.smooth: true
     layer.textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
 
@@ -268,139 +260,147 @@ Item {
         font.family: "Adwaita Sans"; font.pixelSize: 16
     }
 
-    Item {
-        id: sheet
-        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 6 }
-        height: album.room
+    ListView {
+        id: list
+        anchors.fill: parent
+        // The rows run under the head and the foot, which lie over them.
+        topMargin: head.height + 6
+        bottomMargin: foot.height + 6
+        model: album.rows
+        reuseItems: true
+        // Rows are made ready well ahead, so no picture is read as it comes into view.
+        cacheBuffer: 2000
+        boundsBehavior: Flickable.StopAtBounds
+        // A flick stays slow and short: a tablet whose display has no frame
+        // sync shows fast movement distorted. The years at the foot are the
+        // way to get far.
+        flickDeceleration: 4500
+        maximumFlickVelocity: 2200
+        pixelAligned: true
 
-        Repeater {
-            model: album.shown
-            Item {
-                id: line
-                required property var modelData
-                readonly property bool isHead: modelData.kind === "head"
-                y: album.lead + modelData.y
-                width: sheet.width
-                height: modelData.h
+        NumberAnimation { id: glide; target: list; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
 
-                // "months": the year where it begins, and the month.
-                Text {
-                    visible: line.isHead && line.modelData.big !== ""
-                    x: album.edge; y: 6
-                    text: line.modelData.big
-                    color: "#FFFFFF"
-                    font.family: album.serif; font.pixelSize: 42; font.italic: true; font.weight: Font.Medium
-                }
-                Text {
-                    visible: line.isHead
-                    x: album.edge + 2
-                    anchors { bottom: parent.bottom; bottomMargin: 10 }
-                    text: line.modelData.small
-                    color: Qt.rgba(1, 1, 1, 0.6)
-                    font.family: "Adwaita Sans"; font.pixelSize: 12; font.letterSpacing: 2.6; font.weight: Font.DemiBold
-                }
-                // "plain": the year, beside the row it begins in.
-                Text {
-                    visible: !line.isHead && line.modelData.mark !== ""
-                    x: album.edge + (album.gutter - 8 - width) / 2
-                    y: (album.tile - height) / 2
-                    rotation: -90
-                    text: line.modelData.mark
-                    color: Qt.rgba(1, 1, 1, 0.92)
-                    font.family: album.serif; font.pixelSize: 22; font.italic: true; font.weight: Font.Medium
-                }
-                Row {
-                    visible: !line.isHead
-                    x: album.edge + album.gutter
-                    spacing: album.gap
-                    Repeater {
-                        model: line.modelData.cells
-                        Item {
-                            id: cell
-                            required property var modelData
-                            readonly property string url: modelData.url
-                            readonly property bool isMonth: url === ""
-                            readonly property bool opensYear: isMonth && modelData.first === true && modelData.year > 0
-                            width: album.tile; height: album.tile
-                            clip: true
-                            Rectangle { anchors.fill: parent; color: cell.isMonth ? Qt.rgba(1, 1, 1, 0.07) : "#19191C" }
-                            Image {
-                                visible: !cell.isMonth
-                                anchors.fill: parent
-                                source: cell.url
-                                sourceSize: Qt.size(album.thumb, album.thumb)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true; autoTransform: true; smooth: true
-                                opacity: status === Image.Ready ? (album.pressedUrl === cell.url ? 0.6 : 1) : 0
-                                Behavior on opacity { NumberAnimation { duration: 140 } }
-                            }
-                            // "tiles": the box of a month; the year stands large where it begins.
-                            Column {
-                                visible: cell.isMonth
-                                anchors.centerIn: parent
-                                spacing: Math.round(album.tile * 0.03)
-                                Text {
-                                    visible: cell.opensYear
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: cell.isMonth ? String(cell.modelData.year) : ""
-                                    color: "#FFFFFF"
-                                    font.family: album.serif; font.pixelSize: Math.round(album.tile * 0.32)
-                                    font.italic: true; font.weight: Font.Medium
-                                }
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: !cell.isMonth ? "" : cell.modelData.short !== "" ? cell.modelData.short.toUpperCase() : "?"
-                                    color: Qt.rgba(1, 1, 1, cell.opensYear ? 0.6 : 0.82)
-                                    font.family: "Adwaita Sans"; font.pixelSize: Math.max(11, Math.round(album.tile * 0.125))
-                                    font.letterSpacing: 2.2; font.weight: Font.DemiBold
-                                }
-                                Text {
-                                    visible: cell.isMonth && !cell.opensYear && cell.modelData.year > 0
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: cell.isMonth ? String(cell.modelData.year) : ""
-                                    color: Qt.rgba(1, 1, 1, 0.42)
-                                    font.family: "Adwaita Sans"; font.pixelSize: Math.max(10, Math.round(album.tile * 0.095))
-                                    font.letterSpacing: 0.6
-                                }
-                            }
-                            // The photo on screen: a white frame, inside a dark hairline.
-                            Rectangle {
-                                visible: !cell.isMonth && cell.url === album.current
-                                anchors.fill: parent
-                                color: "transparent"
-                                border { width: 3; color: "#FFFFFF" }
-                            }
-                            Rectangle {
-                                visible: !cell.isMonth && cell.url === album.current
-                                anchors { fill: parent; margins: 3 }
-                                color: "transparent"
-                                border { width: 1; color: Qt.rgba(0, 0, 0, 0.55) }
-                            }
+        delegate: Item {
+            id: line
+            required property var modelData
+            readonly property bool isHead: modelData.kind === "head"
+            width: list.width
+            height: modelData.h
+
+            // "months": the year where it begins, and the month.
+            Text {
+                visible: line.isHead && line.modelData.big !== ""
+                x: album.edge; y: 6
+                text: line.modelData.big
+                color: "#FFFFFF"
+                font.family: album.serif; font.pixelSize: 42; font.italic: true; font.weight: Font.Medium
+            }
+            Text {
+                visible: line.isHead
+                x: album.edge + 2
+                anchors { bottom: parent.bottom; bottomMargin: 10 }
+                text: line.modelData.small
+                color: Qt.rgba(1, 1, 1, 0.6)
+                font.family: "Adwaita Sans"; font.pixelSize: 12; font.letterSpacing: 2.6; font.weight: Font.DemiBold
+            }
+            // "plain": the year, beside the row it begins in.
+            Text {
+                visible: !line.isHead && line.modelData.mark !== ""
+                x: album.edge + (album.gutter - 8 - width) / 2
+                y: (album.tile - height) / 2
+                rotation: -90
+                text: line.modelData.mark
+                color: Qt.rgba(1, 1, 1, 0.92)
+                font.family: album.serif; font.pixelSize: 22; font.italic: true; font.weight: Font.Medium
+            }
+            // A fixed number of places; a row hands them what it has.
+            Repeater {
+                model: album.columns
+                Item {
+                    id: cell
+                    required property int index
+                    readonly property var what: !line.isHead && index < line.modelData.cells.length ? line.modelData.cells[index] : null
+                    readonly property string url: what ? what.url : ""
+                    readonly property bool isMonth: what !== null && url === ""
+                    readonly property bool opensYear: isMonth && what.first === true && what.year > 0
+                    readonly property bool small: url !== "" && album.thumbs[album.stemOf(url)] === true
+                    visible: what !== null
+                    x: album.edge + album.gutter + index * (album.tile + album.gap)
+                    width: album.tile; height: album.tile
+                    clip: url !== "" && !small
+
+                    Rectangle { anchors.fill: parent; color: cell.isMonth ? Qt.rgba(1, 1, 1, 0.07) : "#19191C" }
+                    Image {
+                        visible: cell.url !== ""
+                        anchors.fill: parent
+                        source: cell.url === "" ? "" : cell.small ? album.thumbsDir + "/" + album.stemOf(cell.url) + ".jpg" : cell.url
+                        sourceSize: Qt.size(album.thumb, album.thumb)
+                        fillMode: cell.small ? Image.Stretch : Image.PreserveAspectCrop
+                        asynchronous: true; autoTransform: true; smooth: true
+                        opacity: status === Image.Ready ? (press.pressed ? 0.6 : 1) : 0
+                    }
+                    // "tiles": the box of a month; the year stands large where it begins.
+                    Column {
+                        visible: cell.isMonth
+                        anchors.centerIn: parent
+                        spacing: Math.round(album.tile * 0.03)
+                        Text {
+                            visible: cell.opensYear
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: cell.isMonth ? String(cell.what.year) : ""
+                            color: "#FFFFFF"
+                            font.family: album.serif; font.pixelSize: Math.round(album.tile * 0.32)
+                            font.italic: true; font.weight: Font.Medium
                         }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: !cell.isMonth ? "" : cell.what.short !== "" ? cell.what.short.toUpperCase() : "?"
+                            color: Qt.rgba(1, 1, 1, cell.opensYear ? 0.6 : 0.82)
+                            font.family: "Adwaita Sans"; font.pixelSize: Math.max(11, Math.round(album.tile * 0.125))
+                            font.letterSpacing: 2.2; font.weight: Font.DemiBold
+                        }
+                        Text {
+                            visible: cell.isMonth && !cell.opensYear && cell.what.year > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: cell.isMonth ? String(cell.what.year) : ""
+                            color: Qt.rgba(1, 1, 1, 0.42)
+                            font.family: "Adwaita Sans"; font.pixelSize: Math.max(10, Math.round(album.tile * 0.095))
+                            font.letterSpacing: 0.6
+                        }
+                    }
+                    // The photo on screen: a white frame, inside a dark hairline.
+                    Rectangle {
+                        visible: cell.url !== "" && cell.url === album.current
+                        anchors.fill: parent
+                        color: "transparent"
+                        border { width: 3; color: "#FFFFFF" }
+                    }
+                    Rectangle {
+                        visible: cell.url !== "" && cell.url === album.current
+                        anchors { fill: parent; margins: 3 }
+                        color: "transparent"
+                        border { width: 1; color: Qt.rgba(0, 0, 0, 0.55) }
+                    }
+                    MouseArea {
+                        id: press
+                        anchors.fill: parent
+                        enabled: cell.url !== ""
+                        onClicked: album.picked(cell.url)
                     }
                 }
             }
         }
-
-        // One touch area for the page: a swipe turns it, a tap picks a photo.
-        MouseArea {
-            anchors.fill: parent
-            property real startX: 0
-            property real startY: 0
-            onPressed: (mouse) => { startX = mouse.x; startY = mouse.y; album.pressedUrl = album.at(mouse.x, mouse.y) }
-            onPositionChanged: (mouse) => { if (Math.abs(mouse.x - startX) > 14 || Math.abs(mouse.y - startY) > 14) album.pressedUrl = "" }
-            onCanceled: album.pressedUrl = ""
-            onReleased: (mouse) => {
-                const dx = mouse.x - startX, dy = mouse.y - startY
-                const far = Math.abs(dx) > Math.abs(dy) ? dx : dy
-                const url = album.pressedUrl
-                album.pressedUrl = ""
-                if (Math.abs(far) > 56)
-                    album.go(album.page + (far < 0 ? 1 : -1))   // to the left or upwards: on
-                else if (url !== "" && album.at(mouse.x, mouse.y) === url)
-                    album.picked(url)
-            }
-        }
+    }
+    // Where in the album the list is, while it moves.
+    Rectangle {
+        visible: list.visibleArea.heightRatio < 1
+        x: parent.width - 7
+        y: head.height + 6 + list.visibleArea.yPosition * (parent.height - head.height - foot.height - 12)
+        width: 3; radius: 1.5
+        height: Math.max(28, list.visibleArea.heightRatio * (parent.height - head.height - foot.height - 12))
+        color: Qt.rgba(1, 1, 1, 0.42)
+        opacity: list.moving || glide.running ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 300 } }
     }
 
     // The head: the ways to show the album, and the way out.
@@ -410,6 +410,7 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: oneLine ? 66 : 118
         color: "#0C0C0E"
+        MouseArea { anchors.fill: parent }
         Text {
             id: title
             x: album.edge; y: (66 - height) / 2
@@ -451,21 +452,21 @@ Item {
         }
     }
 
-    // The foot: back and on, what the page spans, the years to jump to.
-    Item {
+    // The foot: what is in view, and the years to jump to.
+    Rectangle {
         id: foot
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 70
+        height: 64
+        color: "#0C0C0E"
+        MouseArea { anchors.fill: parent }
 
-        // The years stand in the middle, so each side takes what the wider
-        // one needs. Where not all years fit beside the span, the span gives
-        // way; where they still do not fit, the ones around the page show.
+        // The years stand in the middle, so each side takes what the span at
+        // the left needs. Where not all years fit beside it, the span gives
+        // way; where they still do not fit, the ones around what is in view show.
         readonly property real yearWidth: 68
         readonly property real yearGap: 8
-        readonly property real arrow: backward.width + 22
-        readonly property real pageSide: arrow + count.implicitWidth
-        readonly property real roomPlain: width - 2 * Math.max(arrow, pageSide)
-        readonly property real roomWithSpan: width - 2 * Math.max(arrow + span.implicitWidth, pageSide)
+        readonly property real roomPlain: width - 2 * album.edge
+        readonly property real roomWithSpan: width - 2 * (album.edge + span.implicitWidth + 16)
         function taken(count) { return count * yearWidth + Math.max(0, count - 1) * yearGap }
         readonly property bool spanFits: taken(album.years.length) <= roomWithSpan
         readonly property int most: Math.max(1, Math.floor(((spanFits ? roomWithSpan : roomPlain) + yearGap) / (yearWidth + yearGap)))
@@ -486,17 +487,10 @@ Item {
             height: 1
             color: Qt.rgba(1, 1, 1, 0.08)
         }
-        RoundButton {
-            id: backward
-            anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-            kind: "previous"
-            opacity: album.page > 0 ? 1 : 0.25
-            onActivated: album.go(album.page - 1)
-        }
         Text {
             id: span
             visible: foot.spanFits
-            anchors { left: backward.right; leftMargin: 4; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: album.edge + 2; verticalCenter: parent.verticalCenter }
             text: album.span
             color: Qt.rgba(1, 1, 1, 0.6)
             font.family: "Adwaita Sans"; font.pixelSize: 12; font.letterSpacing: 1.6; font.weight: Font.DemiBold
@@ -511,23 +505,9 @@ Item {
                     width: foot.yearWidth
                     label: String(modelData.year)
                     selected: modelData.year === album.yearShown
-                    onTapped: album.go(modelData.page)
+                    onTapped: album.show(modelData.row, false)
                 }
             }
-        }
-        Text {
-            id: count
-            anchors { right: forward.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
-            text: album.pages.length ? (album.page + 1) + " / " + album.pages.length : ""
-            color: Qt.rgba(1, 1, 1, 0.56)
-            font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
-        }
-        RoundButton {
-            id: forward
-            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            kind: "next"
-            opacity: album.page < album.pages.length - 1 ? 1 : 0.25
-            onActivated: album.go(album.page + 1)
         }
     }
 }

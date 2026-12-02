@@ -57,17 +57,22 @@ The orientation setting exists because display rotation does not work on
 every tablet under Omarchy A: the app turns its own picture instead.
 
 The album button opens the whole album as small pictures, oldest first, in
-pages: swipe, or use the arrows and the years at the foot. The photo on
-screen is framed and the album opens on its page; tap any picture to go
-there. Months and years show in one of three ways: a line with the name of
+one list to scroll; the years at the foot jump to where a year begins. The
+photo on screen is framed and the list opens where it is; tap any picture to
+go there. Months and years show in one of three ways: a line with the name of
 the month, a box in the run of the pictures, or pictures only with the year
 beside the row it begins in. The pictures come in three sizes.
+
+The list scrolls smoothly because the sync keeps a small square copy of every
+photo (in `~/.cache/picture-frame/thumbs`, made with `vipsthumbnail` where
+that is installed). Without those the list shows the photos themselves, which
+is slower.
 
 Nothing else is shown on the photo, with one exception: on battery below
 20 % a small battery mark appears in a corner.
 
 With a keyboard: Left and Right, Up and Down (brightness), Space (change on
-or off), Return (bar, then settings), Esc, `N` night hours, `A` album (in it: left and right turn the page, `V` the
+or off), Return (bar, then settings), Esc, `N` night hours, `A` album (in it: left and right scroll, `V` the
 view, `Z` the size), `R` turn, `H` leave out, `U` take that back, `L` the list of
 those, `F` fit or fill, `D` date, `E` transition, `M` motion, `S` sync.
 
