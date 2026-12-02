@@ -187,9 +187,12 @@ def plain_command(command):
 
 
 def plain_commands(commands):
+    """The plain ones of a server's commands. The list is bounded only by the
+    size of an answer: commands the frame has seen already are left out later,
+    and a cut made here would drop the others behind them."""
     if not isinstance(commands, list):
         return []
-    return [plain for plain in map(plain_command, commands[:2 * MOST_COMMANDS]) if plain is not None]
+    return [plain for plain in map(plain_command, commands[:MOST_REMEMBERED]) if plain is not None]
 
 
 def plain_ids(ids):
@@ -313,7 +316,7 @@ class Wire:
 
     def report(self, body):
         """How the frame stands, in the server's words for the place in the show and the battery."""
-        told = dict(body)
+        told = {name: value for name, value in body.items() if value is not None}    # every key is optional
         position, battery = body.get("position"), body.get("battery")
         if isinstance(position, dict):
             told["position"] = {"index": position.get("index"), "total": position.get("of")}
@@ -447,8 +450,7 @@ class Client:
                 # finished: it is not taken in and not written down, and the
                 # server hands it out again while it is good.
                 break
-            self.pending.append(dict(command, until=int((time.time() + COMMAND_LIFE) * 1000),
-                                     end=time.monotonic() + COMMAND_LIFE))
+            self.pending.append(dict(command, end=time.monotonic() + COMMAND_LIFE))
             known.add(command["id"])
             self.dirty = True
 
@@ -470,7 +472,7 @@ class Client:
                 "form": 3,
                 "for": self.identity,
                 "seq": self.seq + 1,
-                "commands": [{name: command[name] for name in ("id", "name", "until", "args") if name in command}
+                "commands": [{name: command[name] for name in ("id", "name", "args") if name in command}
                              for command in self.pending],
                 "pair": code,
             })
@@ -638,8 +640,10 @@ class Client:
             pause = 1.0 if time.monotonic() - asked < 1.0 else 0.0
             fresh = plain_commands(answer.get("commands"))
             if fresh:
+                # The server hands out every command it has not heard of as
+                # done, each time: its newest answer holds all an older one did.
                 with self.lock:
-                    self.fetched = (self.fetched + fresh)[-2 * MOST_COMMANDS:]
+                    self.fetched = fresh
 
 
 def guarded(work):

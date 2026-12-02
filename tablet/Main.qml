@@ -1032,7 +1032,7 @@ Window {
     // (frame-remote.py) may hand commands in through one file and read how
     // the frame stands from another. Both lie in the folder the launcher
     // names as remote=<folder>; without it nothing of this runs.
-    //   inbox.json  { form: 3, for, seq, commands: [{ id, name, until, args }],
+    //   inbox.json  { form: 3, for, seq, commands: [{ id, name, args }],
     //                 pair: "six digits" }
     //   state.json  what remoteState() gives
     // The frame stays the owner of its settings: nothing outside keeps them
@@ -1042,10 +1042,11 @@ Window {
     // controls offer are taken (the steps below are those of the settings
     // sheet); the names of the last "set" that were not taken are listed as
     // ignored.
-    // A command is carried out once, and not at all if its time is up
-    // ("until", in ms of this tablet's clock) or if it lay there when the
+    // A command is carried out once, and not at all if it lay there when the
     // frame started: the first look after a start runs no command, whether a
-    // file is there then or not. "for" names the server the commands come
+    // file is there then or not. When a command's time is up is the client's
+    // to say, by a clock that does not jump: it takes the command out of the
+    // inbox then. "for" names the server the commands come
     // from: what the frame remembers as done holds for that one only.
     // While the client waits to be accepted by its server, "pair" is the code
     // to compare there; the foot of the settings shows it.
@@ -1175,15 +1176,15 @@ Window {
             remoteDone = []
             remoteIgnored = []
         }
-        const done = remoteDone.slice(), now = Date.now()
+        const done = remoteDone.slice()
         const commands = (Array.isArray(inbox.commands) ? inbox.commands : []).slice(0, 16)
         for (const command of commands) {
             if (!command || typeof command.id !== "string" || typeof command.name !== "string"
                     || done.indexOf(command.id) >= 0)
                 continue
-            // One the frame does not know, one that is too old and one that lay
-            // there at the start count as done all the same: none is tried again.
-            if (!first && typeof command.until === "number" && now <= command.until)
+            // One the frame does not know and one that lay there at the start
+            // count as done all the same: none is tried again.
+            if (!first)
                 takeCommand(command)
             done.push(command.id)
         }
@@ -1197,6 +1198,9 @@ Window {
         // at once when a change is asked for, the photo only once it is read:
         // told apart, a place would come with the photo before it.
         const at = shown === "" ? -1 : order.indexOf(shown)
+        // A photo on screen that has just left the show (left out, outside the
+        // time range, gone from the album) has no place in it: none is told
+        // until the next photo is there.
         const choices = {}
         for (const name of Object.keys(remoteChoices)) {
             if (remoteHas(name))
@@ -1216,7 +1220,8 @@ Window {
             playing: prefs.auto,
             photo: shown === "" ? null
                 : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null },
-            position: { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
+            position: shown !== "" && at < 0 ? null
+                : { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
             battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
             release: versionNow
         }
