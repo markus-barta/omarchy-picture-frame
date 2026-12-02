@@ -39,15 +39,19 @@ The texts on screen are German.
 The orientation setting exists because display rotation does not work on
 every tablet under Omarchy A: the app turns its own picture instead.
 
-The album button opens the whole album as small pictures, oldest first,
-with the year and the month where each begins. The photo on screen is
-framed and the view opens at its month; tap any picture to go there.
+The album button opens the whole album as small pictures, oldest first, in
+pages: swipe, or use the arrows and the years at the foot. The photo on
+screen is framed and the album opens on its page; tap any picture to go
+there. Months and years show in one of three ways: a line with the name of
+the month, a box in the run of the pictures, or pictures only with the year
+beside the row it begins in. The pictures come in three sizes.
 
 Nothing else is shown on the photo, with one exception: on battery below
 20 % a small battery mark appears in a corner.
 
 With a keyboard: Left and Right, Up and Down (brightness), Space (change on
-or off), Return (bar, then settings), Esc, `N` night hours, `A` album, `R` turn, `H` leave out, `U` take that back, `L` the list of
+or off), Return (bar, then settings), Esc, `N` night hours, `A` album (in it: left and right turn the page, `V` the
+view, `Z` the size), `R` turn, `H` leave out, `U` take that back, `L` the list of
 those, `F` fit or fill, `D` date, `E` transition, `M` motion, `S` sync.
 
 ## The album

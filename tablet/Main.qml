@@ -37,6 +37,8 @@ Window {
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
+        property string albumView: "months"   // the album overview: months, tiles or plain
+        property string albumZoom: "medium"   // its pictures: small, medium or large
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
@@ -97,8 +99,15 @@ Window {
 
     readonly property var hiddenList: all.filter((url) => hidden[nameOf(url)] === true)
     // The album overview shows the photos by date, whatever order they are shown in.
-    readonly property var albumUrls: all.filter((url) => hidden[nameOf(url)] !== true)
-        .sort((a, b) => (dates[a] - dates[b]) || (a < b ? -1 : 1))
+    readonly property var albumUrls: {
+        // A photo without a date goes to the end.
+        const taken = (url) => {
+            const when = dates[url]
+            return when && !isNaN(when.getTime()) ? when.getTime() : Infinity
+        }
+        return all.filter((url) => hidden[nameOf(url)] !== true)
+            .sort((a, b) => (taken(a) - taken(b)) || (a < b ? -1 : a > b ? 1 : 0))
+    }
 
     // The date under the photo changes with the photo by fading: out, then
     // the new one in, and the shade under it goes along. A next photo with
@@ -669,8 +678,8 @@ Window {
         rotation: prefs.rotation
         focus: true
 
-        Keys.onLeftPressed: win.previous()
-        Keys.onRightPressed: win.next()
+        Keys.onLeftPressed: win.osd === "album" ? albumView.go(albumView.page - 1) : win.previous()
+        Keys.onRightPressed: win.osd === "album" ? albumView.go(albumView.page + 1) : win.next()
         Keys.onUpPressed: win.setBrightness(win.brightnessAt + 0.1)
         Keys.onDownPressed: win.setBrightness(win.brightnessAt - 0.1)
         Keys.onSpacePressed: win.setAuto(!prefs.auto)
@@ -678,7 +687,8 @@ Window {
         Keys.onReturnPressed: win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "")
         // With a keyboard attached: R turn, H leave this photo out, U show the
         // last one left out again, L the list of those, F fit or fill,
-        // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness.
+        // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness,
+        // A the album; in the album Left and Right turn the page, V changes the view, Z the size.
         Keys.onPressed: (event) => {
             const cycle = (list, value) => list[(list.indexOf(value) + 1) % list.length]
             if (event.key === Qt.Key_R) prefs.rotation = (prefs.rotation + 90) % 360
@@ -686,6 +696,8 @@ Window {
             else if (event.key === Qt.Key_U) { if (win.hiddenList.length) win.unhide(win.hiddenList[win.hiddenList.length - 1]) }
             else if (event.key === Qt.Key_L) win.open(win.osd === "hidden" ? "" : "hidden")
             else if (event.key === Qt.Key_A) win.open(win.osd === "album" ? "" : "album")
+            else if (event.key === Qt.Key_V && win.osd === "album") prefs.albumView = cycle(["months", "tiles", "plain"], prefs.albumView)
+            else if (event.key === Qt.Key_Z && win.osd === "album") prefs.albumZoom = cycle(["small", "medium", "large"], prefs.albumZoom)
             else if (event.key === Qt.Key_F) prefs.fill = !prefs.fill
             else if (event.key === Qt.Key_D) prefs.date = cycle(["off", "year", "month", "day"], prefs.date)
             else if (event.key === Qt.Key_E) prefs.effect = cycle(["none", "fade", "slide", "zoom", "flip", "random"], prefs.effect)
@@ -1093,6 +1105,7 @@ Window {
 
         // ---- the whole album, to pick a photo from ----
         AlbumView {
+            id: albumView
             anchors.fill: parent
             opacity: win.osd === "album" ? 1 : 0
             visible: opacity > 0
@@ -1101,6 +1114,10 @@ Window {
             dates: win.dates
             current: win.currentUrl
             serif: serif.name
+            view: prefs.albumView
+            zoom: prefs.albumZoom
+            onViewPicked: (name) => prefs.albumView = name
+            onZoomPicked: (name) => prefs.albumZoom = name
             onPicked: (url) => win.jumpTo(url)
             onClosed: win.open("")
         }
