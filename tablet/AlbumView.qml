@@ -52,18 +52,18 @@ Item {
     // photo { url, year } or the box of a month { url: "", year, first, short }.
     readonly property var pages: build(urls, dates, view, columns, tile, room, rowsFit)
     readonly property var shown: pages.length ? pages[Math.min(page, pages.length - 1)] : []
-    // The page every year begins on, for the row of years at the foot. A row
-    // of pictures can hold the end of one year and the start of the next.
+    // The page the first photo of every year is on, for the row of years at
+    // the foot. A row of pictures can hold the end of one year and the start
+    // of the next.
     readonly property var years: {
         const list = []
         const seen = {}
         for (let i = 0; i < pages.length; i++) {
             for (const row of pages[i]) {
-                const found = row.kind === "head" ? [row.year] : row.cells.map((cell) => cell.year)
-                for (const year of found) {
-                    if (year > 0 && seen[year] !== true) {
-                        seen[year] = true
-                        list.push({ year: year, page: i })
+                for (const cell of row.cells) {
+                    if (cell.url !== "" && cell.year > 0 && seen[cell.year] !== true) {
+                        seen[cell.year] = true
+                        list.push({ year: cell.year, page: i })
                     }
                 }
             }
@@ -181,6 +181,11 @@ Item {
         for (const month of months) {
             let mark = ""
             if (view === "tiles") {
+                // The box of a month does not stand alone at the end of a
+                // page: it moves on, to stand with its first photo.
+                const rowOnPage = !rows || rows.length >= rowsFit ? 0 : rows.length
+                if (line && line.cells.length === columns - 1 && rowOnPage === rowsFit - 1)
+                    flush()
                 put({ url: "", year: month.year, first: month.first, short: month.short }, "")
             } else if (month.first) {
                 flush()   // a year starts a row of its own
