@@ -286,7 +286,7 @@ Window {
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
     // So does it where the status line of the open bar would come to lie on
     // it: a caption with names can be long, and a tall stage is narrow.
-    readonly property bool captionUnderBar: osd === "bar" && note.visible && caption.x + caption.implicitWidth + 12 > bar.x + note.x
+    readonly property bool captionUnderBar: osd === "bar" && note.visible && caption.x + caption.width + 12 > bar.x + note.x
     property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" || captionUnderBar ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
@@ -1186,6 +1186,11 @@ Window {
         Text {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
+            // Within the stage: a date with many names takes a second line, and is cut after that.
+            width: Math.min(implicitWidth, parent.width - 60)
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
             text: win.captionText
             textFormat: Text.PlainText
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
@@ -1298,7 +1303,10 @@ Window {
                 anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
                 // As wide as the names need, at most the stage: then they go on
                 // in further lines, and a very long name is cut.
-                readonly property real room: stage.width - 48 - 32
+                // The brightness rail at the right edge lies above this panel:
+                // the panel stays clear of the rail and of the margin around
+                // it that takes touches, on both sides, as it stands in the middle.
+                readonly property real room: stage.width - 32 - 2 * (win.brightnessMax > 0 ? stage.width - dimmer.x + dimmer.reach + 12 : 24)
                 width: Math.min(room, namingFlow.childrenRect.width) + 32
                 height: namingFlow.childrenRect.height + 16
                 radius: Math.min(29, height / 2)
@@ -1376,6 +1384,7 @@ Window {
             readonly property real travel: height - 2 * inset - least  // how far its top moves
             anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter; verticalCenterOffset: -34 }
             width: 76; height: Math.max(220, Math.min(380, stage.height - 330))
+            readonly property real reach: 14   // how far around the rail a touch still counts as on it
             radius: width / 2
             color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
@@ -1394,7 +1403,7 @@ Window {
                 }
             }
             MouseArea {
-                anchors { fill: parent; margins: -14 }
+                anchors { fill: parent; margins: -dimmer.reach }
                 preventStealing: true
                 function follow(mouse) {
                     win.setBrightness(1 - (mouse.y - 14 - dimmer.inset - dimmer.least / 2) / dimmer.travel)
