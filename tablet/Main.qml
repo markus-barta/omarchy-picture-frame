@@ -32,6 +32,11 @@ Window {
         property string date: "off"       // off, year, month, day
         property bool motion: false       // slow zoom while a photo is up (Ken Burns)
         property string motionLevel: "medium"   // how far it goes: weak, medium or strong
+        property string motionTarget: "eyes"    // what it goes to: eyes, center or random
+        property bool motionFaces: true         // it stops before a face would be cut
+        property string motionWay: "in"         // in, out, or both in turns
+        property string motionTime: "full"      // how long a ride takes: full or half of the time a photo is shown, or seconds
+        property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.1     // position on the brightness rail during the night
@@ -74,7 +79,7 @@ Window {
     property int pos: 0
     property int direction: 1       // the way the last change went
     property string wanted: ""      // URL waiting to come to the front
-    property string osd: ""         // "", "bar", "settings", "hidden" or "album"
+    property string osd: ""         // "", "bar", "settings", "motion", "hidden" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
     property PhotoLayer front: layerA
@@ -84,10 +89,16 @@ Window {
     property int directionNow: 1
     property real t: 0
     onTChanged: if (run.running) applyTransition()
-    property real driftTo: 1        // where the slow zoom of the coming photo ends
-    property real driftFrom: 1
-    property real driftEnd: 1       // where the zoom of the photo on screen ends
-    property double driftBegan: 0   // when the zoom of the photo on screen started, in ms
+    // The slow zoom (Ken Burns) of the photo on screen: a ride from one pose
+    // to another, see PhotoLayer for what a pose and a ride are.
+    property bool rideIn: true      // the newest photo goes inwards (else from enlarged back to whole)
+    property real driftFromZ: 1     // the pose the ride started from
+    property real driftFromX: 0
+    property real driftFromY: 0
+    property real driftEndZ: 1      // and the one it ends in
+    property real driftEndX: 0
+    property real driftEndY: 0
+    property real driftGone: 0      // how much of its time the ride has had, in ms
     property int driftLasts: 1      // and how long it takes, in ms
     property PhotoLayer driftCell: null
     readonly property bool nightNow: prefs.nightOn
@@ -133,7 +144,7 @@ Window {
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
-    property real captionRoom: osd === "settings" || osd === "hidden" ? 0 : 1
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "hidden" ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
@@ -157,7 +168,7 @@ Window {
 
     function faceOf(url) {
         const found = focus[nameOf(url)]
-        return found && found.length === 6 ? found : []
+        return found && found.length >= 6 ? found : []
     }
     // A photo goes into a layer together with what is known about its faces.
     function put(cell, url) {
@@ -362,14 +373,13 @@ Window {
         effectNow = first ? "fade" : choice
         directionNow = direction
         back.z = 2; front.z = 1
-        // With motion on, the coming photo already stands where its slow zoom begins.
-        // It turns about the eyes, and no further than every face stays in view.
-        const inward = Math.random() < 0.5
-        back.anchorX = 0.3 + Math.random() * 0.4
-        back.anchorY = 0.25 + Math.random() * 0.3
-        const most = Math.min(driftMost, back.zoomRoom)
-        back.drift = prefs.motion ? (inward ? 1 : most) : 1
-        driftTo = prefs.motion ? (inward ? most : 1) : 1
+        // With motion on, the coming photo already stands where its ride begins:
+        // whole to go inwards, enlarged to come back out.
+        back.anchorX = 0.25 + Math.random() * 0.5
+        back.anchorY = 0.25 + Math.random() * 0.5
+        rideIn = prefs.motionWay === "in" ? true : prefs.motionWay === "out" ? false : !rideIn
+        back.place(prefs.motion && !rideIn ? back.zoomRoom : 1)
+        comingReshaped = false
         if (effectNow === "none") {
             settled()
             return
@@ -387,8 +397,13 @@ Window {
             coming.opacity = t
         } else if (effectNow === "slide") {
             coming.opacity = 1
-            coming.shift = (1 - t) * directionNow * stage.width
-            going.shift = -t * directionNow * stage.width
+            // Each photo travels as far as it takes to be off the stage at the
+            // far end of its way: an enlarged one is wider than the stage and
+            // does not stand at its left edge.
+            const leftOf = (cell) => -(cell.slideX + cell.drift) * cell.width
+            const rightOf = (cell) => (1 - cell.slideX) * cell.width
+            coming.shift = (1 - t) * (directionNow > 0 ? rightOf(coming) : leftOf(coming))
+            going.shift = t * (directionNow > 0 ? leftOf(going) : rightOf(going))
         } else if (effectNow === "zoom") {
             coming.opacity = Math.min(1, t * 1.25)
             coming.zoom = 1.18 - 0.18 * t
@@ -412,8 +427,15 @@ Window {
         front = shown
         back = old
         wanted = ""
-        drifter.stop()
-        old.drift = 1
+        stopDrift()
+        old.place(1)
+        // Where the photo came to lie differently while it came in (fit or
+        // fill, the stage turned), its pose goes onto its ride as it is now.
+        // A change of what is asked of the ride leaves the pose alone: the
+        // ride goes on from it.
+        if (comingReshaped)
+            shown.place(prefs.motion ? Math.min(shown.drift, shown.zoomRoom) : 1)
+        comingReshaped = false
         startDrift()
         preload()
         if (prefs.auto)
@@ -427,40 +449,101 @@ Window {
     }
 
     // The slow zoom of the photo on screen, over the time it stays up.
-    function startDrift() {
+    // How long a ride takes, in ms.
+    function rideMs() {
+        const shown = (prefs.auto ? Math.max(3, prefs.seconds) : 30) * 1000
+        if (prefs.motionTime === "full")
+            return shown + 2500     // it goes on under the change to the next photo
+        if (prefs.motionTime === "half")
+            return shown / 2
+        const seconds = parseFloat(prefs.motionTime)
+        return (isNaN(seconds) ? 10 : Math.max(1, Math.min(120, seconds))) * 1000
+    }
+    // The same in whole seconds, as the settings show it.
+    readonly property int rideSeconds: Math.max(1, Math.round((prefs.motionTime === "full" ? rideMs() - 2500 : rideMs()) / 1000))
+
+    // Sends the photo on screen from the pose it has to an end of its ride:
+    // the far one, or back to the whole photo. Called when a photo has come,
+    // and whenever what is asked of the ride changes: it goes on from where
+    // the photo stands, so nothing jumps.
+    function stopDrift() {
+        glide.stop()
         drifter.stop()
+    }
+    function startDrift() {
+        stopDrift()
         if (!prefs.motion || order.length === 0) {
-            front.drift = 1
+            front.place(1)
             return
         }
-        const most = Math.min(driftMost, front.zoomRoom)
-        if (front.drift === driftTo)
-            driftTo = front.drift > (1 + most) / 2 ? 1 : most
+        const end = rideIn ? front.zoomRoom : 1
         driftCell = front
-        driftFrom = front.drift
-        // Its own copy: driftTo is set anew for the next photo while this one still moves.
-        driftEnd = driftTo
-        driftBegan = Date.now()
-        driftLasts = (prefs.auto ? Math.max(6, prefs.seconds) : 30) * 1000 + 2500
-        drifter.start()
+        driftFromZ = front.drift; driftFromX = front.slideX; driftFromY = front.slideY
+        driftEndZ = end
+        driftEndX = (1 - end) * front.ride.x; driftEndY = (1 - end) * front.ride.y
+        driftGone = 0
+        driftLasts = rideMs()
+        // How fast the fastest point of the photo moves at most, in screen
+        // pixels a second; the larger of two estimates. One is for growing:
+        // the corner furthest from the point the photo grows about, at the
+        // larger end of the ride. The other is the way the corners of the
+        // photo go from the pose it has to the end pose, which also counts a
+        // ride that only moves the photo (after another target was chosen).
+        // Half as fast again where the ride starts and ends softly.
+        const far = Math.max(driftFromZ, driftEndZ)
+        const reachX = Math.max(front.ride.x, 1 - front.ride.x) * front.width
+        const reachY = Math.max(front.ride.y, 1 - front.ride.y) * front.height
+        const growing = Math.sqrt(reachX * reachX + reachY * reachY) * far * Math.abs(Math.log(driftEndZ / driftFromZ))
+        let going = 0
+        for (const corner of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            const acrossBy = ((driftEndZ - driftFromZ) * corner[0] + driftEndX - driftFromX) * front.width
+            const downBy = ((driftEndZ - driftFromZ) * corner[1] + driftEndY - driftFromY) * front.height
+            going = Math.max(going, Math.sqrt(acrossBy * acrossBy + downBy * downBy))
+        }
+        const speed = Math.max(growing, going) / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
+        // A ride must look smooth. Moved with every frame the screen shows it
+        // does at any speed, at the cost of drawing all the time. One so slow
+        // that a step of the timer stays under a pixel is moved by the timer,
+        // which leaves the tablet cool.
+        if (speed * drifter.interval / 1000 <= 1)
+            drifter.start()
+        else
+            glide.start()
     }
-    // A zoom this slow needs no more than a dozen steps a second; drawing it
-    // at the screen's rate kept the whole tablet busy (about 3 W on an iPad mini 4).
-    function driftStep() {
+    // `passed`: the ms since the step before. A frame that comes late counts
+    // for no more than a little over two: the ride then takes that much
+    // longer, which shows less than a jump to catch up.
+    function driftStep(passed) {
         if (!driftCell) {
-            drifter.stop()
+            stopDrift()
             return
         }
-        const done = Math.min(1, (Date.now() - driftBegan) / driftLasts)
-        // Both ends stay inside the room the faces leave as it is now.
-        const room = driftCell.zoomRoom
-        const from = Math.min(driftFrom, room), end = Math.min(driftEnd, room)
-        driftCell.drift = from + (end - from) * done
-        if (done >= 1)
-            drifter.stop()
+        driftGone += Math.max(0, Math.min(passed, glide.running ? 36 : drifter.interval))
+        const gone = Math.min(1, driftGone / driftLasts)
+        const done = prefs.motionEase ? gone * gone * (3 - 2 * gone) : gone
+        // By the same factor in every step: the ride looks even, not slower the closer it gets.
+        const enlarged = driftFromZ * Math.pow(driftEndZ / driftFromZ, done)
+        // The slide goes with the enlargement, so a ride that starts on its own way stays on it.
+        const along = Math.abs(driftEndZ - driftFromZ) > 0.0005 ? (enlarged - driftFromZ) / (driftEndZ - driftFromZ) : done
+        driftCell.drift = enlarged
+        driftCell.slideX = driftFromX + (driftEndX - driftFromX) * along
+        driftCell.slideY = driftFromY + (driftEndY - driftFromY) * along
+        if (gone >= 1)
+            stopDrift()
     }
-    // How far the slow zoom enlarges a photo at most.
-    readonly property real driftMost: prefs.motionLevel === "weak" ? 1.06 : prefs.motionLevel === "strong" ? 1.2 : 1.12
+    // The photo on screen lies differently on the stage now: its pose goes
+    // onto the way of the ride as it is now, and the ride goes on from there.
+    property bool comingReshaped: false     // the photo coming in came to lie differently since it was placed
+    function reseat(cell) {
+        if (cell === back && run.running)
+            comingReshaped = true
+        if (cell !== front || run.running)
+            return
+        cell.place(prefs.motion ? Math.min(cell.drift, cell.zoomRoom) : 1)
+        if (prefs.motion)
+            startDrift()
+    }
+    readonly property real driftMost: prefs.motionLevel === "weak" ? 1.25 : prefs.motionLevel === "strong" ? 2.3 : 1.6
     function setMotion(on) {
         prefs.motion = on
         startDrift()
@@ -468,9 +551,13 @@ Window {
     function setMotionLevel(level) {
         prefs.motionLevel = level
         prefs.motion = true
-        // A zoom on its way in goes on to the new end.
-        if (driftTo > 1)
-            driftTo = Math.min(driftMost, front.zoomRoom)
+        startDrift()
+    }
+    // The photo on screen turns with it: inwards from where it stands, or back out.
+    function setMotionWay(way) {
+        prefs.motionWay = way
+        if (way !== "both")
+            rideIn = way === "in"
         startDrift()
     }
 
@@ -771,7 +858,10 @@ Window {
         interval: 50
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
-    Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
+    // What moves a ride on: every frame the screen shows, or, for a very slow
+    // ride, a timer (64 ms: a whole number of the 16 ms its ticks come in).
+    FrameAnimation { id: glide; onTriggered: win.driftStep(frameTime * 1000) }
+    Timer { id: drifter; interval: 64; repeat: true; onTriggered: win.driftStep(interval) }
     Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
@@ -827,8 +917,18 @@ Window {
         // stays inside this item, below everything else on the stage.
         Item {
             anchors.fill: parent
-            PhotoLayer { id: layerA; bound: win.pixelBound; fill: prefs.fill; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
-            PhotoLayer { id: layerB; bound: win.pixelBound; fill: prefs.fill; onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart() }
+            PhotoLayer {
+                id: layerA
+                bound: win.pixelBound; fill: prefs.fill
+                reach: win.driftMost; target: prefs.motionTarget; keepFaces: prefs.motionFaces
+                onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart(); onReshaped: win.reseat(layerA)
+            }
+            PhotoLayer {
+                id: layerB
+                bound: win.pixelBound; fill: prefs.fill
+                reach: win.driftMost; target: prefs.motionTarget; keepFaces: prefs.motionFaces
+                onReadyChanged: win.tryStart(); onFailedChanged: win.tryStart(); onReshaped: win.reseat(layerB)
+            }
         }
 
         // Nothing to show.
@@ -885,7 +985,7 @@ Window {
             property real startY: 0
             onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
             onReleased: (mouse) => {
-                if (win.osd === "settings" || win.osd === "hidden") {
+                if (win.osd === "settings" || win.osd === "motion" || win.osd === "hidden") {
                     win.open("")
                     return
                 }
@@ -1052,7 +1152,7 @@ Window {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
             color: "black"
-            opacity: win.osd === "settings" || win.osd === "hidden" ? 0.5 : 0
+            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "hidden" ? 0.5 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
@@ -1131,11 +1231,15 @@ Window {
                     SettingRow {
                         id: motionRow
                         icon: "zoom-in"; label: "Bewegung"; note: "Ken Burns: langsames Zoomen im Bild"
-                        Segmented {
-                            limit: motionRow.room
-                            options: [["off", "Aus"], ["weak", "Schwach"], ["medium", "Mittel"], ["strong", "Stark"]]
-                            value: prefs.motion ? prefs.motionLevel : "off"
-                            onPicked: (choice) => { if (choice === "off") win.setMotion(false); else win.setMotionLevel(choice) }
+                        Row {
+                            spacing: 8
+                            Segmented {
+                                limit: motionRow.room - 80
+                                options: [["off", "Aus"], ["weak", "Schwach"], ["medium", "Mittel"], ["strong", "Stark"]]
+                                value: prefs.motion ? prefs.motionLevel : "off"
+                                onPicked: (choice) => { if (choice === "off") win.setMotion(false); else win.setMotionLevel(choice) }
+                            }
+                            Chip { height: 38; label: "Mehr"; onTapped: win.open("motion") }
                         }
                     }
                 }
@@ -1272,6 +1376,126 @@ Window {
                         action: true; warn: true
                         icon: "power"; label: "Bilderrahmen beenden"
                         onTapped: Qt.quit()
+                    }
+                }
+            }
+        }
+
+        // ---- the slow zoom in detail ----
+        Rectangle {
+            id: motionSheet
+            anchors.centerIn: parent
+            width: Math.min(stage.width - 48, 704)
+            height: motionBody.height + 44
+            scale: Math.min(1, (stage.height - 32) / height)
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+            opacity: win.osd === "motion" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            MouseArea { anchors.fill: parent }
+
+            Column {
+                id: motionBody
+                x: 24; y: 20
+                width: parent.width - 48
+                spacing: 14
+
+                Item {
+                    width: parent.width; height: 44
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Ken Burns"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Row {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        spacing: 8
+                        Chip { label: "Einstellungen"; onTapped: win.open("settings") }
+                        Chip { label: "Fertig"; primary: true; onTapped: win.open("") }
+                    }
+                }
+
+                SettingsGroup {
+                    width: parent.width
+                    SettingRow {
+                        id: strengthRow
+                        first: true
+                        icon: "zoom-in"; label: "Stärke"
+                        Segmented {
+                            limit: strengthRow.room
+                            options: [["off", "Aus"], ["weak", "Schwach"], ["medium", "Mittel"], ["strong", "Stark"]]
+                            value: prefs.motion ? prefs.motionLevel : "off"
+                            onPicked: (choice) => { if (choice === "off") win.setMotion(false); else win.setMotionLevel(choice) }
+                        }
+                    }
+                    SettingRow {
+                        id: targetRow
+                        icon: "crosshair"; label: "Ziel"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Segmented {
+                            enabled: prefs.motion
+                            limit: targetRow.room
+                            options: [["eyes", "Augen"], ["center", "Bildmitte"], ["random", "Zufall"]]
+                            value: prefs.motionTarget
+                            onPicked: (choice) => { prefs.motionTarget = choice; win.startDrift() }
+                        }
+                    }
+                    SettingRow {
+                        icon: "scan-face"; label: "Gesichter im Bild halten"; note: "Endet, bevor Augen, Nase oder Mund den Rand erreichen"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Toggle {
+                            enabled: prefs.motion
+                            on: prefs.motionFaces
+                            onFlipped: (on) => { prefs.motionFaces = on; win.startDrift() }
+                        }
+                    }
+                    SettingRow {
+                        id: wayRow
+                        icon: "expand"; label: "Richtung"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Segmented {
+                            enabled: prefs.motion
+                            limit: wayRow.room
+                            options: [["in", "Hinein"], ["out", "Heraus"], ["both", "Abwechselnd"]]
+                            value: prefs.motionWay
+                            onPicked: (choice) => win.setMotionWay(choice)
+                        }
+                    }
+                    SettingRow {
+                        id: timeRow
+                        icon: "hourglass"; label: "Dauer"; note: "Halb, Ganz: Anteil der Anzeigedauer"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Segmented {
+                            enabled: prefs.motion
+                            limit: timeRow.room
+                            options: [["3", "3 s"], ["5", "5 s"], ["10", "10 s"], ["half", "Halb"], ["full", "Ganz"]]
+                            value: prefs.motionTime
+                            onPicked: (choice) => { prefs.motionTime = choice; win.startDrift() }
+                        }
+                    }
+                    SettingRow {
+                        icon: "timer"; label: "Eigene Dauer"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Stepper {
+                            enabled: prefs.motion
+                            value: Math.min(most, win.rideSeconds)
+                            unit: " s"
+                            chosen: ["3", "5", "10", "half", "full"].indexOf(prefs.motionTime) < 0
+                            onMoved: (value) => { prefs.motionTime = String(value); win.startDrift() }
+                        }
+                    }
+                    SettingRow {
+                        icon: "spline"; label: "Sanft anfahren"; note: "Langsam los, langsam aus"
+                        opacity: prefs.motion ? 1 : 0.4
+                        Toggle {
+                            enabled: prefs.motion
+                            on: prefs.motionEase
+                            onFlipped: (on) => { prefs.motionEase = on; win.startDrift() }
+                        }
                     }
                 }
             }

@@ -30,7 +30,7 @@ Settings:
 | Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min |
 | | Reihenfolge (order) | Random, or by date |
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
-| | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong. Where faces are known it turns about the eyes and stops before a face would leave the screen. |
+| | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong (up to 1.25, 1.6 or 2.3 times). "Mehr" opens its own sheet, see below. |
 | Darstellung (display) | Anzeige (fit) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |
@@ -39,6 +39,17 @@ Settings:
 | | Helligkeit (brightness) | The position on the brightness rail during those hours: 5, 10, 20 or 30 % |
 | Album | Abgleich (sync) | Sync now, and the result of the last sync |
 | | Ausgeblendet (left out) | The photos you left out; tap one to show it again |
+
+The Ken Burns sheet:
+
+| Setting | Choices |
+| --- | --- |
+| Stärke (strength) | Off, weak, medium, strong |
+| Ziel (target) | Augen (eyes): where faces are known, a ride towards the eyes, which move towards the middle while the photo grows; without faces a random point, half as far. Bildmitte (centre): the photo grows about its middle. Zufall (random): towards a point picked at random. |
+| Gesichter im Bild halten (keep faces in view) | The ride ends before an eye, a nose or a mouth would reach the edge. Off: the full strength on every photo, faces may be cut. |
+| Richtung (direction) | In, out, or both in turns |
+| Dauer (duration) | 3, 5 or 10 s, half or all of the time a photo is shown, or any number of seconds with the stepper. A ride shorter than that time ends and the photo stands. |
+| Sanft anfahren (ease) | The ride starts and ends softly instead of at one speed |
 
 The texts on screen are German.
 
