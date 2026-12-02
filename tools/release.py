@@ -9,6 +9,9 @@ files below; nothing derives it from a clock again.
 
   tools/release.py reserve <draft.json>   reserve now, write the files
   tools/release.py check                  fail if the files disagree
+  tools/release.py notes                  write the history the frame shows
+                                          anew from the frozen files; reserves
+                                          nothing
 
 The draft says what the release brings, for the person using the frame:
 
@@ -23,7 +26,15 @@ Files, all in the repository:
   release-notes/<version>.json             what that release brought, frozen
   tablet/version/release.json              the release in force
   tablet/version/notes.json                the history the frame shows, built
-                                           from release-notes/, newest first
+                                           from release-notes/, newest first,
+                                           and after them the milestones
+  history/before-the-first-release.json    what was built before the first
+                                           release, frozen. Milestones of the
+                                           main branch, each with its commit
+                                           and that commit's second. They are
+                                           not releases: they carry no
+                                           version, and none is given to them
+                                           after the fact.
   tablet/version/calendar-version-display.json
                                            how a version is drawn; a copy of
                                            lib/calendar-version-display.json
@@ -45,6 +56,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -55,6 +67,9 @@ GRAMMAR = re.compile(r"^([1-9][0-9])(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01]
 MONTHS_DE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
 DISPLAY = "tablet/version/calendar-version-display.json"
 DISPLAY_PIN = "tablet/version/display-pin.json"
+MILESTONES = "history/before-the-first-release.json"
+MILESTONE_SECOND = "%Y-%m-%dT%H:%M:%SZ"
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 # Nothing of a private tracker belongs into what the frame shows.
 TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-[0-9]+\b")
 
@@ -104,18 +119,44 @@ def snapshots():
     return [(name[:-5], read(os.path.join("release-notes", name))) for name in names]
 
 
+def milestones():
+    """What was built before the first release, oldest first; none where the file is not there."""
+    if not os.path.exists(path(MILESTONES)):
+        return []
+    return read(MILESTONES)["milestones"]
+
+
+def milestone_moment(entry):
+    """The UTC second a milestone names; ValueError if it names none."""
+    return datetime.datetime.strptime(str(entry.get("at", "")), MILESTONE_SECOND).replace(tzinfo=datetime.timezone.utc)
+
+
+def date_de(at):
+    return "%d. %s %d" % (at.day, MONTHS_DE[at.month - 1], at.year)
+
+
 def build_notes():
+    """The history the frame shows: the releases, newest first, then the
+    milestones of before the first release, newest first. A milestone has the
+    kind "milestone" and neither a version nor a scheme."""
     notes = []
     for version, data in reversed(snapshots()):
-        at = moment_of(version)
         notes.append({
             "version": version,
             "scheme": data["version_scheme"],
-            "date": "%d. %s %d" % (at.day, MONTHS_DE[at.month - 1], at.year),
+            "date": date_de(moment_of(version)),
             "kind": data["kind"],
             "headline": data["headline_de"],
             "intro": "",
             "items": [{"label": item["pill_de"], "text": item["benefit_de"]} for item in data["items"]],
+        })
+    for entry in reversed(milestones()):
+        notes.append({
+            "kind": "milestone",
+            "date": date_de(milestone_moment(entry)),
+            "headline": entry["headline_de"],
+            "intro": "",
+            "items": [{"label": item["pill_de"], "text": item["benefit_de"]} for item in entry["items"]],
         })
     return notes
 
@@ -146,31 +187,107 @@ def display_problems():
     return problems
 
 
-def check_draft(draft):
+def check_texts(entry, grouped):
+    """A headline and one to five items, each in both languages, and nothing
+    that looks like a ticket key. The items of a release also name a group."""
     problems = []
-    if draft.get("kind") not in ("feature", "fix", "maintenance"):
-        problems.append("kind must be feature, fix or maintenance")
     for key in ("headline_de", "headline_en"):
-        if not str(draft.get(key, "")).strip():
+        if not str(entry.get(key, "")).strip():
             problems.append("no %s" % key)
-    items = draft.get("items") or []
+    items = entry.get("items")
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return problems + ["items must be a list of entries"]
     if not 1 <= len(items) <= 5:
-        problems.append("a release has one to five items, this has %d" % len(items))
+        problems.append("one to five items are wanted, this has %d" % len(items))
     for item in items:
         for key in ("pill_de", "pill_en", "benefit_de", "benefit_en"):
             if not str(item.get(key, "")).strip():
                 problems.append("an item has no %s" % key)
-        if item.get("group") not in ("features", "fixes"):
+        if grouped and item.get("group") not in ("features", "fixes"):
             problems.append("group must be features or fixes")
-    if TICKET.search(json.dumps(draft, ensure_ascii=False)):
+    if TICKET.search(json.dumps(entry, ensure_ascii=False)):
         problems.append("something that looks like a ticket key")
     return problems
+
+
+def check_draft(draft):
+    problems = []
+    if draft.get("kind") not in ("feature", "fix", "maintenance"):
+        problems.append("kind must be feature, fix or maintenance")
+    return problems + check_texts(draft, True)
+
+
+def milestone_problems(first):
+    """The milestones are frozen history of before the first release (at the
+    moment `first`, None while there is none): in order, earlier than it, each
+    with its commit, and none with a version."""
+    if not os.path.exists(path(MILESTONES)):
+        return []
+    try:
+        data = read(MILESTONES)
+    except (OSError, ValueError) as error:
+        return ["cannot read %s: %s" % (MILESTONES, error)]
+    if not isinstance(data, dict):
+        return ["%s is not a milestone file" % MILESTONES]
+    problems = []
+    if data.get("schema") != "picture-frame.milestones.v1" or data.get("frozen") is not True:
+        problems.append("%s has another schema or is not frozen" % MILESTONES)
+    entries = data.get("milestones")
+    if not isinstance(entries, list) or not entries or not all(isinstance(entry, dict) for entry in entries):
+        return problems + ["%s must list its milestones" % MILESTONES]
+    before = None
+    for number, entry in enumerate(entries, 1):
+        where = "%s, milestone %d" % (MILESTONES, number)
+        if "version" in entry or "version_scheme" in entry:
+            problems.append("%s carries a version; a milestone has none" % where)
+        problems += ["%s: %s" % (where, problem) for problem in check_texts(entry, False)]
+        commit = str(entry.get("commit", ""))
+        if not COMMIT.match(commit):
+            problems.append("%s names no commit (40 hex digits)" % where)
+        try:
+            at = milestone_moment(entry)
+        except ValueError:
+            problems.append("%s: at must be a UTC second like 2026-12-01T22:18:29Z" % where)
+            continue
+        if before and at <= before:
+            problems.append("%s is not later than the one before" % where)
+        before = at
+        if first and at >= first:
+            problems.append("%s is not earlier than the first release" % where)
+        if COMMIT.match(commit):
+            problems += ["%s: %s" % (where, problem) for problem in commit_problems(commit, at)]
+    return problems
+
+
+def git(*arguments):
+    """What git says in this checkout, or None where it cannot be asked or says no."""
+    try:
+        said = subprocess.run(("git", "-C", ROOT) + arguments, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return said.stdout.strip() if said.returncode == 0 else None
+
+
+def commit_problems(commit, at):
+    """In a git checkout with its whole history, a milestone's commit must be
+    there and its second must be the commit's. Elsewhere (an unpacked archive,
+    a shallow clone) there is nothing to hold it against."""
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        return []
+    second = git("show", "-s", "--format=%ct", commit + "^{commit}")
+    if second is None:
+        return ["the commit %s is not in this repository" % commit[:7]]
+    if second != str(int(at.timestamp())):
+        return ["at is not the second of the commit %s" % commit[:7]]
+    return []
 
 
 def reserve(draft_path):
     with open(draft_path, encoding="utf-8") as handle:
         draft = json.load(handle)
-    problems = check_draft(draft) + display_problems()
+    earlier = snapshots()
+    problems = (check_draft(draft) + display_problems()
+                + milestone_problems(moment_of(earlier[0][0]) if earlier else None))
     if problems:
         return problems
     # One reservation at a time in this checkout: the history is read and the
@@ -281,8 +398,18 @@ def check():
         if data.get("version_scheme") not in (SCHEME, EARLIER_SCHEME):
             problems.append("release-notes/%s.json declares the scheme %r" % (name, data.get("version_scheme")))
         problems += ["release-notes/%s.json: %s" % (name, problem) for problem in check_draft(data)]
-    if notes != build_notes():
-        problems.append("tablet/version/notes.json is not what release-notes/ gives")
+    try:
+        first = moment_of(every[0][0]) if every else None
+    except ValueError:
+        first = None
+    stones = milestone_problems(first)
+    problems += stones
+    if not stones:
+        try:
+            if notes != build_notes():
+                problems.append("tablet/version/notes.json is not what release-notes/ and %s give" % MILESTONES)
+        except (KeyError, TypeError, ValueError) as error:
+            problems.append("cannot build the history the frame shows: %r" % error)
     problems += display_problems()
     try:
         pin = read(DISPLAY_PIN)
@@ -294,9 +421,26 @@ def check():
     return problems
 
 
+def notes():
+    """Write tablet/version/notes.json anew. It is built from frozen files
+    only, so this changes no release; it is for a change to what is built
+    from them (the milestones, the form of the file)."""
+    try:
+        every = snapshots()
+        problems = milestone_problems(moment_of(every[0][0]) if every else None)
+        if not problems:
+            write("tablet/version/notes.json", build_notes())
+            print("wrote tablet/version/notes.json")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        return ["cannot build the history the frame shows: %r" % error]
+    return problems
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "reserve":
         problems = reserve(sys.argv[2])
+    elif len(sys.argv) == 2 and sys.argv[1] == "notes":
+        problems = notes()
     elif len(sys.argv) == 2 and sys.argv[1] == "check":
         problems = check()
         if not problems:

@@ -56,5 +56,101 @@
         "text": "Unten in den Einstellungen steht, welche Version läuft; ein Tipp zeigt, was jede Version gebracht hat."
       }
     ]
+  },
+  {
+    "kind": "milestone",
+    "date": "2. Dezember 2026",
+    "headline": "Neue Bedienung",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bedienfeld",
+        "text": "Größere Tasten und eine Leiste am Rand für die Helligkeit."
+      },
+      {
+        "label": "Einstellungen",
+        "text": "Die Einstellungen als Karten mit Symbolen, in einem gleichmäßigen Raster."
+      },
+      {
+        "label": "Sichtbar",
+        "text": "Die Bedienelemente bleiben sichtbar, auch wenn das Foto sehr dunkel gestellt ist."
+      }
+    ]
+  },
+  {
+    "kind": "milestone",
+    "date": "2. Dezember 2026",
+    "headline": "Das Album im Überblick",
+    "intro": "",
+    "items": [
+      {
+        "label": "Album",
+        "text": "Eine Taste im Bedienfeld zeigt alle Fotos als kleine Bilder, die ältesten zuerst; ein Tipp springt zum Foto."
+      },
+      {
+        "label": "Ansichten",
+        "text": "Monate und Jahre in drei Ansichten, die Bilder in drei Größen."
+      }
+    ]
+  },
+  {
+    "kind": "milestone",
+    "date": "2. Dezember 2026",
+    "headline": "Gesichter im Blick",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gesichter",
+        "text": "Auf Wunsch findet der Rahmen die Gesichter in den Fotos; Zoom und Ausschnitt halten sie im Bild."
+      },
+      {
+        "label": "Datum",
+        "text": "Das Datum blendet mit dem Fotowechsel weich aus und ein, statt zu flackern."
+      }
+    ]
+  },
+  {
+    "kind": "milestone",
+    "date": "1. Dezember 2026",
+    "headline": "Akku, Helligkeit und Nacht",
+    "intro": "",
+    "items": [
+      {
+        "label": "Akku",
+        "text": "Das Bedienfeld zeigt den Platz im Album und den Akkustand; bei schwachem Akku erscheint eine kleine Marke in der Ecke."
+      },
+      {
+        "label": "Helligkeit",
+        "text": "Ein Regler im Bedienfeld stellt die Helligkeit des Bildschirms."
+      },
+      {
+        "label": "Nacht",
+        "text": "Für die Nachtstunden gilt eine eigene, dunklere Helligkeit."
+      },
+      {
+        "label": "Bewegung",
+        "text": "Die langsame Bewegung im Foto (Ken Burns) läuft sparsam, damit der Akku länger hält."
+      }
+    ]
+  },
+  {
+    "kind": "milestone",
+    "date": "1. Dezember 2026",
+    "headline": "Projektstart",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bilderrahmen",
+        "text": "Ein altes iPad mini 4 unter Omarchy A zeigt die Fotos eines geteilten iCloud-Albums im Vollbild und wechselt sie von selbst."
+      },
+      {
+        "label": "Abgleich",
+        "text": "Ein Abgleich spiegelt das Album ohne Apple-Konto in einen Ordner; neue Fotos kommen von selbst dazu, entfernte verschwinden."
+      },
+      {
+        "label": "Bedienung",
+        "text": "Tippen oder Wischen blättert vor und zurück; dazu ein Bedienfeld und Einstellungen für Wechsel, Übergang, Reihenfolge, Datum und Ausrichtung."
+      }
+    ]
   }
 ]

@@ -121,6 +121,36 @@ name in [inspr-modules](https://github.com/inspr-at/inspr-modules);
 `tablet/version/display-pin.json` says which copy, and a new one needs that
 file changed.
 
+The history the frame shows goes back further than its versions. What was
+built before the first release is kept in
+`history/before-the-first-release.json`: milestones of the main branch, each
+with its commit and that commit's second. They are not releases. They carry no
+version, and none is given to them after the fact, since a version is reserved
+once, when its release is made. The frame lists them below the releases, under
+"Vor der ersten Version". `tools/release.py notes` writes the frame's history
+anew from the frozen files.
+
+## History
+
+The frame began late on 1 December 2026 with a small wish: an old iPad mini 4,
+freshly running Omarchy A, should show one shared album, change the photo by
+itself, and go back and forth. It ran on the tablet that evening and was
+published here the same night; most of what it can do came the day after.
+
+| When (UTC) | Commit | What |
+| --- | --- | --- |
+| 2026-12-01 22:18 | `d0be821` | First commit: the sync job, the slideshow with its bar and settings, the install over ssh |
+| 2026-12-01 22:24 | `ce8452c` | Free software under AGPL-3.0-only |
+| 2026-12-01 22:58 | `c955679` | Battery, brightness, night hours, a sparing Ken Burns |
+| 2026-12-02 07:32 | `0bb2835` | Faces kept in view; the date fades with the photo |
+| 2026-12-02 07:49 | `393e39d` | The album as small pictures |
+| 2026-12-02 09:36 | `0239f76` | Larger controls, the brightness rail, the settings as cards |
+| 2026-12-02 10:48 | `fb7f466` | First release, `261202104754.0.0`: the ride towards the eyes, the album to scroll, the time range, the version history |
+| 2026-12-02 11:50 | `e706634` | `261202114944.0.0`: names on photos |
+| 2026-12-02 12:08 | `59e732b` | `261202120811.0.0`: the choice by name |
+
+From the first release on, `release-notes/` holds what each release brought.
+
 ## Install
 
 From a computer that reaches the tablet over ssh:
