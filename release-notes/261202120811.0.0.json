@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202120811.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T12:08:11Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Choice by name",
+  "headline_de": "Auswahl nach Namen",
+  "items": [
+    {
+      "pill_en": "Choice",
+      "pill_de": "Auswahl",
+      "benefit_en": "The choice can be limited to the photos that carry one name, alone or together with a time range.",
+      "benefit_de": "Die Auswahl kann auf die Fotos mit einem Namen beschränkt werden, allein oder zusammen mit einem Zeitraum.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

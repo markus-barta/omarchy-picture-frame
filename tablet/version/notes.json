@@ -1,5 +1,19 @@
 [
   {
+    "version": "261202120811.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "feature",
+    "headline": "Auswahl nach Namen",
+    "intro": "",
+    "items": [
+      {
+        "label": "Auswahl",
+        "text": "Die Auswahl kann auf die Fotos mit einem Namen beschränkt werden, allein oder zusammen mit einem Zeitraum."
+      }
+    ]
+  },
+  {
     "version": "261202114944.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",

@@ -47,6 +47,7 @@ Window {
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
+        property string who: ""           // only the photos with this name are shown; empty: all
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
     }
@@ -125,7 +126,7 @@ Window {
         return chosen.slice().sort((a, b) => (taken(a) - taken(b)) || (a < b ? -1 : a > b ? 1 : 0))
     }
 
-    // ---- which photos are shown: not the ones left out, and a time range ----
+    // ---- which photos are shown: not the ones left out, a time range, a name ----
     // The range, in the settings as: "all"; "d30", "d90" the last so many
     // days; "m12", "m24" the last so many months; "ytd" this year;
     // "lastyear"; "thismonth" this month of any year; "onthisday" a week
@@ -170,20 +171,41 @@ Window {
         return null     // "all", and anything not understood
     }
     readonly property var notLeftOut: all.filter((url) => hidden[nameOf(url)] !== true)
-    readonly property var inRange: {
-        const test = rangeTest(prefs.range, today)
-        if (!test)
+    readonly property bool ranged: rangeTest(prefs.range, today) !== null
+    // The name whose photos alone are shown, or none. A name that is not
+    // offered any more (see names) counts as none.
+    readonly property string who: names.indexOf(prefs.who) >= 0 ? prefs.who : ""
+    function setWho(name) { prefs.who = names.indexOf(name) >= 0 ? name : "" }
+    // Where only one name's photos are shown and that name is taken off the
+    // photo on screen, the photo does not leave at once: it stays as long as
+    // the bar is open and it is on screen, so a slip of the finger is put
+    // right with a second tap on the same photo. It leaves when the bar
+    // closes or the show moves on.
+    property string staying: ""
+    onOsdChanged: if (osd !== "bar") staying = ""
+    onShownUrlChanged: if (shownUrl !== staying) staying = ""
+    readonly property var inChoice: {
+        const test = rangeTest(prefs.range, today), name = who, kept = staying
+        if (!test && name === "")
             return notLeftOut
         return notLeftOut.filter((url) => {
-            const when = dates[url]
-            return when && !isNaN(when.getTime()) && test(when)
+            if (test) {
+                const when = dates[url]
+                if (!(when && !isNaN(when.getTime()) && test(when)))
+                    return false
+            }
+            if (name === "" || url === kept)
+                return true
+            const set = tags[stemOf(url)]
+            return Array.isArray(set) && set.indexOf(name) >= 0
         })
     }
-    // A range without a photo in it shows all of them, and the settings say so.
-    readonly property bool rangeEmpty: inRange.length === 0 && notLeftOut.length > 0
-    readonly property var chosen: rangeEmpty ? notLeftOut : inRange
+    // A choice without a photo in it shows all of them, and the settings say so.
+    readonly property bool choiceEmpty: inChoice.length === 0 && notLeftOut.length > 0
+    readonly property var chosen: choiceEmpty ? notLeftOut : inChoice
     // Where the photos to show change without anyone arranging them (the
-    // range, a new day), they are arranged once the change has settled. Who
+    // range, the name, a name set or taken off, a new day), they are
+    // arranged once the change has settled. Who
     // changes them and arranges at once (a folder read anew, a photo left
     // out) has done it by then, and nothing is arranged twice.
     onChosenChanged: Qt.callLater(arrangeIfStale)
@@ -219,12 +241,18 @@ Window {
             return ": eine Woche vor und nach dem " + now.toLocaleDateString(place, "d. MMMM") + ", aus allen Jahren"
         return ""
     }
-    readonly property string rangeLine: {
-        const names = { all: "Alle Fotos", d30: "Letzte 30 Tage", d90: "Letzte 90 Tage", m12: "Letzte 12 Monate", m24: "Letzte 2 Jahre",
-                        ytd: "Dieses Jahr", lastyear: "Letztes Jahr", thismonth: "Dieser Monat", onthisday: "Um diesen Tag" }
-        const name = prefs.range.startsWith("years:") ? rangeYears.join(", ") : (names[prefs.range] || "Alle Fotos")
-        return name + " · " + (chosen.length === 1 ? "1 Foto" : chosen.length + " Fotos") + (rangeEmpty ? " (Zeitraum leer)" : "")
+    // The choice in a few words, for the row in the settings.
+    readonly property string choiceLine: {
+        const labels = { all: "Alle Fotos", d30: "Letzte 30 Tage", d90: "Letzte 90 Tage", m12: "Letzte 12 Monate", m24: "Letzte 2 Jahre",
+                         ytd: "Dieses Jahr", lastyear: "Letztes Jahr", thismonth: "Dieser Monat", onthisday: "Um diesen Tag" }
+        const range = prefs.range.startsWith("years:") ? rangeYears.join(", ") : (labels[prefs.range] || "Alle Fotos")
+        const name = who === "" ? range : ranged ? range + " · mit " + who : "Mit " + who
+        return name + " · " + (chosen.length === 1 ? "1 Foto" : chosen.length + " Fotos") + (choiceEmpty ? " (Auswahl leer)" : "")
     }
+    // The same in a sentence, for the sheet of the choice.
+    readonly property string choiceNote: choiceEmpty
+        ? "Kein Foto" + (who !== "" ? " mit " + who : "") + (ranged ? " in diesem Zeitraum" : "") + ": es werden alle gezeigt."
+        : (chosen.length === 1 ? "1 Foto wird gezeigt" : chosen.length + " Fotos werden gezeigt") + rangeDetail + "."
 
     // The date under the photo changes with the photo by fading: out, then
     // the new one in, and the shade under it goes along. A next photo with
@@ -282,8 +310,13 @@ Window {
             next[stem] = set
         else
             delete next[stem]
+        // Taken off where only this name's photos are shown: the photo stays for now (see staying).
+        if (name === who && at >= 0 && osd === "bar")
+            staying = shownUrl
         tags = next
         prefs.tags = JSON.stringify(next)
+        if (name === who && at < 0)
+            staying = ""
     }
     onCaptionWantedChanged: {
         if (captionText === "" || captionShown === 0) {
@@ -1637,7 +1670,7 @@ Window {
                             }
                             SettingRow {
                                 icon: "list-filter"; label: "Auswahl"
-                                note: win.rangeLine + (win.hiddenList.length ? " · " + win.hiddenList.length + " ausgeblendet" : "")
+                                note: win.choiceLine + (win.hiddenList.length ? " · " + win.hiddenList.length + " ausgeblendet" : "")
                                 Chip { height: 38; label: "Mehr"; onTapped: win.open("choice") }
                             }
                         }
@@ -1881,11 +1914,52 @@ Window {
                         }
                     }
                 }
+                // Only the photos with one name: offered where names are set up.
+                SettingsGroup {
+                    visible: win.names.length > 0
+                    width: parent.width
+                    title: "Namen"
+                    SettingRow {
+                        id: whoRow
+                        first: true
+                        icon: "tag"; label: "Fotos"
+                        Flow {
+                            id: whoFlow
+                            readonly property var choices: [""].concat(win.names)
+                            function labelOf(name) { return name === "" ? "Alle" : "mit " + name }
+                            // A button is as wide as its label needs in the bolder letters of
+                            // the chosen one, so that nothing moves when the choice changes.
+                            function widthOf(name) { return Math.min(whoRow.room, Math.ceil(whoMetrics.advanceWidth(labelOf(name))) + 32) }
+                            // As wide as the choices need, at most the row: then they go on in a further line.
+                            readonly property real natural: {
+                                let sum = 0
+                                for (const name of choices)
+                                    sum += widthOf(name) + spacing
+                                return sum - spacing
+                            }
+                            width: Math.min(whoRow.room, natural)
+                            spacing: 6
+                            FontMetrics { id: whoMetrics; font.family: "Adwaita Sans"; font.pixelSize: 15; font.weight: Font.DemiBold }
+                            Repeater {
+                                model: whoFlow.choices
+                                Chip {
+                                    required property string modelData
+                                    width: whoFlow.widthOf(modelData); height: 38
+                                    label: whoFlow.labelOf(modelData)
+                                    selected: win.who === modelData
+                                    onTapped: win.setWho(modelData)
+                                }
+                            }
+                        }
+                    }
+                }
                 Text {
                     leftPadding: 8
-                    text: win.rangeEmpty ? "Kein Foto in diesem Zeitraum: es werden alle gezeigt."
-                        : (win.chosen.length === 1 ? "1 Foto wird gezeigt" : win.chosen.length + " Fotos werden gezeigt") + win.rangeDetail + "."
-                    color: Qt.rgba(1, 1, 1, win.rangeEmpty ? 0.86 : 0.6); font.family: "Adwaita Sans"; font.pixelSize: 14
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: win.choiceNote
+                    color: Qt.rgba(1, 1, 1, win.choiceEmpty ? 0.86 : 0.6); font.family: "Adwaita Sans"; font.pixelSize: 14
                 }
                 SettingsGroup {
                     width: parent.width

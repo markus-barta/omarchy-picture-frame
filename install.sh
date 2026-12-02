@@ -33,6 +33,9 @@ while [ $# -gt 0 ]; do
 done
 target=${plain[0]:?usage: install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"]}
 album=${plain[1]:-}
+# Each goes over as one line (see below): a line break inside one would cut it.
+album=${album//[$'\r\n']/}
+names=${names//[$'\r\n']/ }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 read -r -a ssh_opts <<<"${FRAME_SSH_OPTS:-}"
 
