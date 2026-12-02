@@ -69,16 +69,16 @@ export QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
 
 # While its controls are shown at a dark setting, the frame holds the
-# backlight up and notes the level that is set in this file. If the frame
-# ends in that state (stopped, updated, crashed), that level goes back here.
+# backlight up and notes the level that is set in this file (a line raw=N).
+# If the frame ends in that state (stopped, updated, crashed), that level
+# goes back here, and the note goes once it is back.
 held="$XDG_RUNTIME_DIR/picture-frame.backlight"
 restore_backlight() {
     [ -n "$backlight" ] && [ -r "$held" ] || return 0
-    level=$(tr -cd '0-9' < "$held" | cut -c1-7)
+    level=$(sed -n 's/^raw=\([0-9]\{1,7\}\)$/\1/p' "$held" | tail -n 1)
     if [ -n "$level" ] && [ "$level" -gt 0 ]; then
-        printf '%s\n' "$level" > "$backlight/brightness" 2>/dev/null
+        printf '%s\n' "$level" > "$backlight/brightness" 2>/dev/null && : > "$held"
     fi
-    : > "$held"
 }
 
 child=

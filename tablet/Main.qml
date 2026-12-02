@@ -63,6 +63,13 @@ Window {
     // for the controls (see "floorAt"), or "": the launcher puts it back if
     // the frame ends in that state, and so does the next start.
     readonly property string heldFile: given("held")
+    // The note is a settings file of its own, because such a file is
+    // replaced as a whole on every change and never stands half written. It
+    // is made only where the launcher named a file for it, and holds one
+    // value, "raw": the backlight value that is set, 0 while nothing is held.
+    property Settings hold: null
+    Component { id: holdMaker; Settings {} }
+    property int heldRaw: 0         // what the note says
     // Photos are decoded no larger than the screen's longer side in real pixels.
     readonly property int pixelBound: Math.max(64, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio))
 
@@ -593,6 +600,8 @@ Window {
             return
         const shown = lifted ? Math.max(brightnessAt, floorAt) : brightnessAt
         brightnessRaw = Math.max(1, Math.round(brightnessMax * percentAt(shown) / 100))
+        if (lifted)
+            noteLater.restart()
         if (brightnessGap.running) {
             brightnessWaiting = true
             return
@@ -627,6 +636,7 @@ Window {
     // The veil goes on before the backlight rises and off after it has
     // fallen, so the photo never flashes.
     onWantLiftChanged: {
+        raiseTries = 0
         if (wantLift) {
             veiled = true
         } else {
@@ -672,45 +682,74 @@ Window {
     }
 
     function writeBrightness() {
-        const set = brightnessMax > 0 ? Math.max(1, Math.round(brightnessMax * percentAt(brightnessAt) / 100)) : 0
-        const held = lifted && set > 0 && brightnessRaw !== set
-        // The note is there before the held level goes out, and gone only
-        // after the level that is set is back.
-        if (held)
-            noteHeld(set)
+        const raw = brightnessRaw, set = !lifted
         const request = new XMLHttpRequest()
+        request.onreadystatechange = function() {
+            // The level that is set has gone out: once it is seen to be there, the note can go.
+            if (request.readyState === XMLHttpRequest.DONE && set && win.heldRaw !== 0)
+                win.confirmSet(raw)
+        }
         request.open("PUT", "file://" + backlightDir + "/brightness")
-        request.send(String(brightnessRaw))
-        if (!held)
-            noteHeld(0)
-    }
-    property int heldNoted: 0
-    function noteHeld(raw) {
-        if (heldFile === "" || raw === heldNoted)
-            return
-        heldNoted = raw
-        const request = new XMLHttpRequest()
-        request.open("PUT", "file://" + heldFile)
         request.send(String(raw))
+    }
+    function confirmSet(raw) {
+        readFile(backlightDir + "/brightness", function(now) {
+            if (!lifted && !wantLift && parseInt(now) === raw)
+                noteSet(0)
+        })
+    }
+    // The backlight value of the level that is set.
+    function setRaw() { return Math.max(1, Math.round(brightnessMax * percentAt(brightnessAt) / 100)) }
+    // Written at once, through setValue: a property of a settings object
+    // reaches its file only half a second after it changed.
+    function noteSet(raw) {
+        if (!hold || heldRaw === raw)
+            return
+        heldRaw = raw
+        hold.setValue("raw", raw)
+        hold.sync()
+    }
+    function notedIn(text) {
+        const found = /(^|\n)raw=(\d+)/.exec(text)
+        return found ? parseInt(found[2]) : 0
+    }
+    // The backlight rises only once the note of the set level is seen on disk.
+    property int raiseTries: 0
+    function raise() {
+        if (!hold) {                // started by hand, without the launcher: nothing to note it in
+            lifted = true
+            applyBrightness()
+            return
+        }
+        noteSet(setRaw())
+        readFile(heldFile, function(text) {
+            if (!wantLift || lifted)
+                return
+            if (notedIn(text) > 0) {
+                raiseTries = 0
+                lifted = true
+                applyBrightness()
+            } else if (raiseTries < 5) {
+                raiseTries += 1
+                liftGap.restart()
+            }
+        })
     }
     // A run that ended while the backlight was held up left a note of the
     // level that was set: that level goes back before anything is read.
     property int recovered: 0
     function recoverBrightness() {
-        if (heldFile === "" || backlightDir === "") {
-            readBrightness()
-            return
+        if (heldFile !== "" && backlightDir !== "") {
+            hold = holdMaker.createObject(win, { location: "file://" + heldFile })
+            const left = parseInt(hold.value("raw", 0))
+            heldRaw = isNaN(left) ? 0 : Math.max(0, left)
         }
-        readFile(heldFile, function(text) {
-            const raw = parseInt(text)
-            if (!isNaN(raw) && raw > 0) {
-                recovered = raw
-                brightnessRaw = raw
-                heldNoted = raw
-                writeBrightness()
-            }
-            readBrightness()
-        })
+        if (heldRaw > 0) {
+            recovered = heldRaw
+            brightnessRaw = heldRaw
+            writeBrightness()
+        }
+        readBrightness()
     }
 
     // The sync runs as its own service; a request file starts it, and its
@@ -793,14 +832,13 @@ Window {
         id: liftGap
         interval: 70
         onTriggered: {
-            if (win.wantLift) {
-                win.lifted = true
-                win.applyBrightness()
-            } else {
+            if (win.wantLift)
+                win.raise()
+            else
                 win.veiled = false
-            }
         }
     }
+    Timer { id: noteLater; interval: 250; onTriggered: if (win.lifted) win.noteSet(win.setRaw()) }
     Timer { interval: 120000; repeat: true; running: true; onTriggered: win.readFocus() }
     Timer { interval: 30000; repeat: true; running: true; onTriggered: win.checkNight() }
 
