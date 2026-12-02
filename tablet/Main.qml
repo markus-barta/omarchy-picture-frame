@@ -45,6 +45,7 @@ Window {
         property int brightnessScale: 1   // 2: the positions above are shares of the backlight (see carryOver)
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
+        property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
     }
@@ -79,7 +80,7 @@ Window {
     property int pos: 0
     property int direction: 1       // the way the last change went
     property string wanted: ""      // URL waiting to come to the front
-    property string osd: ""         // "", "bar", "settings", "motion", "hidden" or "album"
+    property string osd: ""         // "", "bar", "settings", "motion", "choice", "hidden" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
     property PhotoLayer front: layerA
@@ -120,8 +121,90 @@ Window {
             const when = dates[url]
             return when && !isNaN(when.getTime()) ? when.getTime() : Infinity
         }
-        return all.filter((url) => hidden[nameOf(url)] !== true)
-            .sort((a, b) => (taken(a) - taken(b)) || (a < b ? -1 : a > b ? 1 : 0))
+        return chosen.slice().sort((a, b) => (taken(a) - taken(b)) || (a < b ? -1 : a > b ? 1 : 0))
+    }
+
+    // ---- which photos are shown: not the ones left out, and a time range ----
+    // The range, in the settings as: "all"; "d30", "d90" the last so many
+    // days; "m12", "m24" the last so many months; "ytd" this year;
+    // "lastyear"; "thismonth" this month of any year; "onthisday" a week
+    // either side of today's date in any year; "years:2024,2025" those years.
+    property string today: Qt.formatDate(new Date(), "yyyy-MM-dd")   // changes at midnight, see dayCheck
+    function rangeTest(range, today) {
+        const now = new Date(today + "T12:00:00"), day = 86400000
+        if (range === "ytd")
+            return (when) => when.getFullYear() === now.getFullYear()
+        if (range === "lastyear")
+            return (when) => when.getFullYear() === now.getFullYear() - 1
+        if (range === "thismonth")
+            return (when) => when.getMonth() === now.getMonth()
+        if (range === "onthisday")
+            return (when) => {
+                const then = new Date(now.getFullYear(), when.getMonth(), when.getDate(), 12).getTime()
+                const apart = Math.abs(then - now.getTime()) / day
+                return Math.min(apart, 365 - apart) <= 7.5
+            }
+        if (range.startsWith("years:")) {
+            const years = range.substring(6).split(",").map((year) => parseInt(year))
+            return (when) => years.indexOf(when.getFullYear()) >= 0
+        }
+        const count = parseInt(range.substring(1))
+        if (range[0] === "d" && count > 0) {
+            const from = now.getTime() - count * day
+            return (when) => when.getTime() >= from
+        }
+        if (range[0] === "m" && count > 0) {
+            const from = new Date(now)
+            from.setMonth(from.getMonth() - count)
+            return (when) => when.getTime() >= from.getTime()
+        }
+        return null     // "all", and anything not understood
+    }
+    readonly property var notLeftOut: all.filter((url) => hidden[nameOf(url)] !== true)
+    readonly property var inRange: {
+        const test = rangeTest(prefs.range, today)
+        if (!test)
+            return notLeftOut
+        return notLeftOut.filter((url) => {
+            const when = dates[url]
+            return when && !isNaN(when.getTime()) && test(when)
+        })
+    }
+    // A range without a photo in it shows all of them, and the settings say so.
+    readonly property bool rangeEmpty: inRange.length === 0 && notLeftOut.length > 0
+    readonly property var chosen: rangeEmpty ? notLeftOut : inRange
+    onChosenChanged: arrange()
+    readonly property var albumYears: {
+        const years = []
+        for (const url of notLeftOut) {
+            const when = dates[url]
+            if (when && !isNaN(when.getTime()) && years.indexOf(when.getFullYear()) < 0)
+                years.push(when.getFullYear())
+        }
+        return years.sort((a, b) => a - b)
+    }
+    readonly property var rangeYears: prefs.range.startsWith("years:")
+        ? prefs.range.substring(6).split(",").map((year) => parseInt(year)) : []
+    function toggleYear(year) {
+        const years = rangeYears.filter((one) => one !== year)
+        if (years.length === rangeYears.length)
+            years.push(year)
+        prefs.range = years.length ? "years:" + years.sort((a, b) => a - b).join(",") : "all"
+    }
+    // What the two ranges across the years take in, for the line under the choices.
+    readonly property string rangeDetail: {
+        const now = new Date(today + "T12:00:00"), place = Qt.locale("de_AT")
+        if (prefs.range === "thismonth")
+            return ": " + now.toLocaleDateString(place, "MMMM") + " aus allen Jahren"
+        if (prefs.range === "onthisday")
+            return ": eine Woche vor und nach dem " + now.toLocaleDateString(place, "d. MMMM") + ", aus allen Jahren"
+        return ""
+    }
+    readonly property string rangeLine: {
+        const names = { all: "Alle Fotos", d30: "Letzte 30 Tage", d90: "Letzte 90 Tage", m12: "Letzte 12 Monate", m24: "Letzte 2 Jahre",
+                        ytd: "Dieses Jahr", lastyear: "Letztes Jahr", thismonth: "Dieser Monat", onthisday: "Um diesen Tag" }
+        const name = prefs.range.startsWith("years:") ? rangeYears.join(", ") : (names[prefs.range] || "Alle Fotos")
+        return name + " · " + (chosen.length === 1 ? "1 Foto" : chosen.length + " Fotos") + (rangeEmpty ? " (Zeitraum leer)" : "")
     }
 
     // The date under the photo changes with the photo by fading: out, then
@@ -144,7 +227,7 @@ Window {
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
-    property real captionRoom: osd === "settings" || osd === "motion" || osd === "hidden" ? 0 : 1
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "hidden" ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
@@ -235,7 +318,7 @@ Window {
     // photo on screen stays; in random order what was already there keeps
     // its place and new photos land somewhere behind the one on screen.
     function arrange() {
-        const visible = all.filter((url) => hidden[nameOf(url)] !== true)
+        const visible = chosen
         const current = currentUrl
         let next
         if (!prefs.shuffle) {
@@ -864,6 +947,16 @@ Window {
     Timer { id: ceiling; interval: 20000; onTriggered: win.rebuild() }
     Timer { id: advance; interval: Math.max(3, prefs.seconds) * 1000; onTriggered: win.next() }
     Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
+    // A new day moves the time range on.
+    Timer {
+        id: dayCheck
+        interval: 600000; repeat: true; running: true
+        onTriggered: {
+            const day = Qt.formatDate(new Date(), "yyyy-MM-dd")
+            if (day !== win.today)
+                win.today = day
+        }
+    }
     Timer { id: syncPoll; interval: 3000; repeat: true; onTriggered: win.readSync() }
     Timer { id: undoTimer; interval: 7000; onTriggered: win.undoUrl = "" }
     Timer {
@@ -1008,7 +1101,7 @@ Window {
             property real startY: 0
             onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
             onReleased: (mouse) => {
-                if (win.osd === "settings" || win.osd === "motion" || win.osd === "hidden") {
+                if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "hidden") {
                     win.open("")
                     return
                 }
@@ -1175,7 +1268,7 @@ Window {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
             color: "black"
-            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "hidden" ? 0.5 : 0
+            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "hidden" ? 0.5 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
@@ -1377,15 +1470,9 @@ Window {
                                 Chip { height: 38; label: "Jetzt abgleichen"; onTapped: win.requestSync() }
                             }
                             SettingRow {
-                                icon: "eye-off"; label: "Ausgeblendet"
-                                note: win.hiddenList.length === 0 ? "Keine Fotos" : win.hiddenList.length === 1 ? "1 Foto" : win.hiddenList.length + " Fotos"
-                                Chip {
-                                    visible: win.hiddenList.length > 0
-                                    width: visible ? implicitWidth : 0
-                                    height: 38
-                                    label: "Ansehen"
-                                    onTapped: win.open("hidden")
-                                }
+                                icon: "list-filter"; label: "Auswahl"
+                                note: win.rangeLine + (win.hiddenList.length ? " · " + win.hiddenList.length + " ausgeblendet" : "")
+                                Chip { height: 38; label: "Mehr"; onTapped: win.open("choice") }
                             }
                         }
                     }
@@ -1399,6 +1486,109 @@ Window {
                         action: true; warn: true
                         icon: "power"; label: "Bilderrahmen beenden"
                         onTapped: Qt.quit()
+                    }
+                }
+            }
+        }
+
+        // ---- which photos are shown ----
+        Rectangle {
+            id: choiceSheet
+            anchors.centerIn: parent
+            width: Math.min(stage.width - 48, 704)
+            height: choiceBody.height + 44
+            scale: Math.min(1, (stage.height - 32) / height)
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+            opacity: win.osd === "choice" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            MouseArea { anchors.fill: parent }
+
+            Column {
+                id: choiceBody
+                x: 24; y: 20
+                width: parent.width - 48
+                spacing: 14
+
+                Item {
+                    width: parent.width; height: 44
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Auswahl"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Row {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        spacing: 8
+                        Chip { label: "Einstellungen"; onTapped: win.open("settings") }
+                        Chip { label: "Fertig"; primary: true; onTapped: win.open("") }
+                    }
+                }
+
+                SettingsGroup {
+                    width: parent.width
+                    title: "Zeitraum"
+                    SettingRow {
+                        id: lastRow
+                        first: true
+                        icon: "calendar-range"; label: "Zuletzt"
+                        Segmented {
+                            limit: lastRow.room
+                            options: [["all", "Alle"], ["d30", "30 Tage"], ["d90", "90 Tage"], ["m12", "12 Monate"], ["m24", "2 Jahre"]]
+                            value: prefs.range
+                            onPicked: (choice) => prefs.range = choice
+                        }
+                    }
+                    SettingRow {
+                        id: calendarRow
+                        icon: "calendar-days"; label: "Kalender"
+                        Segmented {
+                            limit: calendarRow.room
+                            options: [["ytd", "Dieses Jahr"], ["lastyear", "Letztes Jahr"], ["thismonth", "Dieser Monat"], ["onthisday", "Um diesen Tag"]]
+                            value: prefs.range
+                            onPicked: (choice) => prefs.range = choice
+                        }
+                    }
+                    SettingRow {
+                        icon: "calendar"; label: "Jahre"
+                        Row {
+                            spacing: 6
+                            Repeater {
+                                model: win.albumYears
+                                Chip {
+                                    required property int modelData
+                                    height: 38
+                                    label: String(modelData)
+                                    selected: win.rangeYears.indexOf(modelData) >= 0
+                                    onTapped: win.toggleYear(modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    leftPadding: 8
+                    text: win.rangeEmpty ? "Kein Foto in diesem Zeitraum: es werden alle gezeigt."
+                        : (win.chosen.length === 1 ? "1 Foto wird gezeigt" : win.chosen.length + " Fotos werden gezeigt") + win.rangeDetail + "."
+                    color: Qt.rgba(1, 1, 1, win.rangeEmpty ? 0.86 : 0.6); font.family: "Adwaita Sans"; font.pixelSize: 14
+                }
+                SettingsGroup {
+                    width: parent.width
+                    SettingRow {
+                        first: true
+                        icon: "eye-off"; label: "Ausgeblendet"
+                        note: win.hiddenList.length === 0 ? "Keine Fotos" : win.hiddenList.length === 1 ? "1 Foto" : win.hiddenList.length + " Fotos"
+                        Chip {
+                            visible: win.hiddenList.length > 0
+                            width: visible ? implicitWidth : 0
+                            height: 38
+                            label: "Ansehen"
+                            onTapped: win.open("hidden")
+                        }
                     }
                 }
             }
@@ -1624,8 +1814,8 @@ Window {
                     }
                     Chip {
                         anchors.right: parent.right
-                        label: "Einstellungen"
-                        onTapped: win.open("settings")
+                        label: "Auswahl"
+                        onTapped: win.open("choice")
                     }
                 }
             }
