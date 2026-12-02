@@ -11,6 +11,10 @@ Videos are skipped. Photos are stored as <photoGuid>.jpg (or .png). Only files
 with such names are ever deleted, and only after a listing that returned
 photos, so a failed or empty answer never empties the folder.
 
+For the album overview of the slideshow a small square copy of every photo is
+kept in ~/.cache/picture-frame/thumbs, made with vipsthumbnail where that is
+installed. Without it the overview shows the photos themselves, more slowly.
+
 Exit status: 0 in sync, 1 the album could not be listed, 2 some downloads failed.
 """
 import argparse
@@ -19,6 +23,8 @@ import fcntl
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.error
@@ -29,6 +35,7 @@ GUID = re.compile(r"^[0-9A-Za-z-]{16,64}$")
 OURS = re.compile(r"^[0-9A-Za-z-]{16,64}\.(jpg|png)$")
 HEADERS = {"Content-Type": "text/plain", "Origin": "https://www.icloud.com", "User-Agent": "Mozilla/5.0"}
 BATCH = 25
+THUMB = 384             # the side of the small square copies, in pixels
 
 
 def say(*parts):
@@ -37,6 +44,10 @@ def say(*parts):
 
 def config_home():
     return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def cache_home():
+    return os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
 
 
 def state_home():
@@ -149,6 +160,57 @@ def kind_of(path):
     return None
 
 
+def make_thumbs(folder, thumbs):
+    """Keep a small square copy <photoGuid>.jpg of every photo in `thumbs`, and
+    none of a photo that is gone. Returns how many were made."""
+    photos = {name.rsplit(".", 1)[0]: name for name in os.listdir(folder) if OURS.match(name)}
+    os.makedirs(thumbs, exist_ok=True)
+    have = set()
+    for name in os.listdir(thumbs):
+        if not OURS.match(name):
+            continue
+        if name.rsplit(".", 1)[0] in photos:
+            have.add(name.rsplit(".", 1)[0])
+        else:
+            try:
+                os.unlink(os.path.join(thumbs, name))
+            except OSError:
+                pass
+    tool = shutil.which("vipsthumbnail")
+    todo = [photos[guid] for guid in sorted(photos) if guid not in have]
+    if not tool or not todo:
+        return 0
+    # Made in a folder beside and moved in whole, so a copy is never half there.
+    fresh = os.path.join(thumbs, "new")
+    os.makedirs(fresh, exist_ok=True)
+    made = 0
+    for start in range(0, len(todo), 20):
+        batch = todo[start:start + 20]
+        try:
+            subprocess.run([tool, "--size", "%dx%d" % (THUMB, THUMB), "--smartcrop", "centre",
+                            "-o", os.path.join(fresh, "%s.jpg[Q=82,strip]")]
+                           + [os.path.join(folder, name) for name in batch],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600,
+                           preexec_fn=lambda: os.nice(10))
+        except (OSError, subprocess.SubprocessError) as error:
+            say("small copies: %s" % error)
+            break
+        for name in batch:
+            copy = name.rsplit(".", 1)[0] + ".jpg"
+            try:
+                if os.path.getsize(os.path.join(fresh, copy)) > 0:
+                    os.replace(os.path.join(fresh, copy), os.path.join(thumbs, copy))
+                    made += 1
+            except OSError:
+                pass
+    for name in os.listdir(fresh):
+        try:
+            os.unlink(os.path.join(fresh, name))
+        except OSError:
+            pass
+    return made
+
+
 def sync(config, dry_run=False):
     token = token_of(config["album"])
     folder = os.path.expanduser(config.get("photos_dir", "~/Pictures/frame"))
@@ -223,6 +285,7 @@ def sync(config, dry_run=False):
                 os.unlink(os.path.join(folder, name))
             except OSError:
                 pass
+    result["small_copies"] = make_thumbs(folder, os.path.join(cache_home(), "picture-frame", "thumbs"))
     return result
 
 

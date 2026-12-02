@@ -500,6 +500,10 @@ Window {
             const downBy = ((driftEndZ - driftFromZ) * corner[1] + driftEndY - driftFromY) * front.height
             going = Math.max(going, Math.sqrt(acrossBy * acrossBy + downBy * downBy))
         }
+        // That way is gone through with a zoom growing by the same factor per
+        // step, so its fastest moment is faster than the way by the time.
+        if (Math.abs(driftEndZ - driftFromZ) > 0.0005)
+            going *= Math.max(1, far * Math.abs(Math.log(driftEndZ / driftFromZ)) / Math.abs(driftEndZ - driftFromZ))
         const speed = Math.max(growing, going) / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
         // A ride must look smooth. Moved with every frame the screen shows it
         // does at any speed, at the cost of drawing all the time. One so slow
@@ -821,6 +825,29 @@ Window {
         return when.toLocaleDateString(Qt.locale("de_AT"), pattern)
     }
 
+    // The small square copies of the photos the sync keeps for the album overview.
+    readonly property string thumbsUrl: StandardPaths.writableLocation(StandardPaths.GenericCacheLocation) + "/picture-frame/thumbs"
+    property var thumbs: ({})       // the names without ending that have one
+    FolderListModel {
+        id: thumbFiles
+        folder: win.thumbsUrl
+        nameFilters: ["*.jpg"]
+        showDirs: false
+        onCountChanged: thumbsSettle.restart()
+        onStatusChanged: if (status === FolderListModel.Ready) thumbsSettle.restart()
+    }
+    Timer {
+        id: thumbsSettle
+        interval: 1500
+        onTriggered: {
+            const have = {}
+            for (let i = 0; i < thumbFiles.count; i++) {
+                const name = thumbFiles.get(i, "fileName")
+                have[name.substring(0, name.lastIndexOf("."))] = true
+            }
+            win.thumbs = have
+        }
+    }
     FolderListModel {
         id: files
         folder: win.photosUrl
@@ -885,8 +912,8 @@ Window {
         rotation: prefs.rotation
         focus: true
 
-        Keys.onLeftPressed: win.osd === "album" ? albumView.go(albumView.page - 1) : win.previous()
-        Keys.onRightPressed: win.osd === "album" ? albumView.go(albumView.page + 1) : win.next()
+        Keys.onLeftPressed: win.osd === "album" ? albumView.turn(-1) : win.previous()
+        Keys.onRightPressed: win.osd === "album" ? albumView.turn(1) : win.next()
         Keys.onUpPressed: win.setBrightness(win.brightnessAt + 0.1)
         Keys.onDownPressed: win.setBrightness(win.brightnessAt - 0.1)
         Keys.onSpacePressed: win.setAuto(!prefs.auto)
@@ -895,7 +922,7 @@ Window {
         // With a keyboard attached: R turn, H leave this photo out, U show the
         // last one left out again, L the list of those, F fit or fill,
         // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness,
-        // A the album; in the album Left and Right turn the page, V changes the view, Z the size.
+        // A the album; in the album Left and Right scroll, V changes the view, Z the size.
         Keys.onPressed: (event) => {
             const cycle = (list, value) => list[(list.indexOf(value) + 1) % list.length]
             if (event.key === Qt.Key_R) prefs.rotation = (prefs.rotation + 90) % 360
@@ -1514,6 +1541,8 @@ Window {
             serif: serif.name
             view: prefs.albumView
             zoom: prefs.albumZoom
+            thumbsDir: win.thumbsUrl
+            thumbs: win.thumbs
             onViewPicked: (name) => prefs.albumView = name
             onZoomPicked: (name) => prefs.albumZoom = name
             onPicked: (url) => win.jumpTo(url)
