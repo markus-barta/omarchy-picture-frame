@@ -69,8 +69,8 @@ Item {
         return list
     }
     // What can be seen just now: the rows at the upper and the lower edge.
-    readonly property int upperRow: rows.length ? Math.max(0, list.indexAt(edge + gutter + 1, list.contentY + head.height + 8)) : -1
-    readonly property int lowerRow: rows.length ? Math.max(upperRow, list.indexAt(edge + gutter + 1, list.contentY + height - foot.height - 8)) : -1
+    readonly property int upperRow: rows.length ? Math.max(0, list.indexAt(edge + gutter + 1, list.contentY + 8)) : -1
+    readonly property int lowerRow: rows.length ? Math.max(upperRow, list.indexAt(edge + gutter + 1, list.contentY + list.height - 8)) : -1
     readonly property int yearShown: {
         // The list may still count the rows of the layout before.
         for (let i = Math.min(rows.length - 1, lowerRow); i >= 0 && i >= upperRow; i--) {
@@ -212,10 +212,13 @@ Item {
             return
         glide.stop()
         list.positionViewAtIndex(row, middle ? ListView.Center : ListView.Beginning)
+        // A little air above a row brought to the upper edge, where there is a row above it.
+        if (!middle)
+            list.contentY = Math.max(list.originY - list.topMargin, list.contentY - list.topMargin)
     }
     // By most of what is in view up (-1) or down (1), for the keys.
     function turn(by) {
-        const reach = Math.max(tile, height - head.height - foot.height - tile)
+        const reach = Math.max(tile, list.height - tile)
         const least = list.originY - list.topMargin
         const most = Math.max(least, list.originY + list.contentHeight - list.height + list.bottomMargin)
         glide.to = Math.max(least, Math.min(most, list.contentY + by * reach))
@@ -262,10 +265,12 @@ Item {
 
     ListView {
         id: list
-        anchors.fill: parent
-        // The rows run under the head and the foot, which lie over them.
-        topMargin: head.height + 6
-        bottomMargin: foot.height + 6
+        // Between the head and the foot. A row that is partly out of it runs
+        // under them: they are opaque and lie over the list, so nothing has
+        // to be cut.
+        anchors { left: parent.left; right: parent.right; top: head.bottom; bottom: foot.top }
+        topMargin: 6
+        bottomMargin: 6
         model: album.rows
         reuseItems: true
         // Rows are made ready well ahead, so no picture is read as it comes into view.
@@ -395,9 +400,9 @@ Item {
     Rectangle {
         visible: list.visibleArea.heightRatio < 1
         x: parent.width - 7
-        y: head.height + 6 + list.visibleArea.yPosition * (parent.height - head.height - foot.height - 12)
+        y: list.y + 6 + list.visibleArea.yPosition * (list.height - 12)
         width: 3; radius: 1.5
-        height: Math.max(28, list.visibleArea.heightRatio * (parent.height - head.height - foot.height - 12))
+        height: Math.max(28, list.visibleArea.heightRatio * (list.height - 12))
         color: Qt.rgba(1, 1, 1, 0.42)
         opacity: list.moving || glide.running ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 300 } }
