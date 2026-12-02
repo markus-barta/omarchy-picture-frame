@@ -80,7 +80,7 @@ Window {
     property int pos: 0
     property int direction: 1       // the way the last change went
     property string wanted: ""      // URL waiting to come to the front
-    property string osd: ""         // "", "bar", "settings", "motion", "choice", "hidden" or "album"
+    property string osd: ""         // "", "bar", "settings", "motion", "choice", "versions", "hidden" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
     property PhotoLayer front: layerA
@@ -160,8 +160,10 @@ Window {
             return (when) => when.getTime() >= from
         }
         if (range[0] === "m" && count > 0) {
-            const from = new Date(now)
-            from.setMonth(from.getMonth() - count)
+            // The same day so many months ago, or the last day of that month
+            // where it has no such day (from a 29 February, a 31st).
+            const from = new Date(now.getFullYear(), now.getMonth() - count, 1, 12)
+            from.setDate(Math.min(now.getDate(), new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()))
             return (when) => when.getTime() >= from.getTime()
         }
         return null     // "all", and anything not understood
@@ -243,12 +245,13 @@ Window {
     }
     Behavior on captionShown { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
     // Under the settings and the list of photos left out the date steps away: it would show at their edge.
-    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "hidden" ? 0 : 1
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
         readBattery()
+        readVersion()
         carryOver()
         readBrightness()
         readFocus()
@@ -931,6 +934,36 @@ Window {
         return when.toLocaleDateString(Qt.locale("de_AT"), pattern)
     }
 
+    // ---- which release this is, and what each release brought ----
+    // Three files that come with the app (see tools/release.py): the release
+    // in force, the history to show, and how a version is drawn.
+    property var versionNotes: []       // newest first: { version, date, headline, items: [{ label, text }] }
+    property string versionNow: ""
+    property var versionDisplay: null
+    function readVersion() {
+        const take = function(name, then) {
+            const request = new XMLHttpRequest()
+            request.onreadystatechange = function() {
+                if (request.readyState !== XMLHttpRequest.DONE)
+                    return
+                try {
+                    then(JSON.parse(request.responseText))
+                } catch (error) {
+                    // A copy of the app without these files shows no version.
+                }
+            }
+            request.open("GET", Qt.resolvedUrl("version/" + name))
+            request.send()
+        }
+        take("release.json", function(release) { versionNow = String(release.version || "") })
+        take("notes.json", function(notes) { versionNotes = Array.isArray(notes) ? notes : [] })
+        take("calendar-version-display.json", function(display) { versionDisplay = display })
+    }
+    // Text from a file, safe to stand in styled text.
+    function plain(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
     // The small square copies of the photos the sync keeps for the album overview.
     readonly property string thumbsUrl: StandardPaths.writableLocation(StandardPaths.GenericCacheLocation) + "/picture-frame/thumbs"
     property var thumbs: ({})       // the names without ending that have one
@@ -1128,7 +1161,7 @@ Window {
             property real startY: 0
             onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
             onReleased: (mouse) => {
-                if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "hidden") {
+                if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden") {
                     win.open("")
                     return
                 }
@@ -1295,7 +1328,7 @@ Window {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
             color: "black"
-            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "hidden" ? 0.5 : 0
+            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden" ? 0.5 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
@@ -1513,6 +1546,148 @@ Window {
                         action: true; warn: true
                         icon: "power"; label: "Bilderrahmen beenden"
                         onTapped: Qt.quit()
+                    }
+                }
+                // What is installed: the name of the newest release, and its
+                // version in small. A tap shows what each release brought.
+                Item {
+                    visible: win.versionNow !== ""
+                    width: body.width; height: 20
+                    Row {
+                        x: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 10
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.versionNotes.length ? win.versionNotes[0].headline : "Bilderrahmen"
+                            color: Qt.rgba(1, 1, 1, 0.6)
+                            font.family: "Adwaita Sans"; font.pixelSize: 13
+                        }
+                        VersionStamp {
+                            anchors.verticalCenter: parent.verticalCenter
+                            version: win.versionNow
+                            display: win.versionDisplay
+                            size: 11
+                            opacity: 0.8
+                        }
+                    }
+                    MouseArea {
+                        anchors { fill: parent; topMargin: -10; bottomMargin: -12 }
+                        onClicked: win.open("versions")
+                    }
+                }
+            }
+        }
+
+        // ---- what each release brought ----
+        Rectangle {
+            id: versionsSheet
+            readonly property real room: stage.height - 48 - 44 - 44 - 14
+            anchors.centerIn: parent
+            width: Math.min(stage.width - 48, 704)
+            height: versionsBody.height + 44
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+            opacity: win.osd === "versions" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            MouseArea { anchors.fill: parent }
+
+            Column {
+                id: versionsBody
+                x: 24; y: 20
+                width: parent.width - 48
+                spacing: 14
+
+                Item {
+                    width: parent.width; height: 44
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Versionen"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Row {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        spacing: 8
+                        Chip { label: "Einstellungen"; onTapped: win.open("settings") }
+                        Chip { label: "Fertig"; primary: true; onTapped: win.open("") }
+                    }
+                }
+                // The releases, newest first; a list to scroll where they do not all fit.
+                Item {
+                    id: versionsWindow
+                    readonly property bool scrolls: versionsList.height > versionsSheet.room
+                    width: parent.width
+                    height: Math.min(versionsList.height, versionsSheet.room)
+                    clip: scrolls
+                    // Cutting needs a texture of its own on a turned stage.
+                    layer.enabled: scrolls && versionsSheet.visible
+                    Flickable {
+                        anchors.fill: parent
+                        contentHeight: versionsList.height
+                        interactive: versionsWindow.scrolls
+                        boundsBehavior: Flickable.StopAtBounds
+                        Column {
+                            id: versionsList
+                            width: versionsWindow.width
+                            spacing: 12
+                            Repeater {
+                                model: win.osd === "versions" ? win.versionNotes : []
+                                Rectangle {
+                                    id: entry
+                                    required property var modelData
+                                    width: versionsList.width; height: entryBody.height + 28
+                                    radius: 18
+                                    color: Qt.rgba(1, 1, 1, 0.055)
+                                    border { width: 1; color: Qt.rgba(1, 1, 1, 0.07) }
+                                    Column {
+                                        id: entryBody
+                                        x: 16; y: 14
+                                        width: parent.width - 32
+                                        spacing: 6
+                                        Text {
+                                            width: parent.width
+                                            text: entry.modelData.headline
+                                            wrapMode: Text.WordWrap
+                                            color: "#FFFFFF"
+                                            font.family: serif.name; font.pixelSize: 23; font.italic: true; font.weight: Font.Medium
+                                        }
+                                        Row {
+                                            spacing: 10
+                                            Text {
+                                                text: entry.modelData.date
+                                                color: Qt.rgba(1, 1, 1, 0.6)
+                                                font.family: "Adwaita Sans"; font.pixelSize: 13
+                                            }
+                                            VersionStamp {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                version: entry.modelData.version
+                                                display: win.versionDisplay
+                                                size: 11
+                                                opacity: 0.8
+                                            }
+                                        }
+                                        Item { width: 1; height: 2 }
+                                        Repeater {
+                                            model: entry.modelData.items
+                                            Text {
+                                                required property var modelData
+                                                width: entryBody.width
+                                                textFormat: Text.StyledText
+                                                text: "<b>" + win.plain(modelData.label) + "</b>&nbsp;&nbsp;" + win.plain(modelData.text)
+                                                wrapMode: Text.WordWrap
+                                                lineHeight: 1.15
+                                                color: Qt.rgba(1, 1, 1, 0.86)
+                                                font.family: "Adwaita Sans"; font.pixelSize: 14
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

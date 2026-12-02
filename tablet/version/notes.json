@@ -1,0 +1,32 @@
+[
+  {
+    "version": "261202104754.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "2. Dezember 2026",
+    "kind": "feature",
+    "headline": "Mehr Bewegung, mehr Überblick",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ken Burns",
+        "text": "Die langsame Fahrt geht bei erkannten Gesichtern zu den Augen, läuft ohne Ruckeln und lässt sich in Stärke, Ziel, Richtung und Dauer einstellen."
+      },
+      {
+        "label": "Übersicht",
+        "text": "Die Fotos der aktuellen Auswahl als flüssig scrollende Liste, in drei Ansichten und drei Größen; ein Tipp springt zum Foto."
+      },
+      {
+        "label": "Zeitraum",
+        "text": "Der Rahmen zeigt auf Wunsch nur die letzten Wochen, einzelne Jahre oder die Tage um das heutige Datum aus allen Jahren."
+      },
+      {
+        "label": "Einstellungen",
+        "text": "Übersichtliche Karten mit Symbolen; die Bedienelemente bleiben sichtbar, auch wenn das Foto sehr dunkel eingestellt ist."
+      },
+      {
+        "label": "Versionen",
+        "text": "Unten in den Einstellungen steht, welche Version läuft; ein Tipp zeigt, was jede Version gebracht hat."
+      }
+    ]
+  }
+]

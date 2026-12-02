@@ -1,0 +1,51 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261202104754.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-02T10:47:54Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "More motion, a better overview",
+  "headline_de": "Mehr Bewegung, mehr Überblick",
+  "items": [
+    {
+      "pill_en": "Ken Burns",
+      "pill_de": "Ken Burns",
+      "benefit_en": "The slow zoom rides towards the eyes when faces are detected, runs without jerks, and its strength, target, direction and duration can be set.",
+      "benefit_de": "Die langsame Fahrt geht bei erkannten Gesichtern zu den Augen, läuft ohne Ruckeln und lässt sich in Stärke, Ziel, Richtung und Dauer einstellen.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Overview",
+      "pill_de": "Übersicht",
+      "benefit_en": "The photos of the current selection as one smoothly scrolling list, in three views and three sizes; a tap goes to the photo.",
+      "benefit_de": "Die Fotos der aktuellen Auswahl als flüssig scrollende Liste, in drei Ansichten und drei Größen; ein Tipp springt zum Foto.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Time range",
+      "pill_de": "Zeitraum",
+      "benefit_en": "The frame can show only the last weeks, single years, or the days around today's date from every year.",
+      "benefit_de": "Der Rahmen zeigt auf Wunsch nur die letzten Wochen, einzelne Jahre oder die Tage um das heutige Datum aus allen Jahren.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Settings",
+      "pill_de": "Einstellungen",
+      "benefit_en": "Clear cards with icons; the controls stay visible however dark the photo is set.",
+      "benefit_de": "Übersichtliche Karten mit Symbolen; die Bedienelemente bleiben sichtbar, auch wenn das Foto sehr dunkel eingestellt ist.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Versions",
+      "pill_de": "Versionen",
+      "benefit_en": "The foot of the settings says which version runs; a tap shows what each version brought.",
+      "benefit_de": "Unten in den Einstellungen steht, welche Version läuft; ein Tipp zeigt, was jede Version gebracht hat.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
