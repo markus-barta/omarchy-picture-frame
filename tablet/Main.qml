@@ -609,6 +609,16 @@ Window {
     // Pixel values scale with a power of the light they give, hence the root.
     readonly property real veil: veiled && brightnessAt < floorAt
         ? 1 - Math.pow(percentAt(brightnessAt) / percentAt(floorAt), 1 / 2.2) : 0
+    // Quitting from the controls hands the screen back at the brightness that
+    // is set, not at the one held for them: the next start reads it from there.
+    function leave() {
+        if (!lifted && !veiled) {
+            Qt.quit()
+            return
+        }
+        osd = ""
+        leaveGap.start()
+    }
     // The veil goes on before the backlight rises and off after it has
     // fallen, so the photo never flashes.
     onWantLiftChanged: {
@@ -737,6 +747,7 @@ Window {
         onTriggered: if (win.brightnessWaiting) { win.brightnessWaiting = false; win.writeBrightness(); start() }
     }
     Timer { id: drifter; interval: 80; repeat: true; onTriggered: win.driftStep() }
+    Timer { id: leaveGap; interval: 400; onTriggered: Qt.quit() }
     Timer {
         id: liftGap
         interval: 70
@@ -779,7 +790,7 @@ Window {
                 font.family: "Adwaita Sans"; font.pixelSize: 16
             }
         }
-        MouseArea { id: quitPress; anchors.fill: parent; onClicked: Qt.quit() }
+        MouseArea { id: quitPress; anchors.fill: parent; onClicked: win.leave() }
     }
 
     // ---- the stage, turned as a whole ----
@@ -983,7 +994,7 @@ Window {
                     RoundButton { size: 84; kind: "album"; onActivated: win.open("album") }
                     RoundButton { size: 84; kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
                     RoundButton { size: 84; kind: "settings"; onActivated: win.open("settings") }
-                    RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
+                    RoundButton { size: 84; kind: "quit"; onActivated: win.leave() }
                 }
             }
             // Under the controls and quieter than them: where you are in the
