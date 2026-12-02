@@ -70,6 +70,14 @@ Item {
         Rectangle { x: 23.8; y: 12; width: 2.2; height: 4; radius: 1; color: glyph.ink }
         Rectangle { x: 5.2; y: 11.2; width: 15.1 * Math.max(0, Math.min(1, glyph.level)); height: 5.6; radius: 1.2; color: glyph.ink }
     }
+    // Four small pictures: the album.
+    Item {
+        visible: glyph.kind === "album"; anchors.fill: parent
+        Rectangle { x: 5; y: 5; width: 7.6; height: 7.6; radius: 1.6; color: "transparent"; border { width: 1.9; color: glyph.ink } }
+        Rectangle { x: 15.4; y: 5; width: 7.6; height: 7.6; radius: 1.6; color: "transparent"; border { width: 1.9; color: glyph.ink } }
+        Rectangle { x: 5; y: 15.4; width: 7.6; height: 7.6; radius: 1.6; color: "transparent"; border { width: 1.9; color: glyph.ink } }
+        Rectangle { x: 15.4; y: 15.4; width: 7.6; height: 7.6; radius: 1.6; color: "transparent"; border { width: 1.9; color: glyph.ink } }
+    }
     // Three sliders: the settings.
     Shape {
         visible: glyph.kind === "settings"; anchors.fill: parent
