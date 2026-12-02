@@ -484,17 +484,24 @@ class Client:
         done = self.app["done"] if self.app else []
         known = {command["id"] for command in self.pending}
         now = clock()
+        # A command's time counts from its first arrival, whatever copy comes
+        # later: the arrival of every command of the answer is noted first,
+        # before any of them is taken into the inbox.
+        for command in fetched:
+            ident = command["id"]
+            if ident in self.first or ident in known or ident in done or ident in self.finished:
+                continue
+            if len(self.first) >= MOST_REMEMBERED:
+                break       # no room to note it: it is not taken in below, and comes again
+            self.first[ident] = command["arrived"]
+            self.unsaved = True
         for command in fetched:
             # A server hands a command out until it hears it was done. One that
             # was in the inbox before does not get in again, also after a restart.
             if command["id"] in known or command["id"] in done or command["id"] in self.finished:
                 continue
-            # Its time counts from its first arrival, whatever copy this is.
             if command["id"] not in self.first:
-                if len(self.first) >= MOST_REMEMBERED:
-                    break
-                self.first[command["id"]] = command["arrived"]
-                self.unsaved = True
+                break
             end = self.first[command["id"]] + COMMAND_LIFE
             if end <= now:
                 # Its time ran out before it got into the inbox (the tablet
@@ -699,8 +706,12 @@ class Client:
             self.fine("commands")
             # A server that answers at once is not asked in a tight loop.
             pause = 1.0 if clock() - asked < 1.0 else 0.0
-            arrived, took = clock(), awake() - asked_awake
-            if (arrived - asked) - took > SLEPT or took > 2 * ASK_PATIENCE:
+            # The awake clock is read before the boot clock, and the deadline
+            # by a second awake reading after it: time lost between two
+            # readings can only make a sleep look longer and an answer later.
+            took = awake() - asked_awake
+            arrived = clock()
+            if (arrived - asked) - took > SLEPT or awake() - asked_awake > 2 * ASK_PATIENCE:
                 # The tablet slept while the answer was on its way, or the
                 # answer came later than the question's deadline allows (it
                 # won a race with that deadline): what is still good comes again.
