@@ -73,11 +73,11 @@ if address == "none":
         pass
 elif address:
     handle = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(handle, 0o600)
-        os.write(handle, (json.dumps({"url": address}, indent=1) + "\n").encode("ascii"))
-    finally:
-        os.close(handle)
+    os.fchmod(handle, 0o600)
+    with os.fdopen(handle, "w", encoding="ascii") as written:    # every byte, or an error
+        written.write(json.dumps({"url": address}, indent=1) + "\n")
+        written.flush()
+        os.fsync(written.fileno())
     os.replace(path + ".new", path)
     print("remote: server named; the frame asks to be let in, its code stands at the foot of its settings")
 REMOTE

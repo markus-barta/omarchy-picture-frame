@@ -90,6 +90,18 @@ TOKEN = re.compile(r"[\x21-\x7e]{1,512}")           # nothing that could break a
 CODE = re.compile(r"[0-9]{6}")
 
 
+def clock():
+    """Seconds since the tablet started, the time it was asleep included: a
+    command's twenty seconds pass while the tablet sleeps too. The same clock
+    as the first number in /proc/uptime, which the slideshow reads. (Where
+    there is no such clock, as on a Mac running the tests, one that does not
+    jump.)"""
+    return time.clock_gettime(BOOTTIME) if BOOTTIME is not None else time.monotonic()
+
+
+BOOTTIME = getattr(time, "CLOCK_BOOTTIME", None)
+
+
 def home_of(variable, fallback):
     return os.environ.get(variable) or os.path.expanduser(fallback)
 
@@ -377,7 +389,7 @@ class Client:
     def grumble(self, what, error):
         """Say what is wrong, once per kind of trouble and then every ten minutes."""
         text = reason(error)
-        now = time.monotonic()
+        now = clock()
         with self.lock:
             last = self.grumbled.get(what)
             if last is not None and last[0] == text and now - last[1] < 600:
@@ -416,14 +428,14 @@ class Client:
 
     def finish(self, ident):
         """This command does not get in again while the server may still hand it out."""
-        self.finished[ident] = time.monotonic() + REMEMBER
+        self.finished[ident] = clock() + REMEMBER
 
     def expire(self):
         """Out of the inbox: commands the slideshow has done, and those whose
         time is up. Out of what is remembered as finished: what the server can
         no longer hand out."""
         done = self.app["done"] if self.app else []
-        now = time.monotonic()
+        now = clock()
         for ident in [ident for ident, until in self.finished.items() if until <= now]:
             del self.finished[ident]        # the next write of client.json leaves it out
         left = [command for command in self.pending if command["id"] not in done and now < command["end"]]
@@ -450,7 +462,7 @@ class Client:
                 # finished: it is not taken in and not written down, and the
                 # server hands it out again while it is good.
                 break
-            self.pending.append(dict(command, end=time.monotonic() + COMMAND_LIFE))
+            self.pending.append(dict(command, end=clock() + COMMAND_LIFE))
             known.add(command["id"])
             self.dirty = True
 
@@ -472,7 +484,8 @@ class Client:
                 "form": 3,
                 "for": self.identity,
                 "seq": self.seq + 1,
-                "commands": [{name: command[name] for name in ("id", "name", "args") if name in command}
+                "commands": [dict({name: command[name] for name in ("id", "name", "args") if name in command},
+                                  by=round(command["end"], 3))
                              for command in self.pending],
                 "pair": code,
             })
@@ -500,7 +513,7 @@ class Client:
         self.awaiting = False       # only here: the next report is prepared on what this one settled
         if answer is None:
             return
-        self.told, self.told_at = told, time.monotonic()
+        self.told, self.told_at = told, clock()
         form = whole(answer.get("api"))
         if form is not None and form > 1:
             self.grumble("server", Trouble("the server speaks a newer form (api %d) than this client knows" % form))
@@ -523,7 +536,7 @@ class Client:
             "done": app["done"],
             "ignored": app["ignored"],
         }
-        since = time.monotonic() - self.told_at
+        since = clock() - self.told_at
         if self.told is not None and since < SAY_AGAIN:
             if view == self.told:
                 return
@@ -595,7 +608,7 @@ class Client:
         while True:
             self.wake.wait(0.5)
             self.wake.clear()
-            if time.monotonic() < again:
+            if clock() < again:
                 continue
             with self.lock:
                 view, self.outgoing = self.outgoing, None
@@ -613,7 +626,7 @@ class Client:
                     # The server does not know this frame (any more): asked again
                     # now and then, no more. To pair anew, name the server again at install.
                     pause = LONGEST_PAUSE
-                again = time.monotonic() + pause
+                again = clock() + pause
             finally:
                 # run() hears how it went, and prepares the next report on that.
                 with self.lock:
@@ -626,7 +639,7 @@ class Client:
         while True:
             if pause:
                 time.sleep(pause)
-            asked = time.monotonic()
+            asked = clock()
             try:
                 answer = self.wire.commands()
             except Exception as error:
@@ -637,7 +650,7 @@ class Client:
                 continue
             self.fine("commands")
             # A server that answers at once is not asked in a tight loop.
-            pause = 1.0 if time.monotonic() - asked < 1.0 else 0.0
+            pause = 1.0 if clock() - asked < 1.0 else 0.0
             fresh = plain_commands(answer.get("commands"))
             if fresh:
                 # The server hands out every command it has not heard of as
@@ -667,19 +680,26 @@ def keep(url, token, code):
     text = json.dumps(data, ensure_ascii=True, indent=1) + "\n"
     beside = "%s.new.%d" % (CONFIG, os.getpid())
     handle = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(handle, 0o600)
-        os.write(handle, text.encode("ascii"))
-    finally:
-        os.close(handle)
+    os.fchmod(handle, 0o600)
+    # A file object writes every byte or fails, and so does its closing: only
+    # a whole file is moved in.
+    with os.fdopen(handle, "w", encoding="ascii") as written:
+        written.write(text)
+        written.flush()
+        os.fsync(written.fileno())
     os.replace(beside, CONFIG)
 
 
 def main():
+    if not os.path.exists(CONFIG):
+        say("not set up (%s is not there): nothing to do" % CONFIG)
+        return 0
     config = read_json(CONFIG)
     if config is None:
-        say("not set up (%s is not there or holds no settings): nothing to do" % CONFIG)
-        return 0
+        # There, but not readable as settings: not taken for "no server", so
+        # that systemd tries again and the log says why.
+        say("cannot read %s as settings; trying again" % CONFIG)
+        return 1
     url, token, code = config.get("url"), config.get("token"), config.get("code")
     parts = urllib.parse.urlsplit(url) if isinstance(url, str) and url.isprintable() and " " not in url else None
     try:
