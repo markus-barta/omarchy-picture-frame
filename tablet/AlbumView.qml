@@ -52,23 +52,33 @@ Item {
     // photo { url, year } or the box of a month { url: "", year, first, short }.
     readonly property var pages: build(urls, dates, view, columns, tile, room, rowsFit)
     readonly property var shown: pages.length ? pages[Math.min(page, pages.length - 1)] : []
-    // The page every year begins on, for the row of years at the foot.
+    // The page every year begins on, for the row of years at the foot. A row
+    // of pictures can hold the end of one year and the start of the next.
     readonly property var years: {
         const list = []
+        const seen = {}
         for (let i = 0; i < pages.length; i++) {
             for (const row of pages[i]) {
-                if (row.year > 0 && (!list.length || list[list.length - 1].year < row.year))
-                    list.push({ year: row.year, page: i })
+                const found = row.kind === "head" ? [row.year] : row.cells.map((cell) => cell.year)
+                for (const year of found) {
+                    if (year > 0 && seen[year] !== true) {
+                        seen[year] = true
+                        list.push({ year: year, page: i })
+                    }
+                }
             }
         }
         return list
     }
+    // The latest year on the page: the one a tap on a year has just gone to.
     readonly property int yearShown: {
+        let latest = 0
         for (const row of shown) {
-            if (row.year > 0)
-                return row.year
+            latest = Math.max(latest, row.year)
+            for (const cell of row.cells)
+                latest = Math.max(latest, cell.year)
         }
-        return 0
+        return latest
     }
     // What the page spans, as "AUG – OKT 2025".
     readonly property string span: {
@@ -441,6 +451,31 @@ Item {
         id: foot
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 70
+
+        // The years stand in the middle, so each side takes what the wider
+        // one needs. Where not all years fit beside the span, the span gives
+        // way; where they still do not fit, the ones around the page show.
+        readonly property real yearWidth: 68
+        readonly property real yearGap: 8
+        readonly property real arrow: backward.width + 22
+        readonly property real pageSide: arrow + count.implicitWidth
+        readonly property real roomPlain: width - 2 * Math.max(arrow, pageSide)
+        readonly property real roomWithSpan: width - 2 * Math.max(arrow + span.implicitWidth, pageSide)
+        function taken(count) { return count * yearWidth + Math.max(0, count - 1) * yearGap }
+        readonly property bool spanFits: taken(album.years.length) <= roomWithSpan
+        readonly property int most: Math.max(1, Math.floor(((spanFits ? roomWithSpan : roomPlain) + yearGap) / (yearWidth + yearGap)))
+        readonly property var yearsShown: {
+            const all = album.years
+            if (all.length <= most)
+                return all
+            let at = 0
+            for (let i = 0; i < all.length; i++) {
+                if (all[i].year <= album.yearShown)
+                    at = i
+            }
+            const first = Math.max(0, Math.min(all.length - most, at - Math.floor(most / 2)))
+            return all.slice(first, first + most)
+        }
         Rectangle {
             anchors { left: parent.left; right: parent.right; top: parent.top }
             height: 1
@@ -454,6 +489,8 @@ Item {
             onActivated: album.go(album.page - 1)
         }
         Text {
+            id: span
+            visible: foot.spanFits
             anchors { left: backward.right; leftMargin: 4; verticalCenter: parent.verticalCenter }
             text: album.span
             color: Qt.rgba(1, 1, 1, 0.6)
@@ -461,11 +498,12 @@ Item {
         }
         Row {
             anchors.centerIn: parent
-            spacing: 8
+            spacing: foot.yearGap
             Repeater {
-                model: album.years
+                model: foot.yearsShown
                 Chip {
                     required property var modelData
+                    width: foot.yearWidth
                     label: String(modelData.year)
                     selected: modelData.year === album.yearShown
                     onTapped: album.go(modelData.page)
@@ -473,6 +511,7 @@ Item {
             }
         }
         Text {
+            id: count
             anchors { right: forward.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
             text: album.pages.length ? (album.page + 1) + " / " + album.pages.length : ""
             color: Qt.rgba(1, 1, 1, 0.56)
