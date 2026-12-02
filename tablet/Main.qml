@@ -46,6 +46,7 @@ Window {
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
+        property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
     }
@@ -233,7 +234,45 @@ Window {
     // The photo on screen, or the one coming once its change has begun: a
     // photo that is still being read does not bring its date ahead of itself.
     property string shownUrl: ""
-    readonly property string captionWanted: dateText(shownUrl)
+    readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
+
+    // ---- names on photos ----
+    // The names that can be set come from the launcher (they are kept in the
+    // config on the tablet, see install.sh --names). Which photo has which is
+    // kept in the settings. In the bar a tap on a name sets it on the photo
+    // on screen, a second takes it off; beside the date stand the names set.
+    readonly property var names: given("names").split(",").map((name) => name.trim()).filter((name) => name !== "").slice(0, 6)
+    property var tags: ({})
+    function stemOf(url) {
+        const name = nameOf(url), dot = name.lastIndexOf(".")
+        return dot > 0 ? name.substring(0, dot) : name
+    }
+    // The names on a photo, in the order they were given at install.
+    function namesOf(url) {
+        const set = url === "" ? undefined : tags[stemOf(url)]
+        return Array.isArray(set) ? names.filter((name) => set.indexOf(name) >= 0) : []
+    }
+    function namesText(url) {
+        const set = namesOf(url)
+        return set.length < 2 ? set.join("") : set.slice(0, -1).join(", ") + " & " + set[set.length - 1]
+    }
+    function toggleName(name) {
+        if (shownUrl === "" || names.indexOf(name) < 0)
+            return
+        const stem = stemOf(shownUrl), next = Object.assign({}, tags)
+        const set = Array.isArray(next[stem]) ? next[stem].slice() : []
+        const at = set.indexOf(name)
+        if (at >= 0)
+            set.splice(at, 1)
+        else
+            set.push(name)
+        if (set.length)
+            next[stem] = set
+        else
+            delete next[stem]
+        tags = next
+        prefs.tags = JSON.stringify(next)
+    }
     onCaptionWantedChanged: {
         if (captionText === "" || captionShown === 0) {
             captionText = captionWanted
@@ -255,6 +294,12 @@ Window {
         carryOver()
         readBrightness()
         readFocus()
+        try {
+            const kept = JSON.parse(prefs.tags)
+            tags = kept && typeof kept === "object" && !Array.isArray(kept) ? kept : ({})
+        } catch (error) {
+            tags = ({})
+        }
         try {
             const names = JSON.parse(prefs.hidden), set = {}
             for (const name of names) set[name] = true
@@ -1237,14 +1282,39 @@ Window {
         Item {
             id: bar
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 22 }
-            width: pill.width; height: pill.height + (note.visible ? note.height + 10 : 0)
+            width: pill.width; height: (naming.visible ? naming.height + 10 : 0) + pill.height + (note.visible ? note.height + 10 : 0)
             opacity: win.osd === "bar" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
+            // The names: a tap sets one on the photo on screen, a second takes it off.
+            Rectangle {
+                id: naming
+                visible: win.names.length > 0 && win.shownUrl !== ""
+                anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
+                width: namingRow.width + 32; height: 58; radius: 29
+                color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
+                border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
+                MouseArea { anchors.fill: parent }   // taps on it never reach the photo
+                Row {
+                    id: namingRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Glyph { kind: "tag"; size: 22; opacity: 0.72; anchors.verticalCenter: parent.verticalCenter }
+                    Repeater {
+                        model: win.names
+                        Chip {
+                            required property string modelData
+                            label: modelData
+                            selected: win.namesOf(win.shownUrl).indexOf(modelData) >= 0
+                            onTapped: { win.toggleName(modelData); win.touched() }
+                        }
+                    }
+                }
+            }
             Rectangle {
                 id: pill
-                anchors.top: parent.top
+                anchors { top: parent.top; topMargin: naming.visible ? naming.height + 10 : 0 }
                 width: row.width + 24; height: 96; radius: 48
                 color: Qt.rgba(0.07, 0.07, 0.08, 0.8)
                 border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
