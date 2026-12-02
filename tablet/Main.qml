@@ -583,6 +583,10 @@ Window {
             const downBy = ((driftEndZ - driftFromZ) * corner[1] + driftEndY - driftFromY) * front.height
             going = Math.max(going, Math.sqrt(acrossBy * acrossBy + downBy * downBy))
         }
+        // That way is gone through with a zoom growing by the same factor per
+        // step, so its fastest moment is faster than the way by the time.
+        if (Math.abs(driftEndZ - driftFromZ) > 0.0005)
+            going *= Math.max(1, far * Math.abs(Math.log(driftEndZ / driftFromZ)) / Math.abs(driftEndZ - driftFromZ))
         const speed = Math.max(growing, going) / (driftLasts / 1000) * (prefs.motionEase ? 1.5 : 1) * Screen.devicePixelRatio
         // A ride must look smooth. Moved with every frame the screen shows it
         // does at any speed, at the cost of drawing all the time. One so slow
