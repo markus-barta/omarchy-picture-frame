@@ -242,11 +242,16 @@ file for its owner only. Naming the server again starts a new pairing.
 - **Commands**: next, previous, pause, resume. They act within about a second.
   A command is good for twenty seconds; one the frame could not take in that
   time is dropped, not made up for later.
-- **Which side wins**: every setting has the value that was set last, at the
-  frame or at the server. A setting that someone changed at the frame is not
-  overwritten by an older change from the server; it goes up, and the server
-  settles it. At the first contact the frame's own settings are sent up; a
-  server's defaults do not replace them.
+- **Which side wins** is settled by the server, by its count of changes, not by
+  clocks. A setting changed at the frame goes up with the count it was made
+  on, and the server takes it unless it has changed that same setting itself
+  since that count; then the server's value stands and comes back to the
+  frame. While both are connected this is "the last change wins". After a time
+  without connection it can differ: a change made at the server during that
+  time wins over a change made at the frame for the same setting, also when
+  the one at the frame was the later of the two. Settings changed on one side
+  only are never lost. At the first contact the frame's own settings are sent
+  up; a server's defaults do not replace them.
 - **What leaves the tablet**: the file name of the photo on screen and the day
   it was taken, the place in the show, playing or paused, the settings, the
   battery and the release. Not the album link, and no names of people.

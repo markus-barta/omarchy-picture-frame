@@ -43,6 +43,10 @@ EOF
 # The server to fetch settings and commands from. Naming it (again) starts a
 # new pairing: the frame makes up a token of its own and shows a code to
 # compare at the server; nothing of an earlier pairing is kept.
+# The client writes that file too (its token, at its first start and when the
+# server accepts it), so it is stopped before the file is touched, and started
+# again further down.
+systemctl --user stop picture-frame-remote.service 2>/dev/null || true
 python3 - "$config_dir/remote.json" "$remote" <<'REMOTE'
 import json, os, sys, urllib.parse
 path, address = sys.argv[1], sys.argv[2].strip()
