@@ -22,7 +22,8 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
 The names set on a photo stand beside its date ("Mai 2026 · Anna & Ben"), or
-alone where the date is off. They are kept on the tablet only.
+alone where the date is off. There can be six names, of up to 24 characters
+each. They are kept on the tablet only.
 
 The rail reads in percent of the backlight, full at the top. The controls stay
 visible however dark you set the photo: the backlight never goes below 55 %.

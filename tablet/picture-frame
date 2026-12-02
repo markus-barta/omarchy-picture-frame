@@ -55,7 +55,7 @@ try:
     names = json.load(open(sys.argv[1])).get("names", [])
 except (OSError, ValueError):
     names = []
-print(",".join(str(name).replace(",", " ").strip() for name in names if str(name).strip()))' "$config")
+print(",".join(" ".join(str(name).replace(",", " ").split()) for name in names if str(name).strip()))' "$config")
 
 # Omarchy sleeps when idle unless its stay-awake mark is set. Set it for the
 # time the frame runs and take it away again only if the frame set it.

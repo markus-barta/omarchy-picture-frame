@@ -241,7 +241,19 @@ Window {
     // config on the tablet, see install.sh --names). Which photo has which is
     // kept in the settings. In the bar a tap on a name sets it on the photo
     // on screen, a second takes it off; beside the date stand the names set.
-    readonly property var names: given("names").split(",").map((name) => name.trim()).filter((name) => name !== "").slice(0, 6)
+    // Whatever the config holds, a name here is one line of at most
+    // nameLength characters and stands once, and there are six at most: so
+    // no name can outgrow a button or a line of the caption.
+    readonly property int nameLength: 24
+    readonly property var names: {
+        const list = []
+        for (const word of given("names").split(",")) {
+            const name = Array.from(word.replace(/\s+/g, " ").trim()).slice(0, nameLength).join("").trim()
+            if (name !== "" && list.indexOf(name) < 0 && list.length < 6)
+                list.push(name)
+        }
+        return list
+    }
     property var tags: ({})
     function stemOf(url) {
         const name = nameOf(url), dot = name.lastIndexOf(".")
@@ -1186,9 +1198,10 @@ Window {
         Text {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
-            // Within the stage: a date with many names takes a second line, and is cut after that.
+            // Within the stage: a date with many names takes a second line, and
+            // is cut after that. A word too long for a line is broken.
             width: Math.min(implicitWidth, parent.width - 60)
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
             text: win.captionText

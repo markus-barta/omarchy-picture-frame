@@ -6,8 +6,9 @@
 #   ./install.sh <user@host> [album link] [--faces] [--names "Anna,Ben"]
 #
 # --names gives the names that can be set on photos from the bar of the frame
-# and then stand beside the date. They are kept only on the tablet; without
-# the option the names already there stay, and "--names none" takes them away.
+# and then stand beside the date: six at most, and the frame shows the first
+# 24 characters of each. They are kept only on the tablet; without the option
+# the names already there stay, and "--names none" takes them away.
 #
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python
