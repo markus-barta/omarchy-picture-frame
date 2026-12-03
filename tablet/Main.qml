@@ -132,6 +132,37 @@ Window {
     property string nightPending: ""        // a photo asked for while the night was dark: shown when it is over
     property string nightMarked: "-"        // what the night mark holds, as last written
     readonly property bool onBattery: batteryState === "discharging"
+    // On battery at 5 % or less: "Bitte laden" over the photo, as on the
+    // e-ink frame, and the show and the slow zoom stand still until it
+    // charges. A dark night still goes over it.
+    readonly property bool batteryCritical: onBattery && batteryPercent >= 0 && batteryPercent <= 5
+    onBatteryCriticalChanged: {
+        if (batteryCritical) {
+            open("")
+            advance.stop()
+            if (run.running) {
+                // A change under way is finished at once, as when a night begins.
+                run.stop()
+                settled()
+            }
+            if (wanted !== "") {
+                // A photo still being read is held (see show) and comes when it charges.
+                nightPending = wanted
+                wanted = ""
+            }
+            stopDrift()
+        } else if (!nightDark) {
+            // As when a night ends: the photo held back first, then the show.
+            if (nightPending !== "") {
+                const url = nightPending
+                nightPending = ""
+                show(url)
+            } else if (prefs.auto && order.length > 1) {
+                restartAdvance()
+            }
+            startDrift()
+        }
+    }
     readonly property bool nightManual: prefs.nightManualUntil > clockNow
     // Dark by the night hours (as set, or always on battery), as against "night now".
     readonly property bool nightHoursDark: nightNow && (prefs.nightStyle === "dark" || onBattery)
@@ -609,8 +640,8 @@ Window {
     }
 
     function show(url) {
-        if (nightDark) {
-            nightPending = url
+        if (nightDark || batteryCritical) {
+            nightPending = url      // shown when the night is over and the battery charges
             return
         }
         if (run.running) {
@@ -749,7 +780,7 @@ Window {
         drifter.stop()
     }
     function startDrift() {
-        if (nightDark)
+        if (nightDark || batteryCritical)
             return
         stopDrift()
         if (!prefs.motion || order.length === 0) {
@@ -1578,7 +1609,7 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark ? Math.round((advanceFrom + advanceWait) / 1000) : null,
+            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark && !batteryCritical ? Math.round((advanceFrom + advanceWait) / 1000) : null,
             screen: nightDark ? "off" : nightNow ? "dim" : "on",
             night_until: nightDark || nightNow ? Math.round(nightEnds() / 1000) : null,
             photo: shown === "" ? null
@@ -1709,7 +1740,7 @@ Window {
     function advanceTick() {
         if (!advance.running)
             return
-        if (nightDark) {
+        if (nightDark || batteryCritical) {
             advance.stop()      // a dark night stands still, whoever started the timer
             return
         }
@@ -1726,8 +1757,8 @@ Window {
         }
     }
     function restartAdvance() {
-        if (nightDark)
-            return      // the show goes on when the night is over (see onNightDarkChanged)
+        if (nightDark || batteryCritical)
+            return      // the show goes on when the night is over and the battery charges
         if (wanted !== "" || run.running)
             return      // a photo on its way: settled() starts the wait for the next once it is up
         advance.restart()
@@ -1782,6 +1813,34 @@ Window {
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
 
     // ---- the stage, turned as a whole ----
+    // "Bitte laden": the battery is nearly empty and the tablet not charging.
+    Rectangle {
+        anchors.fill: parent
+        z: 990
+        color: "black"
+        opacity: win.batteryCritical ? 0.9 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 600 } }
+        MouseArea { anchors.fill: parent }     // the photo under it is not for touching now
+        Column {
+            anchors.centerIn: parent
+            rotation: prefs.rotation
+            spacing: 14
+            Glyph { anchors.horizontalCenter: parent.horizontalCenter; kind: "battery-warning"; tone: "warn"; size: 72 }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Bitte laden"
+                color: "#F4F4F4"
+                font.family: "Adwaita Sans"; font.pixelSize: 40; font.weight: Font.DemiBold
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Akku " + Math.max(0, win.batteryPercent) + " %"
+                color: Qt.rgba(1, 1, 1, 0.6)
+                font.family: "Adwaita Sans"; font.pixelSize: 18
+            }
+        }
+    }
     // Every touch anywhere keeps a wake going; it goes on to what it touches.
     MouseArea {
         anchors.fill: parent

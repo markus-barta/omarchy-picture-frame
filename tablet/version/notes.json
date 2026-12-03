@@ -1,5 +1,19 @@
 [
   {
+    "version": "261203132326.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "feature",
+    "headline": "Bitte laden",
+    "intro": "",
+    "items": [
+      {
+        "label": "Akku",
+        "text": "Bei fast leerem Akku steht „Bitte laden“ über dem Foto, wie am E-Ink-Rahmen; die Schau ruht, bis das Tablet lädt."
+      }
+    ]
+  },
+  {
     "version": "261203122515.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",

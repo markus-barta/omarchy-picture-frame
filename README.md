@@ -26,7 +26,7 @@ The names set on a photo stand beside its date ("Mai 2026 · Anna & Ben"), or
 alone where the date is off. There can be six names, of up to 24 characters
 each. They are kept on the tablet only.
 
-As on the e-ink frame, a quiet mark stands at the top right only while something is wrong that the frame cannot put right by itself: a struck-out cloud when its server has not answered for ten minutes, struck-out arrows when the last album sync failed, and "nicht gekoppelt" while it waits to be accepted by its server.
+As on the e-ink frame, a quiet mark stands at the top right only while something is wrong that the frame cannot put right by itself: a struck-out cloud when its server has not answered for ten minutes, struck-out arrows when the last album sync failed, and "nicht gekoppelt" while it waits to be accepted by its server. On battery at 5 % or less, "Bitte laden" stands over the photo and the show stands still until the tablet charges.
 
 The rail reads in percent of the backlight, full at the top. The controls stay
 visible however dark you set the photo: the backlight never goes below 55 %.

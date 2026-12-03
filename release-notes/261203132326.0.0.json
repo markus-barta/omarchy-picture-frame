@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203132326.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T13:23:26Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Please charge",
+  "headline_de": "Bitte laden",
+  "items": [
+    {
+      "pill_en": "Battery",
+      "pill_de": "Akku",
+      "benefit_en": "With the battery nearly empty, \"Bitte laden\" stands over the photo, as on the e-ink frame; the show rests until the tablet charges.",
+      "benefit_de": "Bei fast leerem Akku steht „Bitte laden“ über dem Foto, wie am E-Ink-Rahmen; die Schau ruht, bis das Tablet lädt.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
