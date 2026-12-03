@@ -17,7 +17,8 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | Touch | Does |
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, settings, quit. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
+| Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
@@ -41,8 +42,12 @@ Settings:
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |
 | | Dezent (faint) | Shows the date at half strength |
-| Nacht (night) | Abdunkeln (dim) | Off, or hours during which the screen is dimmed; it returns to the day's brightness in the morning |
-| | Helligkeit (brightness) | The position on the brightness rail during those hours: 5, 10, 20 or 30 % |
+| | Nummer (number) | Off, "#15" or "15/196": the photo's place in the whole album, small in the other corner. It is counted as the server counts it for the e-ink frame (by the day taken, then by the album's id for the photo), so a photo has the same number on both frames and keeps it whatever is shown and in which order. |
+| Nacht (night) | Nachtstunden (night hours) | Off, 21–6, 22–7, 23–7 or 23–8 |
+| | Nachts (at night) | Dimmed, or dark: the screen off, the show and the slow zoom standing still, the album sync resting. On battery the night is always dark. In the morning the black fades out over a minute and the show goes on. |
+| | Wecken (wake) | How long a tap keeps the frame awake in a dark night: 5, 10 or 30 minutes, or until the morning. Every touch extends it; next, previous and resume from the server wake it too. |
+| | Wochenende (weekend) | Saturday and Sunday mornings one hour longer |
+| | Helligkeit (brightness) | The position on the brightness rail during a dimmed night, or a wake: 5, 10, 20 or 30 % |
 | Album | Abgleich (sync) | Sync now, and the result of the last sync |
 | | Auswahl (choice) | Which photos are shown; "Mehr" opens its own sheet, see below |
 
@@ -243,8 +248,9 @@ file for its owner only. Naming the server again starts a new pairing.
 - **Settings stay the frame's own.** The server keeps none for it: it shows
   what the frame reports, and a change made at the server comes as the
   command "set" with the settings to change: the interval, the order, fit or
-  fill, the date, the night hours and their brightness, the brightness of the
-  day, the orientation. Only values the frame's own controls offer are taken;
+  fill, the date, the photo number, the night hours, their style, the wake
+  and the weekend, the night's brightness, the brightness of the day, the
+  orientation. Only values the frame's own controls offer are taken;
   the frame tells the server which those are, and which of a "set" it did not
   take. So there is nothing to settle between two sides: whoever changes a
   setting, at the frame or through the server, changes the one value there

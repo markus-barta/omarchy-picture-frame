@@ -1,5 +1,31 @@
 [
   {
+    "version": "261203104134.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "feature",
+    "headline": "Nachtmodus und Fotonummer",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nacht",
+        "text": "Nachts wird der Rahmen dunkel oder gedimmt, ganz nach Wahl; am Akku immer dunkel. Diashow und Abgleich ruhen, morgens wird es sanft hell."
+      },
+      {
+        "label": "Wecken",
+        "text": "Antippen weckt den Rahmen in der Nacht für 5, 10 oder 30 Minuten oder bis zum Morgen; der Mond in der Leiste schickt ihn sofort in die Nacht."
+      },
+      {
+        "label": "Fotonummer",
+        "text": "Auf Wunsch steht die Nummer des Fotos dezent unten rechts, als „#15“ oder „15/196“, gleich gezählt wie am E-Ink-Rahmen."
+      },
+      {
+        "label": "Takt",
+        "text": "Das nächste Foto kommt genau nach der eingestellten Zeit; vorher kam es bei laufendem Zoom bis zu einem Fünftel zu früh."
+      }
+    ]
+  },
+  {
     "version": "261203065627.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",

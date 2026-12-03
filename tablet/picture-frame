@@ -80,8 +80,31 @@ mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
 # slideshow watches it, and a folder that is not there cannot be watched.
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/picture-frame/thumbs"
 
+# A dark night turns the backlight off and tells the album sync to rest.
+# When the frame ends, in whatever way, neither may stay: the backlight comes
+# back to the brightness that stood before the night (kept in the settings as
+# nightBlackAt, never below the frame's floor of 55 %), and the mark is emptied.
+night_over() {
+    state="${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
+    [ -s "$state/night" ] && : > "$state/night"
+    [ -n "$backlight" ] || return 0
+    python3 - "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/frame.conf" "$backlight" <<'NIGHT' 2>/dev/null || true
+import configparser, sys
+settings = configparser.ConfigParser(interpolation=None)
+settings.read(sys.argv[1])
+try:
+    at = float(settings.get("General", "nightBlackAt", fallback="-1"))
+except ValueError:
+    at = -1
+if at >= 0:
+    top = int(open(sys.argv[2] + "/max_brightness").read())
+    with open(sys.argv[2] + "/brightness", "w") as handle:
+        handle.write(str(max(1, round(top * max(min(at, 1), 0.55)))))
+NIGHT
+}
+
 child=
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; allow_idle; exit 0' TERM INT
+trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; night_over; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -105,5 +128,6 @@ QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$batte
 child=$!
 wait "$child"
 status=$?
+night_over
 allow_idle
 exit "$status"

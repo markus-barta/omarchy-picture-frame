@@ -601,6 +601,7 @@ class Client:
             "release": app.get("release"),
             "playing": app.get("playing"),
             "next_at": whole(app.get("next_at")),
+            "night_until": whole(app.get("night_until")),
             "screen": app.get("screen") if app.get("screen") in ("on", "dim", "off") else None,
             "photo": app.get("photo"),
             "position": app.get("position"),

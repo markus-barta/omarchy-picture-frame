@@ -124,11 +124,18 @@ def best_derivative(item):
 
 
 def created_at(item):
-    stamp = item.get("dateCreated") or item.get("batchDateCreated") or ""
-    try:
-        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    """When the photo was taken: dateCreated, else batchDateCreated, the first
+    that can be read (as the server counts the photos for the e-ink frame, so
+    both frames number a photo alike); None if neither can."""
+    for key in ("dateCreated", "batchDateCreated"):
+        stamp = item.get(key)
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+    return None
 
 
 def fetch(url, part, tries=3):
@@ -248,7 +255,7 @@ def sync(config, dry_run=False):
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
     result = {"album_items": len(items), "photos": len(wanted), "videos_skipped": videos,
-              "downloaded": 0, "removed": 0, "failed": 0}
+              "downloaded": 0, "removed": 0, "failed": 0, "redated": 0}
     if dry_run:
         return result
 
@@ -284,6 +291,22 @@ def sync(config, dry_run=False):
                     pass
         say("downloaded %d of %d" % (result["downloaded"], len(missing)))
 
+    # A photo already here whose file date is not the one chosen above (an
+    # earlier version took dateCreated even where it could not be read) gets
+    # it now. The slideshow reads it the next time it reads the folder (a
+    # photo added or removed, or its next start).
+    for guid, name in present.items():
+        created = wanted[guid][1] if guid in wanted else None
+        if created is None:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if abs(os.stat(path).st_mtime - created) > 1:
+                os.utime(path, (created, created))
+                result["redated"] += 1
+        except OSError as error:
+            say("could not set the date of one photo (%s)" % error)
+
     for name in stale:
         try:
             os.unlink(os.path.join(folder, name))
@@ -317,6 +340,16 @@ def main():
 
     state_dir = os.path.join(state_home(), "picture-frame")
     os.makedirs(state_dir, exist_ok=True)
+    # While the frame's night is dark the album rests: the frame writes the
+    # moment its night ends (seconds of the wall clock) into this file.
+    try:
+        with open(os.path.join(state_dir, "night")) as handle:
+            until = int(handle.read(32).strip() or 0)
+    except (OSError, ValueError):
+        until = 0
+    if until > time.time() and not args.dry_run:
+        say("night: the album rests until %s" % time.strftime("%H:%M", time.localtime(until)))
+        return 0
     lock = open(os.path.join(state_dir, "sync.lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

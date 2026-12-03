@@ -1,0 +1,44 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203104134.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T10:41:34Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Night mode and the photo number",
+  "headline_de": "Nachtmodus und Fotonummer",
+  "items": [
+    {
+      "pill_en": "Night",
+      "pill_de": "Nacht",
+      "benefit_en": "At night the frame goes dark or dims, as chosen; on battery it is always dark. The show and the sync rest, and the morning brings the light back gently.",
+      "benefit_de": "Nachts wird der Rahmen dunkel oder gedimmt, ganz nach Wahl; am Akku immer dunkel. Diashow und Abgleich ruhen, morgens wird es sanft hell.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Wake",
+      "pill_de": "Wecken",
+      "benefit_en": "A tap wakes the frame at night for 5, 10 or 30 minutes or until the morning; the moon in the bar sends it into the night at once.",
+      "benefit_de": "Antippen weckt den Rahmen in der Nacht für 5, 10 oder 30 Minuten oder bis zum Morgen; der Mond in der Leiste schickt ihn sofort in die Nacht.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Photo number",
+      "pill_de": "Fotonummer",
+      "benefit_en": "If wanted, the photo's number stands quietly in the bottom right, as \"#15\" or \"15/196\", counted as on the e-ink frame.",
+      "benefit_de": "Auf Wunsch steht die Nummer des Fotos dezent unten rechts, als „#15“ oder „15/196“, gleich gezählt wie am E-Ink-Rahmen.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Timing",
+      "pill_de": "Takt",
+      "benefit_en": "The next photo comes exactly after the set time; with the zoom running it used to come up to a fifth early.",
+      "benefit_de": "Das nächste Foto kommt genau nach der eingestellten Zeit; vorher kam es bei laufendem Zoom bis zu einem Fünftel zu früh.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

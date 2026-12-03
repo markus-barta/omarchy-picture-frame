@@ -38,12 +38,18 @@ Window {
         property string motionTime: "full"      // how long a ride takes: full or half of the time a photo is shown, or seconds
         property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
+        property string number: "off"     // the photo's number in the album, bottom right: off, x ("#15") or x/y ("15/196")
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.1     // position on the brightness rail during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
         property real dimAt: -1           // the brightness set, where it is darker than the backlight goes; -1: it is not
         property int brightnessScale: 1   // 2: the positions above are shares of the backlight (see carryOver)
         property bool nightOn: false      // the night dimming is in force (kept over a restart)
+        property string nightStyle: "dark"    // dim: the backlight goes down; dark: the screen goes black and the show stands still
+        property string nightWake: "10"       // how long a tap wakes the frame at night: minutes, or "morning"
+        property bool nightLonger: false      // on Saturday and Sunday mornings the night lasts an hour longer
+        property real nightManualUntil: 0     // "night now": dark until this moment (ms of the wall clock); 0: not
+        property real nightBlackAt: -1        // the brightness before the night turned the backlight off; -1: it is not off
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
@@ -53,7 +59,7 @@ Window {
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
-    readonly property string stateDir: home + "/.local/state/picture-frame"
+    readonly property string stateDir: given("state") !== "" ? "file://" + given("state") : home + "/.local/state/picture-frame"
     // What the launcher passes after "--", as name=value.
     function given(name) {
         const args = Qt.application.arguments
@@ -107,6 +113,18 @@ Window {
     property int driftLasts: 1      // and how long it takes, in ms
     property PhotoLayer driftCell: null
     readonly property bool nightNow: prefs.nightOn
+    // The full night: dark, the show standing still. In the night hours when
+    // so set, always on battery, and after "night now"; not while a tap has
+    // woken the frame.
+    property real clockNow: Date.now()      // moved on by the night's timer, so that what hangs on the time is looked at again
+    property bool nightAwake: false         // woken by a tap or from outside, for prefs.nightWake
+    property string nightPending: ""        // a photo asked for while the night was dark: shown when it is over
+    property string nightMarked: "-"        // what the night mark holds, as last written
+    readonly property bool onBattery: batteryState === "discharging"
+    readonly property bool nightManual: prefs.nightManualUntil > clockNow
+    // Dark by the night hours (as set, or always on battery), as against "night now".
+    readonly property bool nightHoursDark: nightNow && (prefs.nightStyle === "dark" || onBattery)
+    readonly property bool nightDark: brightnessMax > 0 && !nightAwake && (nightManual || nightHoursDark)
     property string undoUrl: ""     // the photo just left out, while it can be taken back
     property int batteryPercent: -1 // -1: not known
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
@@ -267,6 +285,24 @@ Window {
     property real shownAt: 0            // when that photo began to come in (ms of the wall clock), for the server's page
     property real advanceFrom: 0        // when the wait for the next photo began (ms of the wall clock)
     readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
+    // A photo's number is its place in the whole album, whatever is shown and
+    // in which order: the same photo keeps its number. It is counted as the
+    // server counts it for the e-ink frame, so both frames give a photo the
+    // same number: by the day it was taken (local date), then by its name
+    // (the album's id for it). "#15", or "15/196".
+    function takenDay(url) {
+        const when = new Date(dates[url])
+        return when.getFullYear() * 10000 + (when.getMonth() + 1) * 100 + when.getDate()
+    }
+    readonly property var albumOrder: {
+        const day = {}
+        for (const url of all)
+            day[url] = takenDay(url)
+        return all.slice().sort((a, b) => (day[a] - day[b]) || (stemOf(a) < stemOf(b) ? -1 : stemOf(a) > stemOf(b) ? 1 : 0))
+    }
+    readonly property int shownNumber: albumOrder.indexOf(shownUrl) + 1
+    readonly property string numberText: prefs.number === "off" || shownNumber < 1 ? ""
+        : prefs.number === "x/y" ? shownNumber + "/" + albumOrder.length : "#" + shownNumber
 
     // ---- names on photos ----
     // The names that can be set come from the launcher (they are kept in the
@@ -341,6 +377,7 @@ Window {
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
+        writeNightMark()        // a mark left by an earlier run is put right at once
         readBattery()
         readVersion()
         carryOver()
@@ -415,13 +452,16 @@ Window {
     function rebuild() {
         settle.stop()
         ceiling.stop()
-        const urls = [], when = {}
+        const urls = [], when = {}, seen = []
         for (let i = 0; i < files.count; i++) {
             const url = files.get(i, "fileUrl").toString()
             urls.push(url)
             when[url] = files.get(i, "fileModified")
+            seen.push(url + " " + when[url].getTime())
         }
-        const signature = urls.join("\n")
+        // The dates belong to what was read: a photo given another date by
+        // the sync comes back with it (the photo's number hangs on it).
+        const signature = seen.join("\n")
         if (signature === known)
             return
         known = signature
@@ -543,6 +583,10 @@ Window {
     }
 
     function show(url) {
+        if (nightDark) {
+            nightPending = url
+            return
+        }
         if (run.running) {
             // A change asked for during a change: finish the running one at once.
             run.stop()
@@ -679,6 +723,8 @@ Window {
         drifter.stop()
     }
     function startDrift() {
+        if (nightDark)
+            return
         stopDrift()
         if (!prefs.motion || order.length === 0) {
             front.place(1)
@@ -790,7 +836,12 @@ Window {
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
     }
-    function touched() { if (osd === "bar") hideBar.restart() }
+    function touched() {
+        if (osd === "bar")
+            hideBar.restart()
+        if (nightAwake && awakeTimer.running)
+            extendWake()
+    }
 
     function readFile(path, then) {
         const request = new XMLHttpRequest()
@@ -876,6 +927,17 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
+                if (prefs.nightBlackAt >= 0) {
+                    // The night turned the backlight off: what was asked for is
+                    // what stood before. Back on if the night is over meanwhile.
+                    brightnessAt = prefs.nightBlackAt
+                    if (!nightDark) {
+                        prefs.nightBlackAt = -1
+                        applyBrightness()
+                    }
+                    checkNight()    // the night kept from before may be over by now
+                    return
+                }
                 const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
                 // Once after an update: the floor of the version before may still stand.
                 const atFloorBefore = floorBefore > 0 && Math.abs(raw - Math.max(1, Math.round(top * floorBefore))) <= 1
@@ -903,6 +965,8 @@ Window {
             return
         brightnessAt = Math.max(0, Math.min(1, position))
         prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+        if (prefs.nightBlackAt >= 0)
+            prefs.nightBlackAt = brightnessAt   // the backlight is off for the night: this comes back after it
         applyBrightness()
     }
     function applyBrightness() {
@@ -956,19 +1020,189 @@ Window {
         ? Math.min(0.9, 1 - brightnessAt / floorAt) : 0
     // ---- day and night ----
 
-    function isNight() {
+    // The hours as [from, to]; to is an hour later on Saturday and Sunday
+    // mornings when so set. Null when the night is off.
+    function nightHours(date) {
         const hours = prefs.night.split("-")
         if (hours.length !== 2)
+            return null
+        const from = parseInt(hours[0]), to = parseInt(hours[1])
+        if (isNaN(from) || isNaN(to))
+            return null
+        const weekend = date.getDay() === 6 || date.getDay() === 0
+        return [from, to + (prefs.nightLonger && weekend ? 1 : 0)]
+    }
+    function isNight() {
+        const now = new Date(), hours = nightHours(now)
+        if (!hours)
             return false
-        const from = parseInt(hours[0]), to = parseInt(hours[1]), now = new Date()
-        const hour = now.getHours() + now.getMinutes() / 60
+        const from = hours[0], to = hours[1], hour = now.getHours() + now.getMinutes() / 60
         return from > to ? (hour >= from || hour < to) : (hour >= from && hour < to)
+    }
+    // The next morning the night ends (ms of the wall clock): the end of the
+    // night hours, or 7 o'clock when they are off.
+    function nightEnds() {
+        const now = new Date()
+        for (let day = 0; day < 3; day++) {
+            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day)
+            const hours = nightHours(date)
+            const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours ? hours[1] : 7, 0, 0)
+            if (end.getTime() > now.getTime())
+                return end.getTime()
+        }
+        return now.getTime() + 12 * 3600000
+    }
+    // A tap at night, or a command from outside: awake for a while. "Night
+    // now" ends with it: the frame is wanted, so outside the night hours it
+    // simply stays light (a moon tapped by mistake in the day does not keep it
+    // dark until the morning); in the night hours it is dark again after the
+    // wake. Awake first, then the end of "night now": the black then goes as
+    // for a wake, not with the morning's slow fade.
+    function wakeNight() {
+        nightAwake = true
+        if (prefs.nightManualUntil > 0) {
+            prefs.nightManualUntil = 0
+            clockNow = Date.now()
+        }
+        if (prefs.nightWake === "morning")
+            awakeTimer.stop()
+        else
+            extendWake()
+    }
+    // How long a wake lasts; a wake going on follows the new setting.
+    function setNightWake(value) {
+        prefs.nightWake = String(value)
+        if (!nightAwake)
+            return
+        if (prefs.nightWake === "morning")
+            awakeTimer.stop()
+        else
+            extendWake()
+    }
+    // "Night now", from the bar: dark until the morning, also outside the night hours.
+    function nightNowAsked() {
+        nightAwake = false
+        awakeTimer.stop()
+        prefs.nightManualUntil = nightEnds()
+        clockNow = Date.now()
+    }
+    // How the screen goes dark and comes back.
+    onNightDarkChanged: {
+        if (nightDark) {
+            open("")
+            advance.stop()
+            if (run.running) {
+                // A change under way is finished at once: nothing moves in the dark.
+                run.stop()
+                settled()
+            }
+            if (wanted !== "") {
+                // A photo still being read: it is shown when the night is over,
+                // and its arrival meanwhile starts nothing (tryStart wants one).
+                nightPending = wanted
+                wanted = ""
+            }
+            stopDrift()
+            nightShadeIn.restart()
+        } else {
+            nightShadeIn.stop()
+            // The backlight from the brightness asked for, not from what was
+            // last written (that may be the night's zero).
+            if (prefs.nightBlackAt >= 0) {
+                brightnessAt = prefs.nightBlackAt
+                prefs.nightBlackAt = -1
+            }
+            applyBrightness()
+            if (nightPending !== "") {
+                // The photo asked for in the dark comes first; settled()
+                // starts the show again once it is up.
+                const url = nightPending
+                nightPending = ""
+                show(url)
+            } else if (prefs.auto && order.length > 1) {
+                restartAdvance()
+            }
+            startDrift()
+            // In the morning softly, after a tap at once.
+            // A black that never came in fully (a start in the day after a
+            // night) goes at once too.
+            nightShadeOut.duration = nightAwake || nightShade < 1 ? 400 : 60000
+            nightShadeOut.restart()
+        }
+        Qt.callLater(writeNightMark)
+    }
+    property real nightShade: 0     // the black over everything: 1 while dark
+    NumberAnimation { id: nightShadeIn; target: win; property: "nightShade"; to: 1; duration: 1500
+        onFinished: {
+            if (!win.nightDark)
+                return
+            if (prefs.nightBlackAt < 0) {
+                // On disk before the backlight goes off: the launcher reads it
+                // back if the frame is stopped in the dark.
+                prefs.nightBlackAt = win.brightnessAt
+                prefs.setValue("nightBlackAt", win.brightnessAt)
+                prefs.sync()
+            }
+            win.writeRawBrightness(0)
+        }
+    }
+    NumberAnimation { id: nightShadeOut; target: win; property: "nightShade"; to: 0; duration: 60000 }
+    // A wake lasts by the wall clock too (see advanceWait).
+    readonly property real nightWakeMs: Math.max(1, parseInt(prefs.nightWake) || 10) * 60000
+    property real nightAwakeUntil: 0
+    function extendWake() {
+        nightAwakeUntil = Date.now() + nightWakeMs
+        awakeTimer.start()
+    }
+    function wakeTick() {
+        const now = Date.now()
+        if (now + nightWakeMs < nightAwakeUntil)
+            nightAwakeUntil = now + nightWakeMs     // the wall clock was set back
+        if (now >= nightAwakeUntil) {
+            awakeTimer.stop()
+            nightAwake = false
+        }
+    }
+    Timer {
+        id: awakeTimer
+        interval: 1000
+        repeat: true
+        onTriggered: win.wakeTick()
+    }
+    function writeRawBrightness(raw) {
+        if (backlightDir === "")
+            return
+        const request = new XMLHttpRequest()
+        request.open("PUT", "file://" + backlightDir + "/brightness")
+        request.send(String(raw))
+    }
+    // For the album sync: while the night is dark it rests. The file holds the
+    // moment the night ends (seconds of the wall clock), or nothing.
+    function writeNightMark() {
+        const mark = nightDark ? String(Math.round(nightEnds() / 1000)) : ""
+        if (mark === nightMarked)
+            return
+        nightMarked = mark
+        // One write per look of the night (Qt.callLater gathers the calls of
+        // one turn into one), so two writes never race each other.
+        const request = new XMLHttpRequest()
+        request.open("PUT", stateDir + "/night")
+        request.send(mark)
     }
     // Dims at the start of the night and returns to the day's brightness in the morning.
     function checkNight() {
+        clockNow = Date.now()
+        if (prefs.nightManualUntil > 0 && prefs.nightManualUntil <= clockNow)
+            prefs.nightManualUntil = 0
         if (brightnessMax <= 0)
             return
         const night = isNight()
+        if (nightAwake && !night && !nightManual) {
+            // No night any more, scheduled or asked for: its wake is over too.
+            nightAwake = false
+            awakeTimer.stop()
+        }
+        Qt.callLater(writeNightMark)    // once all of this look has been done
         if (night === prefs.nightOn)
             return
         prefs.nightOn = night
@@ -991,6 +1225,8 @@ Window {
     }
 
     function writeBrightness() {
+        if (nightDark)
+            return      // the backlight stays off until the night is over
         const request = new XMLHttpRequest()
         request.open("PUT", "file://" + backlightDir + "/brightness")
         request.send(String(brightnessRaw))
@@ -1068,7 +1304,11 @@ Window {
         order: ["date", "random"],
         fit: ["fit", "fill"],
         date: ["off", "year", "month", "day"],
-        night: ["off", "20-6", "21-7", "22-7", "23-7"],
+        number: ["off", "x", "x/y"],
+        night: ["off", "21-6", "22-7", "23-7", "23-8"],
+        night_style: ["dim", "dark"],
+        night_wake: [5, 10, 30, "morning"],
+        night_weekend: [false, true],
         night_brightness: [0.05, 0.1, 0.2, 0.3],
         orientation: [0, 90, 180, 270]
     })
@@ -1084,7 +1324,7 @@ Window {
 
     // Brightness and night dimming are there only where the backlight can be set.
     function remoteHas(name) {
-        return brightnessMax > 0 || (name !== "brightness" && name !== "night" && name !== "night_brightness")
+        return brightnessMax > 0 || (name !== "brightness" && name.indexOf("night") !== 0)
     }
     // The brightness of the day: during the night the rail stands at the night's.
     readonly property real dayBrightness: nightNow && prefs.dayLevel >= 0 ? prefs.dayLevel : brightnessAt
@@ -1094,11 +1334,15 @@ Window {
             order: prefs.shuffle ? "random" : "date",
             fit: prefs.fill ? "fill" : "fit",
             date: prefs.date,
+            number: prefs.number,
             orientation: prefs.rotation
         }
         if (remoteHas("night")) {
             now.night = prefs.night
             now.night_brightness = Math.round(prefs.nightLevel * 100) / 100
+            now.night_style = prefs.nightStyle
+            now.night_wake = prefs.nightWake === "morning" ? "morning" : parseInt(prefs.nightWake)
+            now.night_weekend = prefs.nightLonger
             now.brightness = Math.round(dayBrightness * 100) / 100
         }
         return now
@@ -1135,9 +1379,18 @@ Window {
             prefs.fill = value === "fill"
         } else if (name === "date") {
             prefs.date = value
+        } else if (name === "number") {
+            prefs.number = value
         } else if (name === "night") {
             if (value !== prefs.night)
                 setNight(value)
+        } else if (name === "night_style") {
+            prefs.nightStyle = value
+        } else if (name === "night_wake") {
+            setNightWake(value)
+        } else if (name === "night_weekend") {
+            prefs.nightLonger = value
+            checkNight()
         } else if (name === "night_brightness") {
             if (Math.abs(value - prefs.nightLevel) > 0.005)
                 setNightLevel(value)
@@ -1148,6 +1401,14 @@ Window {
     }
     function takeCommand(command) {
         const name = command.name
+        // From outside, as by a tap: next, previous and resume wake the frame
+        // at night, and keep a wake going like a touch.
+        if (name === "next" || name === "prev" || name === "resume") {
+            if (nightDark)
+                wakeNight()
+            else
+                touched()
+        }
         if (name === "next") {
             next()
         } else if (name === "prev") {
@@ -1266,8 +1527,9 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running && order.length > 1 ? Math.round((advanceFrom + advance.interval) / 1000) : null,
-            screen: nightNow ? "dim" : "on",
+            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark ? Math.round((advanceFrom + advanceWait) / 1000) : null,
+            screen: nightDark ? "off" : nightNow ? "dim" : "on",
+            night_until: nightDark || nightNow ? Math.round(nightEnds() / 1000) : null,
             photo: shown === "" ? null
                 : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null,
                     shown_at: shownAt > 0 ? Math.round(shownAt / 1000) : null },
@@ -1377,15 +1639,46 @@ Window {
     // longer than the ceiling, so a long first download shows up as it goes.
     Timer { id: settle; interval: 2500; onTriggered: win.rebuild() }
     Timer { id: ceiling; interval: 20000; onTriggered: win.rebuild() }
+    // The wait for the next photo follows the wall clock. Qt's Timers run on
+    // the animation clock, which on the tablet runs ahead of the wall clock
+    // while the slow zoom draws (a 120 s wait ended after about 100 s), so the
+    // timer only looks at the clock once a second; next_at is what happens.
+    readonly property real advanceWait: Math.max(3, prefs.seconds) * 1000
+    onAdvanceWaitChanged: advanceFrom = Date.now()  // a new interval counts from now
     Timer {
         id: advance
-        interval: Math.max(3, prefs.seconds) * 1000
-        onTriggered: win.next()
-        // A Timer that is running starts anew when its interval changes.
+        interval: 1000
+        repeat: true
+        onTriggered: win.advanceTick()
         onRunningChanged: if (running) win.advanceFrom = Date.now()
-        onIntervalChanged: win.advanceFrom = Date.now()
+    }
+    // The last stretch of a wait, to the moment: the look above comes only
+    // once a second.
+    Timer { id: advanceSoon; onTriggered: win.advanceTick() }
+    function advanceTick() {
+        if (!advance.running)
+            return
+        if (nightDark) {
+            advance.stop()      // a dark night stands still, whoever started the timer
+            return
+        }
+        const now = Date.now()
+        if (now < advanceFrom)
+            advanceFrom = now   // the wall clock was set back: the wait begins again
+        const left = advanceFrom + advanceWait - now
+        if (left <= 0) {
+            advance.stop()
+            next()
+        } else if (left < 1000) {
+            advanceSoon.interval = Math.max(20, left)
+            advanceSoon.restart()
+        }
     }
     function restartAdvance() {
+        if (nightDark)
+            return      // the show goes on when the night is over (see onNightDarkChanged)
+        if (wanted !== "" || run.running)
+            return      // a photo on its way: settled() starts the wait for the next once it is up
         advance.restart()
         advanceFrom = Date.now()
     }
@@ -1436,6 +1729,29 @@ Window {
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
 
     // ---- the stage, turned as a whole ----
+    // Every touch anywhere keeps a wake going; it goes on to what it touches.
+    MouseArea {
+        anchors.fill: parent
+        z: 999
+        enabled: win.nightAwake
+        propagateComposedEvents: true
+        onPressed: (mouse) => { win.touched(); mouse.accepted = false }
+    }
+    // The night's black, over everything; while the night is dark a tap
+    // anywhere wakes the frame and goes no further.
+    Rectangle {
+        anchors.fill: parent
+        z: 1000
+        color: "black"
+        opacity: win.nightShade
+        visible: opacity > 0 || win.nightDark
+        MouseArea {
+            anchors.fill: parent
+            enabled: win.nightDark
+            onPressed: win.wakeNight()
+        }
+    }
+
     Item {
         id: stage
         readonly property bool sideways: prefs.rotation % 180 !== 0
@@ -1445,18 +1761,20 @@ Window {
         rotation: prefs.rotation
         focus: true
 
-        Keys.onLeftPressed: win.osd === "album" ? albumView.turn(-1) : win.previous()
-        Keys.onRightPressed: win.osd === "album" ? albumView.turn(1) : win.next()
-        Keys.onUpPressed: win.setBrightness(win.brightnessAt + 0.1)
-        Keys.onDownPressed: win.setBrightness(win.brightnessAt - 0.1)
-        Keys.onSpacePressed: win.setAuto(!prefs.auto)
-        Keys.onEscapePressed: win.osd === "" ? Qt.quit() : win.open("")
-        Keys.onReturnPressed: win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "")
+        // Each key keeps a wake going (touched()), also those handled here.
+        Keys.onLeftPressed: { win.touched(); win.osd === "album" ? albumView.turn(-1) : win.previous() }
+        Keys.onRightPressed: { win.touched(); win.osd === "album" ? albumView.turn(1) : win.next() }
+        Keys.onUpPressed: { win.touched(); win.setBrightness(win.brightnessAt + 0.1) }
+        Keys.onDownPressed: { win.touched(); win.setBrightness(win.brightnessAt - 0.1) }
+        Keys.onSpacePressed: { win.touched(); win.setAuto(!prefs.auto) }
+        Keys.onEscapePressed: { win.touched(); win.osd === "" ? Qt.quit() : win.open("") }
+        Keys.onReturnPressed: { win.touched(); win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "") }
         // With a keyboard attached: R turn, H leave this photo out, U show the
         // last one left out again, L the list of those, F fit or fill,
         // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness,
         // A the album; in the album Left and Right scroll, V changes the view, Z the size.
         Keys.onPressed: (event) => {
+            win.touched()       // a key keeps a wake going, like a touch
             const cycle = (list, value) => list[(list.indexOf(value) + 1) % list.length]
             if (event.key === Qt.Key_R) prefs.rotation = (prefs.rotation + 90) % 360
             else if (event.key === Qt.Key_H) win.hideCurrent()
@@ -1470,7 +1788,7 @@ Window {
             else if (event.key === Qt.Key_E) prefs.effect = cycle(["none", "fade", "slide", "zoom", "flip", "random"], prefs.effect)
             else if (event.key === Qt.Key_S) win.requestSync()
             else if (event.key === Qt.Key_M) win.setMotion(!prefs.motion)
-            else if (event.key === Qt.Key_N) win.setNight(cycle(["off", "20-6", "21-7", "22-7", "23-7"], prefs.night))
+            else if (event.key === Qt.Key_N) win.setNight(cycle(["off", "21-6", "22-7", "23-7", "23-8"], prefs.night))
         }
 
         // The two photos of a change swap which one lies on top; that order
@@ -1512,7 +1830,7 @@ Window {
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: 150
-            opacity: win.captionShown * win.captionRoom
+            opacity: Math.max(win.captionShown, number.text !== "" ? 1 : 0) * win.captionRoom
             visible: opacity > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
@@ -1523,8 +1841,9 @@ Window {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             // Within the stage: a date with many names takes a second line, and
-            // is cut after that. A word too long for a line is broken.
-            width: Math.min(implicitWidth, parent.width - 60)
+            // is cut after that. A word too long for a line is broken. It
+            // leaves the number its corner.
+            width: Math.min(implicitWidth, parent.width - 60 - (number.text !== "" ? number.width + 24 : 0))
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -1533,6 +1852,24 @@ Window {
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
+            font.letterSpacing: 0.3
+        }
+        // The photo's number, small in the other corner, on the date's line.
+        FontMetrics { id: captionFont; font: caption.font }
+        FontMetrics { id: numberFont; font: number.font }
+        Text {
+            id: number
+            anchors {
+                right: parent.right; bottom: parent.bottom; rightMargin: 30
+                bottomMargin: 22 + captionFont.descent - numberFont.descent
+            }
+            text: win.numberText
+            textFormat: Text.PlainText
+            visible: text !== ""
+            opacity: win.captionRoom * (win.osd === "" ? 1 : 0) * (prefs.dateFaint ? 0.45 : 0.7)
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            color: "#FFFFFF"
+            font.family: serif.name; font.pixelSize: 20; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
         }
 
@@ -1691,6 +2028,19 @@ Window {
                     RoundButton { size: 84; kind: "album"; onActivated: win.open("album") }
                     RoundButton { size: 84; kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
                     RoundButton { size: 84; kind: "settings"; onActivated: win.open("settings") }
+                    // Into the night now; while a tap has woken it in dark night hours, back into them.
+                    RoundButton {
+                        size: 84; kind: "moon"
+                        visible: win.brightnessMax > 0
+                        onActivated: {
+                            if (win.nightAwake && win.nightHoursDark) {
+                                win.nightAwake = false
+                                awakeTimer.stop()
+                            } else {
+                                win.nightNowAsked()
+                            }
+                        }
+                    }
                     RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
                 }
             }
@@ -1906,6 +2256,19 @@ Window {
                                     onFlipped: (on) => prefs.dateFaint = on
                                 }
                             }
+                            SettingRow {
+                                id: numberRow
+                                icon: "hash"; label: "Nummer"
+                                // How it would look on the photo on screen.
+                                readonly property int example: Math.max(1, win.shownNumber)
+                                Segmented {
+                                    limit: numberRow.room
+                                    options: [["off", "Aus"], ["x", "#" + numberRow.example],
+                                              ["x/y", numberRow.example + "/" + Math.max(numberRow.example, win.albumOrder.length)]]
+                                    value: prefs.number
+                                    onPicked: (choice) => prefs.number = choice
+                                }
+                            }
                         }
                     }
 
@@ -1919,20 +2282,51 @@ Window {
                             SettingRow {
                                 id: nightRow
                                 first: true
-                                icon: "moon"; label: "Abdunkeln"; note: "von – bis, Uhr"
+                                icon: "moon"; label: "Nachtstunden"; note: "von – bis, Uhr"
                                 Segmented {
                                     limit: nightRow.room
                                     side: 10
-                                    options: [["off", "Aus"], ["20-6", "20–6"], ["21-7", "21–7"], ["22-7", "22–7"], ["23-7", "23–7"]]
+                                    options: [["off", "Aus"], ["21-6", "21–6"], ["22-7", "22–7"], ["23-7", "23–7"], ["23-8", "23–8"]]
                                     value: prefs.night
                                     onPicked: (choice) => win.setNight(choice)
                                 }
                             }
-                            // Always there, so the cards keep their size; it only means something at night.
+                            SettingRow {
+                                id: nightStyleRow
+                                icon: "contrast"; label: "Nachts"; note: "Am Akku immer dunkel"
+                                opacity: prefs.night === "off" ? 0.4 : 1
+                                Segmented {
+                                    enabled: prefs.night !== "off"
+                                    limit: nightStyleRow.room
+                                    options: [["dim", "Gedimmt"], ["dark", "Dunkel"]]
+                                    value: prefs.nightStyle
+                                    onPicked: (choice) => prefs.nightStyle = choice
+                                }
+                            }
+                            SettingRow {
+                                id: nightWakeRow
+                                icon: "timer"; label: "Wecken"; note: "nach Antippen"
+                                Segmented {
+                                    limit: nightWakeRow.room
+                                    options: [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
+                                    value: prefs.nightWake
+                                    onPicked: (choice) => win.setNightWake(choice)
+                                }
+                            }
+                            SettingRow {
+                                icon: "calendar"; label: "Wochenende"; note: "Samstag und Sonntag früh eine Stunde länger"
+                                opacity: prefs.night === "off" ? 0.4 : 1
+                                Toggle {
+                                    enabled: prefs.night !== "off"
+                                    on: prefs.nightLonger
+                                    onFlipped: (on) => { prefs.nightLonger = on; win.checkNight() }
+                                }
+                            }
+                            // Always there, so the cards keep their size; it only means something in a dimmed night.
                             SettingRow {
                                 id: nightLevelRow
                                 icon: "sun-dim"; label: "Helligkeit"
-                                opacity: prefs.night === "off" ? 0.4 : 1
+                                opacity: prefs.night === "off" || prefs.nightStyle === "dark" ? 0.4 : 1
                                 Segmented {
                                     id: nightLevels
                                     // Positions on the brightness rail.
