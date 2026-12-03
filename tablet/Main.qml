@@ -1597,6 +1597,8 @@ Window {
     function restartAdvance() {
         if (nightDark)
             return      // the show goes on when the night is over (see onNightDarkChanged)
+        if (wanted !== "" || run.running)
+            return      // a photo on its way: settled() starts the wait for the next once it is up
         advance.restart()
         advanceFrom = Date.now()
     }
