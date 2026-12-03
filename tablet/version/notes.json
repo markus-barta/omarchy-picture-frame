@@ -1,5 +1,27 @@
 [
   {
+    "version": "261203065627.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "fix",
+    "headline": "Fernbedienung, auch nach dem Ruhezustand",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ruhezustand",
+        "text": "Ein Befehl, der ankam, bevor das iPad einschlief, läuft nach dem Aufwachen nicht verspätet oder doppelt; seine zwanzig Sekunden zählen ab der ersten Ankunft, Schlaf eingerechnet."
+      },
+      {
+        "label": "Neustart",
+        "text": "Nach einem Neustart des Rahmens läuft ein eben ausgeführter Befehl nicht noch einmal."
+      },
+      {
+        "label": "Anzeige am Server",
+        "text": "Der Rahmen sagt dem Server, seit wann das Foto steht, wann das nächste kommt und ob der Bildschirm gedimmt ist."
+      }
+    ]
+  },
+  {
     "version": "261202202809.0.0",
     "scheme": "inspr-calver-3",
     "date": "2. Dezember 2026",
