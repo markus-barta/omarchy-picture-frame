@@ -81,6 +81,7 @@ SERVER_KEEPS = 30.0     # seconds the server hands a command out again for, by i
 # and a minute on top.
 REMEMBER = SERVER_KEEPS + 2 * ASK_PATIENCE + 60
 MOST_REMEMBERED = 1024  # finished commands remembered at once; while full, no new one is taken in
+SLEPT = 1.0             # seconds of sleep inside one question for commands that throw its answer away
 LONGEST_PAUSE = 300.0   # seconds between two tries while the server does not answer
 LARGEST = 1 << 20       # bytes of an answer, or of the slideshow's state, that are read
 # Whole-text patterns, used with fullmatch().
@@ -100,6 +101,21 @@ def clock():
 
 
 BOOTTIME = getattr(time, "CLOCK_BOOTTIME", None)
+
+
+def awake():
+    """Seconds by the clock that stops while the tablet sleeps. Set against
+    clock(), it shows whether the tablet slept in between."""
+    return time.monotonic()
+
+
+def boot_id():
+    """Which start of the tablet this is; empty where it cannot be read."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
+            return handle.read(64).strip()
+    except OSError:
+        return ""
 
 
 def home_of(variable, fallback):
@@ -237,7 +253,7 @@ class Wire:
         self.guard = threading.Lock()
         self.given_up = set()   # the kinds of exchange (their paths) of which one was given up and is not over yet
 
-    def call(self, method, path, body=None, patience=20.0):
+    def call(self, method, path, body=None, patience=20.0, stamps=None):
         """One question; its status and its answer. Each step of the exchange
         must come within `patience`, and the whole of it within twice that,
         from finding the server to the last piece of any answer. The exchange
@@ -246,7 +262,9 @@ class Wire:
         it, and if it has not begun to send, it sends nothing any more. Until
         it is over no new exchange of its kind is begun, so at most one of a
         kind is ever held, and a report of how the frame stood cannot reach
-        the server after a newer one."""
+        the server after a newer one. Given a list as `stamps`, the exchange
+        puts into it the awake clock and then the boot clock at the moment the
+        last byte of the answer was read, before anything else is done with it."""
         data = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
         kind = path.partition("?")[0]
         with self.guard:
@@ -256,7 +274,7 @@ class Wire:
 
         def work():
             try:
-                box["answer"] = self.exchange(method, path, data, patience, held, gone)
+                box["answer"] = self.exchange(method, path, data, patience, held, gone, stamps)
             except BaseException as error:
                 box["error"] = error
             finally:
@@ -282,7 +300,7 @@ class Wire:
             raise box["error"]
         return box["answer"]
 
-    def exchange(self, method, path, data, patience, held, gone):
+    def exchange(self, method, path, data, patience, held, gone, stamps=None):
         """The exchange itself. `held` gets the socket, so that call() can shut
         it: the library lets go of its own once an answer says "close". Once
         `gone` is set nobody waits for this exchange, and it does not begin
@@ -292,6 +310,18 @@ class Wire:
             headers["Content-Type"] = "application/json"
         kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         link = kind(self.host, self.port, timeout=patience)
+        if stamps is not None:
+            class Stamping(http.client.HTTPResponse):
+                """The library closes the response itself once the last byte of
+                the body is read, before read() returns: the arrival is stamped
+                first, before that closing."""
+
+                def _close_conn(response):
+                    if not stamps:
+                        stamps.extend((awake(), clock()))
+                    http.client.HTTPResponse._close_conn(response)
+
+            link.response_class = Stamping
         try:
             link.connect()
             held.append(link.sock)
@@ -301,6 +331,8 @@ class Wire:
             reply = link.getresponse()
             status = reply.status
             raw = reply.read(LARGEST + 1)
+            if stamps is not None and not stamps:
+                stamps.extend((awake(), clock()))     # a body that ends with the connection: right after the read
         finally:
             link.close()
         if len(raw) > LARGEST:
@@ -324,7 +356,10 @@ class Wire:
         return status == 200 and answer.get("status") == "paired"
 
     def commands(self):
-        return self.call("GET", "/commands?wait=%d" % WAIT, patience=ASK_PATIENCE)[1]
+        """The server's commands, and the awake and boot clocks when they came in."""
+        stamps = []
+        answer = self.call("GET", "/commands?wait=%d" % WAIT, patience=ASK_PATIENCE, stamps=stamps)[1]
+        return answer, stamps[0], stamps[1]
 
     def report(self, body):
         """How the frame stands, in the server's words for the place in the show and the battery."""
@@ -355,6 +390,19 @@ class Client:
         self.finished = {}
         for ident in (plain_ids(kept.get("finished"))[-MOST_REMEMBERED:] if same else []):
             self.finish(ident)
+        # When each command the server handed out first arrived, by the boot
+        # clock: its twenty seconds count from then, however often it comes
+        # again. Kept over a restart of this client while the tablet has not
+        # started anew (the boot clock begins again then).
+        self.boot = boot_id()
+        self.first = {}
+        arrivals = kept.get("first") if same and kept.get("boot") == self.boot else None
+        if isinstance(arrivals, dict):
+            now = clock()
+            for ident, when in list(arrivals.items())[:MOST_REMEMBERED]:
+                if is_id(ident) and isinstance(when, (int, float)) and not isinstance(when, bool) \
+                        and math.isfinite(when) and now - REMEMBER < when <= now:
+                    self.first[ident] = float(when)
         # No command is carried over a restart: what lies in the inbox for this
         # server is finished, done or not, and does not get in again.
         self.pending = []
@@ -438,6 +486,8 @@ class Client:
         now = clock()
         for ident in [ident for ident, until in self.finished.items() if until <= now]:
             del self.finished[ident]        # the next write of client.json leaves it out
+        for ident in [ident for ident, when in self.first.items() if when + REMEMBER <= now]:
+            del self.first[ident]
         left = [command for command in self.pending if command["id"] not in done and now < command["end"]]
         if len(left) != len(self.pending):
             staying = {command["id"] for command in left}
@@ -452,17 +502,38 @@ class Client:
         """Commands the long poll brought: into the inbox, each good for a short time."""
         done = self.app["done"] if self.app else []
         known = {command["id"] for command in self.pending}
+        now = clock()
+        # A command's time counts from its first arrival, whatever copy comes
+        # later: the arrival of every command of the answer is noted first,
+        # before any of them is taken into the inbox.
+        for command in fetched:
+            ident = command["id"]
+            if ident in self.first or ident in known or ident in done or ident in self.finished:
+                continue
+            if len(self.first) >= MOST_REMEMBERED:
+                break       # no room to note it: it is not taken in below, and comes again
+            self.first[ident] = command["arrived"]
+            self.unsaved = True
         for command in fetched:
             # A server hands a command out until it hears it was done. One that
             # was in the inbox before does not get in again, also after a restart.
             if command["id"] in known or command["id"] in done or command["id"] in self.finished:
+                continue
+            if command["id"] not in self.first:
+                break
+            end = self.first[command["id"]] + COMMAND_LIFE
+            if end <= now:
+                # Its time ran out before it got into the inbox (the tablet
+                # slept): it is not taken, now or later, and lapses at the server.
+                self.finish(command["id"])
+                self.unsaved = True
                 continue
             if len(self.pending) >= MOST_COMMANDS or len(self.finished) + len(self.pending) >= MOST_REMEMBERED:
                 # No room in the inbox, or none to remember it by once it is
                 # finished: it is not taken in and not written down, and the
                 # server hands it out again while it is good.
                 break
-            self.pending.append(dict(command, end=clock() + COMMAND_LIFE))
+            self.pending.append(dict(command, end=end))
             known.add(command["id"])
             self.dirty = True
 
@@ -485,7 +556,7 @@ class Client:
                 "for": self.identity,
                 "seq": self.seq + 1,
                 "commands": [dict({name: command[name] for name in ("id", "name", "args") if name in command},
-                                  by=round(command["end"], 3))
+                                  by=math.floor(command["end"] * 1000) / 1000)
                              for command in self.pending],
                 "pair": code,
             })
@@ -501,7 +572,8 @@ class Client:
     def remember(self):
         """Write down what this client needs to go on after its own restart; True if that worked."""
         try:
-            write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished)})
+            write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished),
+                                                  "boot": self.boot, "first": self.first})
         except OSError as error:
             self.grumble("files", error)
             return False
@@ -528,6 +600,8 @@ class Client:
         view = {
             "release": app.get("release"),
             "playing": app.get("playing"),
+            "next_at": whole(app.get("next_at")),
+            "screen": app.get("screen") if app.get("screen") in ("on", "dim", "off") else None,
             "photo": app.get("photo"),
             "position": app.get("position"),
             "battery": app.get("battery"),
@@ -541,7 +615,7 @@ class Client:
             if view == self.told:
                 return
             apart = [name for name in view if view[name] != self.told.get(name)]
-            if all(name in ("photo", "position") for name in apart) and since < PHOTO_GAP:
+            if all(name in ("photo", "position", "next_at") for name in apart) and since < PHOTO_GAP:
                 return
         self.awaiting = True
         with self.lock:
@@ -639,9 +713,9 @@ class Client:
         while True:
             if pause:
                 time.sleep(pause)
-            asked = clock()
+            asked, asked_awake = clock(), awake()
             try:
-                answer = self.wire.commands()
+                answer, came_awake, arrived = self.wire.commands()
             except Exception as error:
                 self.grumble("commands", error)
                 pause = min(max(5.0, pause * 2), LONGEST_PAUSE)
@@ -651,12 +725,29 @@ class Client:
             self.fine("commands")
             # A server that answers at once is not asked in a tight loop.
             pause = 1.0 if clock() - asked < 1.0 else 0.0
+            # The awake clock is read before the boot clock, and the deadline
+            # by a second awake reading after it: time lost between two
+            # readings can only make a sleep look longer and an answer later.
+            # The arrival is the moment the answer came in, stamped by the
+            # thread that received it (the awake clock read before the boot
+            # clock): a delay before this thread gets to it can make a sleep
+            # look longer, never give a command more time.
+            took = came_awake - asked_awake
+            if (arrived - asked) - took > SLEPT or took > 2 * ASK_PATIENCE:
+                # The tablet slept while the answer was on its way, or the
+                # answer came later than the question's deadline allows (it
+                # won a race with that deadline): what is still good comes again.
+                continue
             fresh = plain_commands(answer.get("commands"))
             if fresh:
                 # The server hands out every command it has not heard of as
                 # done, each time: its newest answer holds all an older one did.
+                # A command still waiting from an older answer keeps the time it
+                # arrived then.
                 with self.lock:
-                    self.fetched = fresh
+                    before = {command["id"]: command["arrived"] for command in self.fetched}
+                    self.fetched = [dict(command, arrived=min(arrived, before.get(command["id"], arrived)))
+                                    for command in fresh]
 
 
 def guarded(work):
@@ -691,14 +782,21 @@ def keep(url, token, code):
 
 
 def main():
-    if not os.path.exists(CONFIG):
+    # Only a settings file that is not there means "no server". One that
+    # cannot be opened for another reason (a folder that may not be entered,
+    # a disk error) or that is not settings is an error, so that systemd
+    # tries again and the log says why.
+    try:
+        with open(CONFIG, encoding="utf-8") as handle:
+            config = json.loads(handle.read(LARGEST))
+    except FileNotFoundError:
         say("not set up (%s is not there): nothing to do" % CONFIG)
         return 0
-    config = read_json(CONFIG)
-    if config is None:
-        # There, but not readable as settings: not taken for "no server", so
-        # that systemd tries again and the log says why.
-        say("cannot read %s as settings; trying again" % CONFIG)
+    except (OSError, ValueError, RecursionError) as error:
+        say("cannot read %s as settings (%s); trying again" % (CONFIG, reason(error) if isinstance(error, OSError) else "not JSON"))
+        return 1
+    if not isinstance(config, dict):
+        say("cannot read %s as settings (not a JSON object); trying again" % CONFIG)
         return 1
     url, token, code = config.get("url"), config.get("token"), config.get("code")
     parts = urllib.parse.urlsplit(url) if isinstance(url, str) and url.isprintable() and " " not in url else None

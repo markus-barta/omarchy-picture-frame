@@ -1,0 +1,37 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203065627.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T06:56:27Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Remote control, also after sleep",
+  "headline_de": "Fernbedienung, auch nach dem Ruhezustand",
+  "items": [
+    {
+      "pill_en": "Sleep",
+      "pill_de": "Ruhezustand",
+      "benefit_en": "A command that arrived before the tablet slept does not run late or twice after it wakes; its twenty seconds count from its first arrival, sleep included.",
+      "benefit_de": "Ein Befehl, der ankam, bevor das iPad einschlief, läuft nach dem Aufwachen nicht verspätet oder doppelt; seine zwanzig Sekunden zählen ab der ersten Ankunft, Schlaf eingerechnet.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Restart",
+      "pill_de": "Neustart",
+      "benefit_en": "After the frame restarts, a command it had just carried out does not run again.",
+      "benefit_de": "Nach einem Neustart des Rahmens läuft ein eben ausgeführter Befehl nicht noch einmal.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Shown at the server",
+      "pill_de": "Anzeige am Server",
+      "benefit_en": "The frame tells the server since when the photo has been shown, when the next one comes and whether the screen is dimmed.",
+      "benefit_de": "Der Rahmen sagt dem Server, seit wann das Foto steht, wann das nächste kommt und ob der Bildschirm gedimmt ist.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

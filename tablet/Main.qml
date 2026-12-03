@@ -69,6 +69,8 @@ Window {
     // The battery and the backlight of the tablet in /sys, or "" where there is none.
     readonly property string batteryDir: given("battery")
     readonly property string backlightDir: given("backlight")
+    // The boot clock, sleep included; another file only for tests.
+    readonly property string uptimeFile: given("uptime") !== "" ? given("uptime") : "/proc/uptime"
     // Photos are decoded no larger than the screen's longer side in real pixels.
     readonly property int pixelBound: Math.max(64, Math.ceil(Math.max(width, height) * Screen.devicePixelRatio))
 
@@ -262,6 +264,8 @@ Window {
     // The photo on screen, or the one coming once its change has begun: a
     // photo that is still being read does not bring its date ahead of itself.
     property string shownUrl: ""
+    property real shownAt: 0            // when that photo began to come in (ms of the wall clock), for the server's page
+    property real advanceFrom: 0        // when the wait for the next photo began (ms of the wall clock)
     readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
 
     // ---- names on photos ----
@@ -449,6 +453,7 @@ Window {
         if (!order.length) {
             wanted = ""
             shownUrl = ""
+            shownAt = 0
             run.stop()
             for (const cell of [layerA, layerB]) { cell.source = ""; cell.opacity = 0 }
             return
@@ -465,7 +470,7 @@ Window {
                 preload()
                 // 2. A show that stood still on its only photo goes on when there are more again.
                 if (prefs.auto && order.length > 1 && !advance.running)
-                    advance.restart()
+                    restartAdvance()
             }
         }
     }
@@ -569,6 +574,7 @@ Window {
         if (!back.ready)
             return
         shownUrl = wanted
+        shownAt = Date.now()
         const first = front.source.toString() === "" || front.opacity === 0
         const choice = prefs.effect === "random"
             ? ["fade", "slide", "zoom", "flip"][Math.floor(Math.random() * 4)] : prefs.effect
@@ -641,7 +647,7 @@ Window {
         startDrift()
         preload()
         if (prefs.auto)
-            advance.restart()
+            restartAdvance()
     }
 
     // The photo after this one is decoded ahead, so the change starts at once.
@@ -769,7 +775,7 @@ Window {
 
     function setAuto(on) {
         prefs.auto = on
-        if (on) advance.restart(); else advance.stop()
+        if (on) restartAdvance(); else advance.stop()
     }
     function setSeconds(seconds) {
         prefs.seconds = seconds
@@ -1042,12 +1048,16 @@ Window {
     // controls offer are taken (the steps below are those of the settings
     // sheet); the names of the last "set" that were not taken are listed as
     // ignored.
-    // A command is carried out once, and not at all if it lay there when the
-    // frame started (the first look after a start runs no command, whether a
-    // file is there then or not) or if its time is up. "by" is that moment in
-    // seconds since the tablet started, the time it was asleep included: the
-    // first number in /proc/uptime, read before each look. That clock does not
-    // jump when the tablet's time is set, and the client keeps the same one.
+    // A command is carried out once, and not at all if its time is up. "by"
+    // is that moment in seconds since the tablet started, the time it was
+    // asleep included: the clock of /proc/uptime, read at once (not in the
+    // background) just before each command, after the inbox was read. A
+    // sleep before that read makes the time later, never earlier. That clock
+    // does not jump when the tablet's time is set; the client keeps the same.
+    // After a start nothing runs until one valid inbox has been passed over
+    // (its commands count as done), and the ids done before the start are
+    // taken back from state.json first: a command run just before a restart
+    // does not run again.
     // "for" names the server the commands come
     // from: what the frame remembers as done holds for that one only.
     // While the client waits to be accepted by its server, "pair" is the code
@@ -1116,7 +1126,7 @@ Window {
             if (value !== prefs.seconds) {
                 prefs.seconds = value
                 if (prefs.auto)
-                    advance.restart()
+                    restartAdvance()
             }
         } else if (name === "order") {
             if ((value === "random") !== prefs.shuffle)
@@ -1157,18 +1167,30 @@ Window {
             remoteIgnored = ignored
         }
     }
-    // An inbox; `first` for the one that lay there when the frame started.
-    function takeRemote(text, first, uptime) {
+    // Seconds since the tablet started, sleep included, read now; NaN if not readable.
+    function bootClock() {
+        try {
+            const request = new XMLHttpRequest()
+            request.open("GET", "file://" + uptimeFile, false)
+            request.send()
+            return parseFloat(request.responseText || "")
+        } catch (error) {
+            return NaN
+        }
+    }
+    // An inbox; `first` for the first valid one after the frame started.
+    // True if it was a valid inbox.
+    function takeRemote(text, first) {
         let inbox = null
         try {
             inbox = JSON.parse(text)
         } catch (error) {
-            return
+            return false
         }
         if (!inbox || typeof inbox !== "object" || inbox.form !== 3 || !Number.isInteger(inbox.seq))
-            return
+            return false
         if (!first && inbox.seq === remoteSeq)
-            return
+            return true
         remoteSeq = inbox.seq
         remotePair = typeof inbox.pair === "string" && /^[0-9]{6}$/.test(inbox.pair) ? inbox.pair : ""
         const from = typeof inbox["for"] === "string" && /^[0-9a-f]{1,64}$/.test(inbox["for"]) ? inbox["for"] : ""
@@ -1184,15 +1206,35 @@ Window {
             if (!command || typeof command.id !== "string" || typeof command.name !== "string"
                     || done.indexOf(command.id) >= 0)
                 continue
-            // One the frame does not know, one whose time is up and one that
-            // lay there at the start count as done all the same: none is tried
-            // again. Should the clock not be readable, the client's own taking
-            // the command out of the inbox in time is all there is.
-            if (!first && (isNaN(uptime) || (typeof command.by === "number" && uptime < command.by)))
-                takeCommand(command)
+            // One the frame does not know, one whose time is up (or whose time
+            // cannot be told) and one of the first inbox after a start count as
+            // done all the same: none is tried again. /proc/uptime gives
+            // hundredths, cut off: the true time is up to 0.01 later.
+            if (!first && typeof command.by === "number") {
+                const now = bootClock()
+                if (!isNaN(now) && now + 0.01 < command.by)
+                    takeCommand(command)
+            }
             done.push(command.id)
         }
         remoteDone = done.slice(-64)
+        return true
+    }
+    // Before the first look: the ids done before a restart, from state.json.
+    function remoteRestore() {
+        try {
+            const request = new XMLHttpRequest()
+            request.open("GET", "file://" + remoteDir + "/state.json", false)
+            request.send()
+            const state = JSON.parse(request.responseText || "")
+            if (state && state.form === 3 && typeof state["for"] === "string" && /^[0-9a-f]{1,64}$/.test(state["for"])
+                    && Array.isArray(state.done)) {
+                remoteFor = state["for"]
+                remoteDone = state.done.filter((id) => typeof id === "string" && id.length <= 80).slice(-64)
+            }
+        } catch (error) {
+            // None, half written, or not the frame's: nothing to take back.
+        }
     }
     // How the frame stands, for the client: nothing in it names a person.
     function remoteState() {
@@ -1222,8 +1264,13 @@ Window {
             choices: choices,
             commands: remoteCommands,
             playing: prefs.auto,
+            // For the server's page: when the next photo comes (none while
+            // the show stands still), and how the screen is lit.
+            next_at: prefs.auto && advance.running && order.length > 1 ? Math.round((advanceFrom + advance.interval) / 1000) : null,
+            screen: nightNow ? "dim" : "on",
             photo: shown === "" ? null
-                : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null },
+                : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null,
+                    shown_at: shownAt > 0 ? Math.round(shownAt / 1000) : null },
             position: shown !== "" && at < 0 ? null
                 : { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
             battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
@@ -1232,17 +1279,19 @@ Window {
     }
     // Once a second: take what was handed in, then write the state if it
     // changed, and once a minute in any case, so the client sees the frame is there.
+    property bool remoteRestored: false
     function remoteTick() {
-        readFile("/proc/uptime", function(clockText) {
-            const uptime = parseFloat(clockText)
-            readFile(remoteDir + "/inbox.json", function(text) { remoteLook(text, uptime) })
-        })
+        if (!remoteRestored) {
+            remoteRestore()
+            remoteRestored = true
+        }
+        readFile(remoteDir + "/inbox.json", remoteLook)
     }
-    function remoteLook(text, uptime) {
-        const first = !remoteStarted
-        remoteStarted = true
-        if (text !== "")
-            takeRemote(text, first, uptime)
+    function remoteLook(text) {
+        // The barrier stays until a valid inbox has been passed over: a read
+        // that fails, or finds nothing or half a file, does not lift it.
+        if (text !== "" && takeRemote(text, !remoteStarted))
+            remoteStarted = true
         const state = JSON.stringify(remoteState())
         const now = Date.now()
         if (state === remoteWritten && now - remoteWrittenAt < 60000)
@@ -1328,7 +1377,18 @@ Window {
     // longer than the ceiling, so a long first download shows up as it goes.
     Timer { id: settle; interval: 2500; onTriggered: win.rebuild() }
     Timer { id: ceiling; interval: 20000; onTriggered: win.rebuild() }
-    Timer { id: advance; interval: Math.max(3, prefs.seconds) * 1000; onTriggered: win.next() }
+    Timer {
+        id: advance
+        interval: Math.max(3, prefs.seconds) * 1000
+        onTriggered: win.next()
+        // A Timer that is running starts anew when its interval changes.
+        onRunningChanged: if (running) win.advanceFrom = Date.now()
+        onIntervalChanged: win.advanceFrom = Date.now()
+    }
+    function restartAdvance() {
+        advance.restart()
+        advanceFrom = Date.now()
+    }
     Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
     // A new day moves the time range on.
     Timer {
