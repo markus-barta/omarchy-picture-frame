@@ -18,7 +18,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line with the place in the album, the battery (percent, and the time left while on battery) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
@@ -262,8 +262,10 @@ file for its owner only. Naming the server again starts a new pairing.
   take it. One the frame could not fetch in those thirty seconds does not
   arrive, and is not made up for later.
 - **What leaves the tablet**: the file name of the photo on screen and the day
-  it was taken, the place in the show, playing or paused, the settings, the
-  battery and the release. Not the album link, and no names of people.
+  it was taken, the place in the show, playing or paused, when the next
+  photo comes, how the screen is lit and what holds the frame still (a dark
+  night, or the battery at 5 % or less), the settings, the battery and the
+  release. Not the album link, and no names of people.
 - The slideshow itself never talks to a network. The client hands things over
   through two small files in `~/.local/state/picture-frame/remote/`; the
   slideshow looks at them once a second. Nothing from the server is used

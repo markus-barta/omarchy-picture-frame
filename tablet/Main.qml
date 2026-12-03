@@ -172,6 +172,8 @@ Window {
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
     property string batteryLeft: ""     // "noch ca. 5 h" while on battery
     property var drain: []          // the last discharge currents, to steady that estimate
+    property string batteryFull: "" // "voll in ca. 2 h" while charging
+    property var filling: []        // [ms, charge] while charging, the last ten minutes
     property int brightnessMax: 0
     property real brightnessAt: 1   // the slider, 0 to 1
     property int brightnessRaw: 0
@@ -934,8 +936,13 @@ Window {
             if (batteryState !== "discharging") {
                 drain = []
                 batteryLeft = ""
+                if (batteryState === "charging")
+                    fillTime(parseInt(values.CHARGE_NOW), parseInt(values.CHARGE_FULL))
+                else
+                    fillTime(0, 0)
                 return
             }
+            fillTime(0, 0)
             // The time left, from the charge and the mean of the last currents:
             // one reading jumps with every change of the picture.
             const current = Math.abs(parseInt(values.CURRENT_NOW))
@@ -953,19 +960,42 @@ Window {
             } else if (parseInt(values.TIME_TO_EMPTY_NOW) > 0) {
                 minutes = parseInt(values.TIME_TO_EMPTY_NOW) / 60
             }
-            if (minutes <= 0) {
-                batteryLeft = ""
-            } else if (minutes >= 90) {
-                const hours = Math.round(minutes / 30) / 2
-                batteryLeft = "noch ca. " + (hours % 1 === 0 ? hours.toFixed(0) : hours.toFixed(1).replace(".", ",")) + " h"
-            } else {
-                batteryLeft = "noch ca. " + Math.max(5, Math.round(minutes / 5) * 5) + " min"
-            }
+            batteryLeft = minutes > 0 ? "noch " + aboutTime(minutes) : ""
         })
+    }
+    // The quiet line under the bar's controls: where you are in the album,
+    // when the next photo comes, the battery, the last sync.
+    readonly property string barLine: [order.length ? (pos + 1) + " / " + order.length : "", nextLine, batteryLine, syncShort]
+        .filter((part) => part !== "").join("   ·   ")
+    // "ca. 5 h", "ca. 2,5 h", "ca. 40 min"
+    function aboutTime(minutes) {
+        if (minutes >= 90) {
+            const hours = Math.round(minutes / 30) / 2
+            return "ca. " + (hours % 1 === 0 ? hours.toFixed(0) : hours.toFixed(1).replace(".", ",")) + " h"
+        }
+        return "ca. " + Math.max(5, Math.round(minutes / 5) * 5) + " min"
+    }
+    // The time to full, from how fast the charge rose over the last minutes
+    // (not from the current, whose sign the gauge does not promise). It is
+    // told once the charge has risen for three minutes; it grows as charging
+    // slows near the top. fillTime(0, 0): not charging, start again.
+    function fillTime(charge, full) {
+        const now = Date.now()
+        if (!(charge > 0) || !(full > charge)) {
+            filling = []
+            batteryFull = ""
+            return
+        }
+        const kept = filling.filter((one) => one[0] <= now && now - one[0] <= 600000)
+        kept.push([now, charge])
+        filling = kept
+        const span = now - kept[0][0]
+        const rise = charge - kept[0][1]
+        batteryFull = span >= 180000 && rise > 0 ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
     }
     readonly property string batteryLine: batteryPercent < 0 ? ""
         : batteryState === "full" ? "Akku voll"
-        : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt"
+        : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt" + (batteryFull !== "" ? ", " + batteryFull : "")
             : batteryState === "idle" ? " · am Netz"
             : batteryLeft !== "" ? " · " + batteryLeft : "")
 
@@ -1609,9 +1639,12 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark && !batteryCritical ? Math.round((advanceFrom + advanceWait) / 1000) : null,
+            next_at: nextAtMs > 0 ? Math.round(nextAtMs / 1000) : null,
             screen: nightDark ? "off" : nightNow ? "dim" : "on",
             night_until: nightDark || nightNow ? Math.round(nightEnds() / 1000) : null,
+            // What holds the frame still now, whether the show is on or not:
+            // a dark night, or "Bitte laden" (a dark night goes over it).
+            held: nightDark ? "night" : batteryCritical ? "battery" : null,
             photo: shown === "" ? null
                 : { id: stemOf(shown), taken: taken && !isNaN(taken.getTime()) ? Qt.formatDate(taken, "yyyy-MM-dd") : null,
                     shown_at: shownAt > 0 ? Math.round(shownAt / 1000) : null },
@@ -1727,6 +1760,14 @@ Window {
     // timer only looks at the clock once a second; next_at is what happens.
     readonly property real advanceWait: Math.max(3, prefs.seconds) * 1000
     onAdvanceWaitChanged: advanceFrom = Date.now()  // a new interval counts from now
+    // When the next photo comes (ms of the wall clock), 0 while the show
+    // stands still: told to the server and, as on the e-ink frame, in the bar.
+    readonly property real nextAtMs: prefs.auto && advance.running && order.length > 1 && !nightDark && !batteryCritical
+        ? advanceFrom + advanceWait : 0
+    // In the bar for a wait of a minute or more; a shorter one has come
+    // before the time could be read.
+    readonly property string nextLine: nextAtMs > 0 && advanceWait >= 60000
+        ? "nächstes um " + Qt.formatTime(new Date(nextAtMs), "HH:mm") : ""
     Timer {
         id: advance
         interval: 1000
@@ -2190,8 +2231,7 @@ Window {
                 Text {
                     id: status
                     anchors.centerIn: parent
-                    text: [win.order.length ? (win.pos + 1) + " / " + win.order.length : "", win.batteryLine, win.syncShort]
-                        .filter((part) => part !== "").join("   ·   ")
+                    text: win.barLine
                     color: Qt.rgba(1, 1, 1, 0.68)
                     font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                 }
