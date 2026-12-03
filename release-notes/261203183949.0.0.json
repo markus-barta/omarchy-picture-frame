@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203183949.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T18:39:49Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Weekend night end after midnight fixed",
+  "headline_de": "Nachtende am Wochenende nach Mitternacht richtig",
+  "items": [
+    {
+      "pill_en": "Night",
+      "pill_de": "Nacht",
+      "benefit_en": "When the extra weekend hour carries a night past midnight, it now ends on time, not a day later.",
+      "benefit_de": "Endet eine Nacht am Wochenende durch die zusätzliche Stunde erst nach Mitternacht, endet sie jetzt pünktlich und nicht einen Tag später.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Remote",
+      "pill_de": "Fernsteuerung",
+      "benefit_en": "Values from the server are checked more strictly, and 0 % is a preset for the night brightness.",
+      "benefit_de": "Werte vom Server werden genauer geprüft, und 0 % ist eine Vorgabe für die Helligkeit in der Nacht.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

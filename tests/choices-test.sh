@@ -35,8 +35,8 @@ app_hold run $R/run.log 40 app=$app out=$R/out size=1024x768 steps=photo,photo,p
 sleep 6
 look "C1: the night hours 21-7 (no preset) are told as a window, within a window choice of quarter hours with the presets" \
      's["settings"].get("night") == {"start": "21:00", "end": "07:00"} and s["choices"].get("night") == {"kind": "window", "nullable": True, "step_minutes": 15, "presets": [{"start": "21:00", "end": "06:00"}, {"start": "22:00", "end": "07:00"}, {"start": "23:00", "end": "07:00"}, {"start": "23:00", "end": "08:00"}]}'
-look "C2: the night brightness 0 (no preset) is told, within a range from 0 to a half with the presets" \
-     's["settings"].get("night_brightness") == 0 and s["choices"].get("night_brightness") == {"kind": "range", "from": 0, "to": 0.5, "step": 0.01, "presets": [0.05, 0.1, 0.2, 0.3]}'
+look "C2: the night brightness 0 is told, within a range from 0 to a half with the presets (0 among them)" \
+     's["settings"].get("night_brightness") == 0 and s["choices"].get("night_brightness") == {"kind": "range", "from": 0, "to": 0.5, "step": 0.01, "presets": [0, 0.05, 0.1, 0.2, 0.3]}'
 look "C3: after the start, the photo last on screen" 's["photo"]["id"] == last'
 hand '{"form":3,"for":"c","seq":1,"commands":[]}'; sleep 2.4
 hand '{"form":3,"for":"c","seq":2,"commands":[{"id":"c1","name":"set","by":'$(soon)',"args":{"night":{"start":"21:00","end":"07:00"},"night_brightness":0}}]}'
