@@ -2,7 +2,7 @@
 // The night arithmetic of tablet/night.js on its own, in the frame's time
 // zone: quarter hours, nights across midnight, the weekend's extra hour (also
 // when it carries the end past midnight), nights within one day, no night
-// hours, and the days that change to and from summer time.
+// hours, the days that change to and from summer time, and nights that overlap.
 // usage: node night-math-test.js <path to tablet/night.js>
 process.env.TZ = "Europe/Vienna"
 const Night = require(require("path").resolve(process.argv[2]))
@@ -35,4 +35,9 @@ check("no night hours: no night; the next end is 07:00", [Night.isNight(at(2026,
 const n227 = Night.span("22-7")
 check("22-7 across the change to summer time (2026-03-29): ends 07:00 on the clock, 7 h later", [text(Night.nextEnd(at(2026, 3, 28, 23), n227, false)), (Night.nextEnd(at(2026, 3, 28, 23), n227, false) - at(2026, 3, 28, 23)) / 3600000], ["2026-03-29 07:00", 7])
 check("22-7 across the change back (2026-10-25): ends 07:00 on the clock", [text(Night.nextEnd(at(2026, 10, 24, 23), n227, false)), (Night.nextEnd(at(2026, 10, 24, 23), n227, false) - at(2026, 10, 24, 23)) / 3600000], ["2026-10-25 07:00", 9])
+const long = Night.span("0:30-0")
+check("0:30-0:00, weekend longer, Saturday 00:45: the nights overlap to one; it ends Monday 00:00, where the dark ends",
+      [text(Night.nextEnd(at(2026, 12, 5, 0, 45), long, true)), Night.isNight(at(2026, 12, 6, 23, 59), long, true), Night.isNight(at(2026, 12, 7, 0, 0), long, true)],
+      ["2026-12-07 00:00", true, false])
+check("0:30-0:00 on a weekday: each night on its own, ending at midnight", text(Night.nextEnd(at(2026, 12, 2, 12), long, false)), "2026-12-03 00:00")
 process.exit(failed ? 1 : 0)
