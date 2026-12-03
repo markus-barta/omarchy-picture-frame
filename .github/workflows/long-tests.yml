@@ -10,7 +10,7 @@ name: long tests
 
 on:
   push:
-    branches: [main, long-tests]      # long-tests: only while the workflow is built
+    branches: [main]
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
