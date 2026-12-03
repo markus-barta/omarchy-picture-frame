@@ -309,6 +309,45 @@ and moves the app folder aside. Photos and settings stay.
   on the iPad mini 4 under Omarchy A, hence night hours instead of automatic
   brightness.
 
+## Tests
+
+The long tests in `tests/` start the frame without a screen: `harness.qml`
+runs `Main.qml` offscreen in `qml6` and steps through it (waits, the bar, a
+call of one of its functions), while each test plays the outside world with
+its own settings, a stand-in battery and backlight, and commands through the
+remote control's hand-over files. They wait on real time, up to about six
+minutes a test. Two Python tests check the remote client's and the sync's
+own logic without Qt.
+
+```sh
+python3 tests/make-photos.py ~/frame-test-photos      # stand-in photos (needs Pillow)
+FRAME_PHOTOS=~/frame-test-photos tests/run.sh quick   # or night night2 battery barline wallclock python, or all
+```
+
+`tests/run.sh` prints each test's output and ends non-zero on any `FAIL`
+line, a crash, a timeout, or fewer `ok` lines than the test has checks. It
+needs Linux (`/proc/uptime`), Qt 6 with `qml6` and `qt6-svg`, and Python 3;
+`remote-client-test.py` also needs a user other than root. The folders come
+from the environment; the defaults are the tablet's:
+
+| Variable | What | Default |
+| --- | --- | --- |
+| `FRAME_APP` | The app under test | `tablet/` of this checkout |
+| `FRAME_PHOTOS` | The photos, only read | `/home/tablet/Pictures/frame` |
+| `FRAME_TEST_DIR` | A folder per test run: settings, state, logs, pictures | `~/.cache/frame-tests` |
+| `FRAME_HARNESS` | The folder with `harness.qml` | `tests/` |
+| `FRAME_R7` | Release 7's app, for the test that settings survive a new version | taken from tag `v261203065627.0.0` |
+
+On the tablet, copy `tests/` there and run the scripts with the staged app
+folder as first argument, e.g. `tests/night-test.sh <app folder>`.
+
+GitHub Actions (`.github/workflows/long-tests.yml`) runs every group in an
+Arch Linux container on each push to main, daily, and by hand, with 60
+stand-in photos from `make-photos.py`: plain colours and gradients, named and
+dated like an album's. On a failure the test folders are kept as artifacts.
+`tests/smoke-test.sh` is not run there: it starts the new build on a copy of
+the frame's own settings file, so it needs the tablet.
+
 ## Credits
 
 The date caption is set in Cormorant Garamond Italic by Christian Thalmann,
