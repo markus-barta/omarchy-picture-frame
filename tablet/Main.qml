@@ -912,6 +912,7 @@ Window {
                         prefs.nightBlackAt = -1
                         applyBrightness()
                     }
+                    checkNight()    // the night kept from before may be over by now
                     return
                 }
                 const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
@@ -1081,15 +1082,19 @@ Window {
             }
             applyBrightness()
             if (nightPending !== "") {
+                // The photo asked for in the dark comes first; settled()
+                // starts the show again once it is up.
                 const url = nightPending
                 nightPending = ""
                 show(url)
-            }
-            if (prefs.auto && order.length > 1)
+            } else if (prefs.auto && order.length > 1) {
                 restartAdvance()
+            }
             startDrift()
             // In the morning softly, after a tap at once.
-            nightShadeOut.duration = nightAwake ? 400 : 60000
+            // A black that never came in fully (a start in the day after a
+            // night) goes at once too.
+            nightShadeOut.duration = nightAwake || nightShade < 1 ? 400 : 60000
             nightShadeOut.restart()
         }
         Qt.callLater(writeNightMark)
