@@ -886,6 +886,17 @@ Window {
         prefs.seconds = seconds
         setAuto(true)
     }
+    // "90 s", "3 min", "1 h 30 min"
+    function secondsText(seconds) {
+        if (seconds < 60)
+            return seconds + " s"
+        if (seconds % 60 !== 0)
+            return Math.floor(seconds / 60) + " min " + (seconds % 60) + " s"
+        const minutes = seconds / 60
+        if (minutes < 60)
+            return minutes + " min"
+        return Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + (minutes % 60) + " min" : "")
+    }
 
     // ---- controls ----
 
@@ -1107,17 +1118,36 @@ Window {
         ? Math.min(0.9, 1 - brightnessAt / floorAt) : 0
     // ---- day and night ----
 
-    // The hours as [from, to]; to is an hour later on Saturday and Sunday
-    // mornings when so set. Null when the night is off.
-    function nightHours(date) {
-        const hours = prefs.night.split("-")
-        if (hours.length !== 2)
+    // The night hours as kept: whole hours as "22-7", or to the quarter hour
+    // as "21:30-06:45". [from, to] in minutes of the day; null for "off" or
+    // anything else.
+    function nightSpan(text) {
+        const parts = /^(\d{1,2})(?::(\d{2}))?-(\d{1,2})(?::(\d{2}))?$/.exec(String(text))
+        if (!parts)
             return null
-        const from = parseInt(hours[0]), to = parseInt(hours[1])
-        if (isNaN(from) || isNaN(to))
+        const fromHour = parseInt(parts[1]), toHour = parseInt(parts[3])
+        const fromMinute = parts[2] ? parseInt(parts[2]) : 0, toMinute = parts[4] ? parseInt(parts[4]) : 0
+        if (fromHour > 23 || toHour > 23 || fromMinute > 59 || toMinute > 59)
+            return null
+        const from = fromHour * 60 + fromMinute, to = toHour * 60 + toMinute
+        return from === to ? null : [from, to]
+    }
+    function clockText(minutes) {
+        return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0")
+    }
+    // The form kept: whole hours as before, so that the presets and an
+    // earlier version's value stay as they were.
+    function nightKey(from, to) {
+        return from % 60 === 0 && to % 60 === 0 ? (from / 60) + "-" + (to / 60) : clockText(from) + "-" + clockText(to)
+    }
+    // The hours as [from, to] (hours, with fractions); to is an hour later on
+    // Saturday and Sunday mornings when so set. Null when the night is off.
+    function nightHours(date) {
+        const span = nightSpan(prefs.night)
+        if (!span)
             return null
         const weekend = date.getDay() === 6 || date.getDay() === 0
-        return [from, to + (prefs.nightLonger && weekend ? 1 : 0)]
+        return [span[0] / 60, ((span[1] + (prefs.nightLonger && weekend ? 60 : 0)) % 1440) / 60]
     }
     function isNight() {
         const now = new Date(), hours = nightHours(now)
@@ -1133,7 +1163,8 @@ Window {
         for (let day = 0; day < 3; day++) {
             const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day)
             const hours = nightHours(date)
-            const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours ? hours[1] : 7, 0, 0)
+            const endHour = hours ? hours[1] : 7
+            const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(endHour), Math.round((endHour % 1) * 60), 0)
             if (end.getTime() > now.getTime())
                 return end.getTime()
         }
@@ -1395,7 +1426,7 @@ Window {
     readonly property var nightPresets: ["off", "21-6", "22-7", "23-7", "23-8"]
     readonly property var nightChoices: {
         const list = nightPresets.slice()
-        if (list.indexOf(prefs.night) < 0 && /^\d{1,2}-\d{1,2}$/.test(prefs.night))
+        if (list.indexOf(prefs.night) < 0 && nightSpan(prefs.night))
             list.push(prefs.night)
         const start = (value) => value === "off" ? -1 : (parseInt(value) + 12) % 24     // evenings first
         return list.sort((a, b) => start(a) - start(b) || (a < b ? -1 : a > b ? 1 : 0))
@@ -1407,20 +1438,38 @@ Window {
             list.push(nightLevelNow)
         return list.sort((a, b) => a - b)
     }
+    // What the server may set. A list is a choice of those values; an object
+    // with "kind" is a value in a range, with presets to offer: "int" a whole
+    // number from min to max (or a named preset such as "morning"), "range" a
+    // number from "from" to "to", "window" a night from start to end in steps
+    // of step_minutes (or null: none), "set" some of the values.
     readonly property var remoteChoices: ({
-        interval: [5, 10, 20, 30, 60, 120, 300, 900],
+        interval: { kind: "int", min: 5, max: 86400, presets: [5, 10, 20, 30, 60, 120, 300, 900] },
         order: ["date", "random"],
         fit: ["fit", "fill"],
         date: ["off", "year", "month", "day"],
+        date_faint: [false, true],
         number: ["off", "x", "x/y"],
-        night: nightChoices,
+        effect: ["none", "fade", "slide", "zoom", "flip", "random"],
+        motion: ["off", "weak", "medium", "strong"],
+        motion_target: ["eyes", "center", "random"],
+        motion_faces: [false, true],
+        motion_way: ["in", "out", "both"],
+        motion_time: { kind: "int", min: 1, max: 120, presets: [3, 5, 10, "half", "full"] },
+        motion_ease: [false, true],
+        range: ["all", "d30", "d90", "m12", "m24", "ytd", "lastyear", "thismonth", "onthisday", "years"],
+        range_years: { kind: "set", values: albumYears },
+        night: { kind: "window", nullable: true, step_minutes: 15,
+                 presets: nightPresets.filter((value) => value !== "off").map((value) => nightWindow(value)) },
         night_style: ["dim", "dark"],
-        night_wake: [5, 10, 30, "morning"],
+        night_wake: { kind: "int", min: 1, max: 240, presets: [5, 10, 30, "morning"] },
         night_weekend: [false, true],
-        night_brightness: nightLevelChoices,
+        night_brightness: { kind: "range", from: 0, to: 0.5, step: 0.01, presets: [0.05, 0.1, 0.2, 0.3] },
         orientation: [0, 90, 180, 270]
     })
-    readonly property var remoteCommands: ["next", "prev", "pause", "resume", "set"]
+    // Night now ("dark until the morning") only where the screen can go dark.
+    readonly property var remoteCommands: brightnessMax > 0
+        ? ["next", "prev", "pause", "resume", "set", "night_now", "sync"] : ["next", "prev", "pause", "resume", "set", "sync"]
     property int remoteSeq: -1          // the inbox last taken in; -1: none since the start
     property bool remoteStarted: false  // the frame has looked for an inbox since its start
     property string remoteFor: ""       // the server the commands come from, as the client names it
@@ -1439,17 +1488,32 @@ Window {
     }
     // The brightness of the day: during the night the rail stands at the night's.
     readonly property real dayBrightness: nightNow && prefs.dayLevel >= 0 ? prefs.dayLevel : brightnessAt
+    // The night as the server has it: {start, end} as "HH:MM", or null.
+    function nightWindow(text) {
+        const span = nightSpan(text)
+        return span ? { start: clockText(span[0]), end: clockText(span[1]) } : null
+    }
     function remoteSettings() {
         const now = {
             interval: prefs.seconds,
             order: prefs.shuffle ? "random" : "date",
             fit: prefs.fill ? "fill" : "fit",
             date: prefs.date,
+            date_faint: prefs.dateFaint,
             number: prefs.number,
+            effect: prefs.effect,
+            motion: prefs.motion ? prefs.motionLevel : "off",
+            motion_target: prefs.motionTarget,
+            motion_faces: prefs.motionFaces,
+            motion_way: prefs.motionWay,
+            motion_time: /^\d+$/.test(prefs.motionTime) ? parseInt(prefs.motionTime) : prefs.motionTime,
+            motion_ease: prefs.motionEase,
+            range: rangeYears.length ? "years" : prefs.range,
+            range_years: rangeYears,
             orientation: prefs.rotation
         }
         if (remoteHas("night")) {
-            now.night = prefs.night
+            now.night = nightWindow(prefs.night)
             now.night_brightness = nightLevelNow
             now.night_style = prefs.nightStyle
             now.night_wake = prefs.nightWake === "morning" ? "morning" : parseInt(prefs.nightWake)
@@ -1457,6 +1521,62 @@ Window {
             now.brightness = Math.round(dayBrightness * 100) / 100
         }
         return now
+    }
+    // Whether a value is one the choice offers (see remoteChoices).
+    function fitsChoice(choice, value) {
+        if (Array.isArray(choice))
+            return choice.indexOf(value) >= 0
+        if (!choice || typeof choice !== "object")
+            return false
+        if (choice.kind === "int")
+            return (Number.isInteger(value) && value >= choice.min && value <= choice.max)
+                || (typeof value === "string" && choice.presets.indexOf(value) >= 0)
+        if (choice.kind === "range")
+            return typeof value === "number" && value >= choice.from && value <= choice.to
+        if (choice.kind === "set")
+            return Array.isArray(value) && value.length <= 64 && value.every((one) => choice.values.indexOf(one) >= 0)
+        if (choice.kind === "window")
+            return value === null || windowKey(value, choice.step_minutes) !== ""
+        return false
+    }
+    // A night asked for as {start, end} on the given step, in the form kept; "" if it is none.
+    function windowKey(value, step) {
+        if (!value || typeof value !== "object" || Array.isArray(value)
+                || typeof value.start !== "string" || typeof value.end !== "string")
+            return ""
+        const span = nightSpan(value.start + "-" + value.end)
+        if (!span || !/^\d{2}:\d{2}$/.test(value.start) || !/^\d{2}:\d{2}$/.test(value.end)
+                || span[0] % step !== 0 || span[1] % step !== 0)
+            return ""
+        return nightKey(span[0], span[1])
+    }
+    // The time range and the years picked, asked for together or alone: the
+    // years count only while the range is "years". The names of those of
+    // the two the frame did not take.
+    function takeRange(range, years, hasRange, hasYears) {
+        const ignored = []
+        const yearsOk = hasYears && fitsChoice(remoteChoices.range_years, years)
+        if (hasYears && !yearsOk)
+            ignored.push("range_years")
+        if (hasRange && !fitsChoice(remoteChoices.range, range)) {
+            ignored.push("range")
+            return ignored
+        }
+        const target = hasRange ? range : (rangeYears.length ? "years" : prefs.range)
+        if (target === "years") {
+            const picked = (yearsOk ? years : rangeYears).slice().sort((a, b) => a - b)
+            if (picked.length)
+                prefs.range = "years:" + picked.join(",")
+            else if (yearsOk)
+                prefs.range = "all"     // none left picked, as at the frame
+            else
+                ignored.push("range")
+        } else {
+            if (yearsOk && years.length)
+                ignored.push("range_years")     // years only mean something with the range "years"
+            prefs.range = target
+        }
+        return ignored
     }
     // One setting asked for; false if the frame has no such setting or does not offer that value.
     function takeSetting(name, value) {
@@ -1475,7 +1595,17 @@ Window {
             return true
         }
         const choices = remoteChoices[name]
-        if (!Array.isArray(choices) || choices.indexOf(value) < 0)
+        if (name === "night" && typeof value === "string") {
+            // As an earlier server sends it: "off", or whole hours "22-7".
+            const span = nightSpan(value)
+            if (value !== "off" && !(span && span[0] % 60 === 0 && span[1] % 60 === 0))
+                return false
+            const key = value === "off" ? "off" : nightKey(span[0], span[1])
+            if (key !== prefs.night)
+                setNight(key)
+            return true
+        }
+        if (!fitsChoice(choices, value))
             return false
         if (name === "interval") {
             if (value !== prefs.seconds) {
@@ -1483,6 +1613,29 @@ Window {
                 if (prefs.auto)
                     restartAdvance()
             }
+        } else if (name === "date_faint") {
+            prefs.dateFaint = value
+        } else if (name === "effect") {
+            prefs.effect = value
+        } else if (name === "motion") {
+            if (value === "off")
+                setMotion(false)
+            else if (!prefs.motion || value !== prefs.motionLevel)
+                setMotionLevel(value)
+        } else if (name === "motion_target") {
+            prefs.motionTarget = value
+            startDrift()
+        } else if (name === "motion_faces") {
+            prefs.motionFaces = value
+            startDrift()
+        } else if (name === "motion_way") {
+            setMotionWay(value)
+        } else if (name === "motion_time") {
+            prefs.motionTime = String(value)
+            startDrift()
+        } else if (name === "motion_ease") {
+            prefs.motionEase = value
+            startDrift()
         } else if (name === "order") {
             if ((value === "random") !== prefs.shuffle)
                 setShuffle(value === "random")
@@ -1493,8 +1646,9 @@ Window {
         } else if (name === "number") {
             prefs.number = value
         } else if (name === "night") {
-            if (value !== prefs.night)
-                setNight(value)
+            const key = value === null ? "off" : windowKey(value, choices.step_minutes)
+            if (key !== prefs.night)
+                setNight(key)
         } else if (name === "night_style") {
             prefs.nightStyle = value
         } else if (name === "night_wake") {
@@ -1503,8 +1657,9 @@ Window {
             prefs.nightLonger = value
             checkNight()
         } else if (name === "night_brightness") {
-            if (Math.abs(value - prefs.nightLevel) > 0.005)
-                setNightLevel(value)
+            const position = Math.round(value * 100) / 100
+            if (Math.abs(position - prefs.nightLevel) > 0.005)
+                setNightLevel(position)
         } else if (name === "orientation") {
             prefs.rotation = value
         }
@@ -1528,13 +1683,25 @@ Window {
             setAuto(false)
         } else if (name === "resume") {
             setAuto(true)
+        } else if (name === "night_now") {
+            // As the moon in the bar: dark until the morning.
+            if (brightnessMax > 0)
+                nightNowAsked()
+        } else if (name === "sync") {
+            requestSync()
         } else if (name === "set") {
             const wanted = command.args, ignored = []
             if (wanted && typeof wanted === "object" && !Array.isArray(wanted)) {
-                for (const setting of Object.keys(wanted).slice(0, 32)) {
+                const names = Object.keys(wanted).slice(0, 32)
+                for (const setting of names) {
+                    if (setting === "range" || setting === "range_years")
+                        continue
                     if (!takeSetting(setting, wanted[setting]))
                         ignored.push(setting.substring(0, 40))
                 }
+                const hasRange = names.indexOf("range") >= 0, hasYears = names.indexOf("range_years") >= 0
+                if (hasRange || hasYears)
+                    ignored.push(...takeRange(wanted.range, wanted.range_years, hasRange, hasYears))
             }
             remoteIgnored = ignored
         }
@@ -2334,7 +2501,13 @@ Window {
                         icon: "timer"; label: "Wechsel"
                         Segmented {
                             limit: paceRow.room
-                            options: [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
+                            // A value set from outside that is none of these stands at the end.
+                            options: {
+                                const list = [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
+                                if (!list.some((one) => one[0] === prefs.seconds))
+                                    list.push([prefs.seconds, win.secondsText(prefs.seconds)])
+                                return list
+                            }
                             value: prefs.auto ? prefs.seconds : 0
                             onPicked: (choice) => { if (choice === 0) win.setAuto(false); else win.setSeconds(choice) }
                         }
@@ -2483,7 +2656,12 @@ Window {
                                 icon: "timer"; label: "Wecken"; note: "nach Antippen"
                                 Segmented {
                                     limit: nightWakeRow.room
-                                    options: [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
+                                    options: {
+                                        const list = [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
+                                        if (!list.some((one) => one[0] === prefs.nightWake))
+                                            list.splice(3, 0, [prefs.nightWake, prefs.nightWake + " min"])
+                                        return list
+                                    }
                                     value: prefs.nightWake
                                     onPicked: (choice) => win.setNightWake(choice)
                                 }

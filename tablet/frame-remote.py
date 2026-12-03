@@ -185,7 +185,22 @@ def is_id(value):
 
 
 def plain_value(value):
-    """A value a setting may have: a truth value, a number that is finite, a short plain text."""
+    """A value a setting may have: a plain one (below), nothing (null: a night
+    switched off), a short list of plain ones (some of the values offered, such
+    as years), or a small object of short plain texts (a night from start to
+    end). Nothing deeper."""
+    if value is None:
+        return True
+    if isinstance(value, list):
+        return len(value) <= 64 and all(plain_scalar(one) for one in value)
+    if isinstance(value, dict):
+        return 0 < len(value) <= 8 and all(is_name(name) and isinstance(one, str) and plain_scalar(one)
+                                           for name, one in value.items())
+    return plain_scalar(value)
+
+
+def plain_scalar(value):
+    """A truth value, a number that is finite, a short plain text."""
     if isinstance(value, bool):
         return True
     if isinstance(value, int):

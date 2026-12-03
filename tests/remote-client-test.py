@@ -157,6 +157,13 @@ check("ids and names that are not plain are dropped",
 poison = json.loads('{"id": "s1", "name": "set", "args": {"date": "year", "interval": 1e309, "fit": NaN, "night": {"deep": 1},'
                     ' "Order": "x", "orientation": "\\ud800", "brightness": "' + "x" * 500 + '", "big": ' + "9" * 400 + '}}')
 check("only the plain settings of a set are kept", fr.plain_commands([poison]), [{"id": "s1", "name": "set", "args": {"date": "year"}}])
+nested = json.loads('{"id": "s4", "name": "set", "args": {"night": {"start": "21:30", "end": "06:45"}, "range_years": [2019, 2021],'
+                    ' "night_style": null, "deep": {"a": {"b": "c"}}, "list": [[1]], "long": ' + json.dumps(list(range(65))) + ','
+                    ' "wide": ' + json.dumps({"k%d" % i: "v" for i in range(9)}) + ', "empty": {}, "Bad": {"start": "x"},'
+                    ' "keys": {"Start": "21:00"}, "texts": {"start": "' + "x" * 81 + '"}}}')
+check("a night as an object of short texts, a short list of plain values and null are kept; nothing deeper, longer or wider",
+      fr.plain_commands([nested]),
+      [{"id": "s4", "name": "set", "args": {"night": {"start": "21:30", "end": "06:45"}, "range_years": [2019, 2021], "night_style": None}}])
 check("a set without anything to set, and args on another command",
       fr.plain_commands([{"id": "s2", "name": "set"}, {"id": "s3", "name": "set", "args": [1]}, {"id": "n1", "name": "next", "args": {"date": "year"}}]),
       [{"id": "s2", "name": "set", "args": {}}, {"id": "s3", "name": "set", "args": {}}, {"id": "n1", "name": "next"}])

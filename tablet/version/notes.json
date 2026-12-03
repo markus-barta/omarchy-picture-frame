@@ -1,5 +1,23 @@
 [
   {
+    "version": "261203181923.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "feature",
+    "headline": "Eigene Werte und Viertelstunden für die Nacht",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellungen",
+        "text": "Vom Server aus lässt sich jeder Wert im erlaubten Bereich setzen, nicht nur die Vorgaben, zum Beispiel ein Wechsel alle 90 s oder eine Nacht von 21:30 bis 06:45."
+      },
+      {
+        "label": "Fernsteuerung",
+        "text": "Übergang, Ken Burns, das dezente Datum und der Zeitraum der Fotos lassen sich jetzt auch vom Server aus einstellen, dazu „Dunkel bis morgen“ und „Jetzt abgleichen“."
+      }
+    ]
+  },
+  {
     "version": "261203151840.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",
