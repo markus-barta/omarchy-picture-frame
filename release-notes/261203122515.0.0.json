@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203122515.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T12:25:15Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Shows when something is wrong",
+  "headline_de": "Zeigt, wenn etwas nicht stimmt",
+  "items": [
+    {
+      "pill_en": "Marks",
+      "pill_de": "Hinweise",
+      "benefit_en": "As on the e-ink frame, a quiet mark stands at the top right while the server does not answer, the album sync failed or the frame waits to be paired.",
+      "benefit_de": "Wie am E-Ink-Rahmen steht oben rechts ein stilles Zeichen, solange der Server nicht antwortet, der Album-Abgleich fehlschlug oder der Rahmen auf die Kopplung wartet.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Sync",
+      "pill_de": "Abgleich",
+      "benefit_en": "The line under the bar also says when the album was last synced.",
+      "benefit_de": "Die Zeile unter der Leiste sagt auch, wann das Album zuletzt abgeglichen wurde.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
