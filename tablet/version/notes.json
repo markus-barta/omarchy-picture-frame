@@ -1,5 +1,23 @@
 [
   {
+    "version": "261203183949.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "fix",
+    "headline": "Nachtende am Wochenende nach Mitternacht richtig",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nacht",
+        "text": "Endet eine Nacht am Wochenende durch die zusätzliche Stunde erst nach Mitternacht, endet sie jetzt pünktlich und nicht einen Tag später."
+      },
+      {
+        "label": "Fernsteuerung",
+        "text": "Werte vom Server werden genauer geprüft, und 0 % ist eine Vorgabe für die Helligkeit in der Nacht."
+      }
+    ]
+  },
+  {
     "version": "261203181923.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",
