@@ -48,7 +48,9 @@ function isNight(now, night, longer) {
 }
 
 // When the next night ends after the time (ms): the night going on, or the
-// next one; 7 o'clock the next morning when there are no night hours.
+// next one; 7 o'clock the next morning when there are no night hours. Nights
+// that overlap or touch (very long night hours with the weekend's extra hour)
+// count as one: the end is where the dark really ends.
 function nextEnd(now, night, longer) {
     const date = new Date(now)
     if (!night) {
@@ -58,13 +60,21 @@ function nextEnd(now, night, longer) {
                 return seven
         }
     }
-    let best = Infinity
-    for (const ahead of [-1, 0, 1, 2]) {
-        const end = interval(date.getFullYear(), date.getMonth(), date.getDate() + ahead, night, longer)[1]
-        if (end > now && end < best)
-            best = end
+    const nights = []
+    for (let ahead = -1; ahead <= 8; ahead++)
+        nights.push(interval(date.getFullYear(), date.getMonth(), date.getDate() + ahead, night, longer))
+    nights.sort((a, b) => a[0] - b[0])
+    let end = nights[0][1]
+    for (const next of nights.slice(1)) {
+        if (next[0] <= end) {
+            end = Math.max(end, next[1])
+            continue
+        }
+        if (end > now)
+            return end
+        end = next[1]
     }
-    return best
+    return end
 }
 
 if (typeof module !== "undefined")

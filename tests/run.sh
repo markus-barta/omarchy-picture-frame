@@ -38,7 +38,7 @@ quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
 python    180  108  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
-python    30   13   night-math-test.js @app/night.js
+python    30   15   night-math-test.js @app/night.js
 PLAN
 }
 groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')

@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203185248.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T18:52:48Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Long nights end correctly",
+  "headline_de": "Lange Nächte enden richtig",
+  "items": [
+    {
+      "pill_en": "Night",
+      "pill_de": "Nacht",
+      "benefit_en": "When very long night hours overlap with the weekend hour, the real end of the dark counts.",
+      "benefit_de": "Überschneiden sich sehr lange Nachtstunden mit der Wochenendstunde, gilt das wirkliche Ende der Dunkelheit.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
