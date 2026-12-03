@@ -1,0 +1,122 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Runs the long tests by group, one test after the other, and prints each
+# test's output. Ends non-zero if any test prints a FAIL line, crashes, runs
+# out of time or prints fewer ok lines than it has checks.
+#
+#   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python, or all
+#
+# FRAME_APP       the app under test (default: tablet/ of this checkout)
+# FRAME_PHOTOS    the photos, only read (default: the frame's folder on the tablet;
+#                 tests/make-photos.py writes stand-ins)
+# FRAME_TEST_DIR  the tests' own folders (default: ~/.cache/frame-tests)
+# FRAME_R7        release 7's app for keep-chain-test.sh (default: taken from
+#                 its tag with git archive)
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/.." && pwd)
+export FRAME_APP=${FRAME_APP:-$repo/tablet}
+export FRAME_TEST_DIR=${FRAME_TEST_DIR:-$HOME/.cache/frame-tests}
+export QT_FORCE_STDERR_LOGGING=1        # console.log into each test's run.log
+R7_TAG=v261203065627.0.0
+
+# group, seconds at most, ok lines it must print, the test and its arguments
+plan() {
+    cat <<'PLAN'
+night     330  9    night-test.sh @app
+night2    540  12   night-test2.sh @app
+battery   200  5    battery-test.sh @app 0
+battery   200  5    battery-test.sh @app 90
+barline   480  5    barline-test.sh @app 90
+wallclock 240  4    wallclock-test.sh @app
+quick     90   4    number-test.sh @app
+quick     90   6    choices-test.sh @app
+quick     420  3    keep-chain-test.sh @app @r7
+quick     90   2    remote-fields-test.sh @app
+quick     90   1    redate-app-test.sh @app
+python    180  108  remote-client-test.py @app/frame-remote.py
+python    60   7    sync-redate-test.py @app/frame-sync.py
+PLAN
+}
+groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')
+[ $# -gt 0 ] || { echo "usage: tests/run.sh <group>...   groups: ${groups}all" >&2; exit 2; }
+wanted=()
+for group in "$@"; do
+    if [ "$group" = all ]; then
+        wanted+=($groups)
+    elif [[ " $groups" == *" $group "* ]]; then
+        wanted+=("$group")
+    else
+        echo "run.sh: no group $group (groups: ${groups}all)" >&2; exit 2
+    fi
+done
+
+if [[ " ${wanted[*]} " != " python " ]] && ! command -v qml6 > /dev/null; then
+    echo "FAIL no qml6 (Qt 6's QML runtime) on the PATH" >&2; exit 1
+fi
+mkdir -p "$FRAME_TEST_DIR/logs"
+summary=()
+failed=0
+
+# release 7's app, for the keep chain
+release7() {
+    if [ -n "${FRAME_R7:-}" ]; then echo "$FRAME_R7"; return; fi
+    local to="$FRAME_TEST_DIR/r7-$$"
+    mkdir -p "$to" && git -C "$repo" archive "$R7_TAG" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
+}
+
+run_one() {  # group, seconds, ok lines wanted, test, arguments
+    local group=$1 limit=$2 want=$3 name=$4; shift 4
+    local args=() arg r7
+    for arg in "$@"; do
+        case $arg in
+        @app*) arg=$FRAME_APP${arg#@app} ;;
+        @r7)
+            r7=$(release7)
+            if [ -z "$r7" ] || [ ! -f "$r7/Main.qml" ]; then
+                echo "FAIL $name: release 7's app not found (tag $R7_TAG; set FRAME_R7)"
+                summary+=("FAIL  $group  $name: release 7's app not found"); failed=$((failed + 1)); return
+            fi
+            arg=$r7 ;;
+        esac
+        args+=("$arg")
+    done
+    local log="$FRAME_TEST_DIR/logs/$group-${name%.*}-${#summary[@]}.log"
+    local runner=bash
+    [[ $name == *.py ]] && runner=python3
+    echo "=== $group: $name ${*}  (at most ${limit} s, ${want} checks)"
+    local began=$SECONDS
+    timeout -k 15 "$limit" "$runner" "$here/$name" "${args[@]}" < /dev/null > "$log" 2>&1
+    local code=$? took=$((SECONDS - began))
+    cat "$log"
+    local ok fail crash why=""
+    ok=$(grep -c '^ok ' "$log")
+    fail=$(grep -c '^FAIL' "$log")
+    crash=$(grep -c '^Traceback' "$log")
+    [ "$fail" -gt 0 ] && why="$why, $fail FAIL"
+    [ "$crash" -gt 0 ] && why="$why, $crash traceback"
+    [ "$code" = 124 ] || [ "$code" = 137 ] && why="$why, timed out after ${limit} s"
+    [ "$code" != 0 ] && [ "$code" != 124 ] && [ "$code" != 137 ] && why="$why, exit $code"
+    [ "$ok" -lt "$want" ] && why="$why, $ok of $want ok"
+    if [ -z "$why" ]; then
+        summary+=("ok    $group  $name ${*}: $ok ok, ${took} s")
+    else
+        summary+=("FAIL  $group  $name ${*}: $ok ok${why}, ${took} s")
+        failed=$((failed + 1))
+    fi
+    echo
+}
+
+for group in "${wanted[@]}"; do
+    while read -r g limit want name rest; do
+        [ "$g" = "$group" ] || continue
+        # shellcheck disable=SC2086
+        run_one "$g" "$limit" "$want" "$name" $rest
+    done < <(plan)
+done
+
+echo "=== summary"
+printf '%s\n' "${summary[@]}"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { echo '```'; printf '%s\n' "${summary[@]}"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+fi
+[ "$failed" = 0 ]

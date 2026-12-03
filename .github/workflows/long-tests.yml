@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The long tests (tests/): the frame's Main.qml runs offscreen in Qt's own QML
+# runtime, against stand-in photos (tests/make-photos.py), settings, battery
+# and backlight. Each test waits on real time, so every group has a job of
+# its own and the wall time stays near that of the longest group.
+#
+# Not run here: tests/smoke-test.sh, which starts the new build on a copy of
+# the frame's own settings file and so needs the tablet.
+name: long tests
+
+on:
+  push:
+    branches: [main, long-tests]      # long-tests: only while the workflow is built
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: long-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    # Arch Linux, as on the tablet: a current Qt 6 with its qml6 runtime.
+    container: archlinux:latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [night, night2, battery, barline, wallclock, quick, python]
+    env:
+      FRAME_PHOTOS: /home/frame/photos
+      FRAME_R7: /home/frame/r7/tablet
+      FRAME_TEST_DIR: /home/frame/frame-tests
+    steps:
+      - name: Qt, Python and git
+        run: |
+          pacman -Syu --noconfirm --needed git qt6-base qt6-declarative qt6-svg python python-pillow ttf-dejavu
+          command -v qml6
+          qml6 --version
+          pacman -Q qt6-base qt6-declarative qt6-svg python python-pillow
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0      # with the tags: keep-chain-test.sh starts release 7 from its tag
+
+      # The tests run as a user, not as root: remote-client-test.py checks that
+      # a folder without permissions cannot be read, which root always can.
+      # uid 1001 is the runner's own, so it may also write the step summary.
+      - name: A user for the tests
+        run: useradd --create-home --uid 1001 frame
+
+      - name: Stand-in photos and release 7's app
+        run: |
+          runuser -u frame -- python3 tests/make-photos.py "$FRAME_PHOTOS"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p /home/frame/r7
+          git archive v261203065627.0.0 tablet | tar -x -C /home/frame/r7
+          chown -R frame /home/frame/r7
+          ls "$FRAME_R7/Main.qml"
+
+      - name: Tests (${{ matrix.group }})
+        run: |
+          runuser -u frame -- env HOME=/home/frame FRAME_PHOTOS="$FRAME_PHOTOS" FRAME_R7="$FRAME_R7" \
+            FRAME_TEST_DIR="$FRAME_TEST_DIR" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            bash tests/run.sh ${{ matrix.group }}
+
+      - name: Keep the test folders
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: frame-tests-${{ matrix.group }}
+          path: /home/frame/frame-tests
+          retention-days: 14
