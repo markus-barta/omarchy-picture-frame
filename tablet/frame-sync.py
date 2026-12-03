@@ -255,7 +255,7 @@ def sync(config, dry_run=False):
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
     result = {"album_items": len(items), "photos": len(wanted), "videos_skipped": videos,
-              "downloaded": 0, "removed": 0, "failed": 0}
+              "downloaded": 0, "removed": 0, "failed": 0, "redated": 0}
     if dry_run:
         return result
 
@@ -291,6 +291,29 @@ def sync(config, dry_run=False):
                     pass
         say("downloaded %d of %d" % (result["downloaded"], len(missing)))
 
+    # A photo already here whose file date is not the one chosen above (an
+    # earlier version took dateCreated even where it could not be read) gets
+    # it now. The slideshow notices files coming and going, not a changed
+    # date: so the photo is taken out of the folder for a moment and put back.
+    for guid, name in present.items():
+        created = wanted[guid][1] if guid in wanted else None
+        if created is None:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if abs(os.stat(path).st_mtime - created) <= 1:
+                continue
+            os.utime(path, (created, created))
+            aside = os.path.join(folder, guid + ".redate")
+            os.replace(path, aside)
+            try:
+                time.sleep(1.5)     # long enough for the slideshow to see it gone
+            finally:
+                os.replace(aside, path)
+            result["redated"] += 1
+        except OSError as error:
+            say("could not set the date of one photo (%s)" % error)
+
     for name in stale:
         try:
             os.unlink(os.path.join(folder, name))
@@ -298,7 +321,9 @@ def sync(config, dry_run=False):
         except OSError:
             pass
     for name in os.listdir(folder):
-        if name.endswith(".part"):
+        # Left over from a run that ended halfway; a photo set aside to be
+        # dated is fetched again where it was missed.
+        if name.endswith(".part") or name.endswith(".redate"):
             try:
                 os.unlink(os.path.join(folder, name))
             except OSError:

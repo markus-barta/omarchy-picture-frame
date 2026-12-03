@@ -452,13 +452,16 @@ Window {
     function rebuild() {
         settle.stop()
         ceiling.stop()
-        const urls = [], when = {}
+        const urls = [], when = {}, seen = []
         for (let i = 0; i < files.count; i++) {
             const url = files.get(i, "fileUrl").toString()
             urls.push(url)
             when[url] = files.get(i, "fileModified")
+            seen.push(url + " " + when[url].getTime())
         }
-        const signature = urls.join("\n")
+        // The dates belong to what was read: a photo given another date by
+        // the sync comes back with it (the photo's number hangs on it).
+        const signature = seen.join("\n")
         if (signature === known)
             return
         known = signature
