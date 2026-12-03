@@ -38,6 +38,7 @@ Window {
         property string motionTime: "full"      // how long a ride takes: full or half of the time a photo is shown, or seconds
         property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
+        property string number: "off"     // the photo's number in the album, bottom right: off, x ("#15") or x/y ("15/196")
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.1     // position on the brightness rail during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
@@ -283,6 +284,24 @@ Window {
     property real shownAt: 0            // when that photo began to come in (ms of the wall clock), for the server's page
     property real advanceFrom: 0        // when the wait for the next photo began (ms of the wall clock)
     readonly property string captionWanted: [dateText(shownUrl), namesText(shownUrl)].filter((part) => part !== "").join(" · ")
+    // A photo's number is its place in the whole album, whatever is shown and
+    // in which order: the same photo keeps its number. It is counted as the
+    // server counts it for the e-ink frame, so both frames give a photo the
+    // same number: by the day it was taken (local date), then by its name
+    // (the album's id for it). "#15", or "15/196".
+    function takenDay(url) {
+        const when = new Date(dates[url])
+        return when.getFullYear() * 10000 + (when.getMonth() + 1) * 100 + when.getDate()
+    }
+    readonly property var albumOrder: {
+        const day = {}
+        for (const url of all)
+            day[url] = takenDay(url)
+        return all.slice().sort((a, b) => (day[a] - day[b]) || (stemOf(a) < stemOf(b) ? -1 : stemOf(a) > stemOf(b) ? 1 : 0))
+    }
+    readonly property int shownNumber: albumOrder.indexOf(shownUrl) + 1
+    readonly property string numberText: prefs.number === "off" || shownNumber < 1 ? ""
+        : prefs.number === "x/y" ? shownNumber + "/" + albumOrder.length : "#" + shownNumber
 
     // ---- names on photos ----
     // The names that can be set come from the launcher (they are kept in the
@@ -1272,6 +1291,7 @@ Window {
         order: ["date", "random"],
         fit: ["fit", "fill"],
         date: ["off", "year", "month", "day"],
+        number: ["off", "x", "x/y"],
         night: ["off", "21-6", "22-7", "23-7", "23-8"],
         night_style: ["dim", "dark"],
         night_wake: [5, 10, 30, "morning"],
@@ -1301,6 +1321,7 @@ Window {
             order: prefs.shuffle ? "random" : "date",
             fit: prefs.fill ? "fill" : "fit",
             date: prefs.date,
+            number: prefs.number,
             orientation: prefs.rotation
         }
         if (remoteHas("night")) {
@@ -1345,6 +1366,8 @@ Window {
             prefs.fill = value === "fill"
         } else if (name === "date") {
             prefs.date = value
+        } else if (name === "number") {
+            prefs.number = value
         } else if (name === "night") {
             if (value !== prefs.night)
                 setNight(value)
@@ -1794,7 +1817,7 @@ Window {
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: 150
-            opacity: win.captionShown * win.captionRoom
+            opacity: Math.max(win.captionShown, number.text !== "" ? 1 : 0) * win.captionRoom
             visible: opacity > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
@@ -1805,8 +1828,9 @@ Window {
             id: caption
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             // Within the stage: a date with many names takes a second line, and
-            // is cut after that. A word too long for a line is broken.
-            width: Math.min(implicitWidth, parent.width - 60)
+            // is cut after that. A word too long for a line is broken. It
+            // leaves the number its corner.
+            width: Math.min(implicitWidth, parent.width - 60 - (number.text !== "" ? number.width + 24 : 0))
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -1815,6 +1839,24 @@ Window {
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             color: "#FFFFFF"
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
+            font.letterSpacing: 0.3
+        }
+        // The photo's number, small in the other corner, on the date's line.
+        FontMetrics { id: captionFont; font: caption.font }
+        FontMetrics { id: numberFont; font: number.font }
+        Text {
+            id: number
+            anchors {
+                right: parent.right; bottom: parent.bottom; rightMargin: 30
+                bottomMargin: 22 + captionFont.descent - numberFont.descent
+            }
+            text: win.numberText
+            textFormat: Text.PlainText
+            visible: text !== ""
+            opacity: win.captionRoom * (win.osd === "" ? 1 : 0) * (prefs.dateFaint ? 0.45 : 0.7)
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            color: "#FFFFFF"
+            font.family: serif.name; font.pixelSize: 20; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
         }
 
@@ -2199,6 +2241,19 @@ Window {
                                     enabled: prefs.date !== "off"
                                     on: prefs.dateFaint
                                     onFlipped: (on) => prefs.dateFaint = on
+                                }
+                            }
+                            SettingRow {
+                                id: numberRow
+                                icon: "hash"; label: "Nummer"
+                                // How it would look on the photo on screen.
+                                readonly property int example: Math.max(1, win.shownNumber)
+                                Segmented {
+                                    limit: numberRow.room
+                                    options: [["off", "Aus"], ["x", "#" + numberRow.example],
+                                              ["x/y", numberRow.example + "/" + Math.max(numberRow.example, win.albumOrder.length)]]
+                                    value: prefs.number
+                                    onPicked: (choice) => prefs.number = choice
                                 }
                             }
                         }
