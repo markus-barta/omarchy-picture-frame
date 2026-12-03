@@ -1,0 +1,37 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203151840.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T15:18:40Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Next photo and charging time in the bar",
+  "headline_de": "Nächstes Foto und Ladezeit in der Leiste",
+  "items": [
+    {
+      "pill_en": "Bar",
+      "pill_de": "Leiste",
+      "benefit_en": "The bar says when the next photo comes (\"nächstes um 15:42\"), as on the e-ink frame.",
+      "benefit_de": "Die Leiste sagt, wann das nächste Foto kommt („nächstes um 15:42“), wie am E-Ink-Rahmen.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Battery",
+      "pill_de": "Akku",
+      "benefit_en": "While charging, the bar says when the battery will be full (\"lädt, voll in ca. 2 h\").",
+      "benefit_de": "Beim Laden steht in der Leiste, wann der Akku voll ist („lädt, voll in ca. 2 h“).",
+      "group": "features"
+    },
+    {
+      "pill_en": "Remote",
+      "pill_de": "Fernsteuerung",
+      "benefit_en": "The frame tells its server what holds it still: a dark night or the nearly empty battery.",
+      "benefit_de": "Der Rahmen meldet seinem Server, was ihn gerade anhält: eine dunkle Nacht oder der fast leere Akku.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
