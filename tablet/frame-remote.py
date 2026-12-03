@@ -416,6 +416,7 @@ class Client:
         self.stamp = None
         self.dirty = True           # the inbox is to be written: at a start always, so that it is this client's
         self.shown = None           # the code the inbox last carried
+        self.shown_away = None      # and since when the server has not answered, as it last carried it
         self.awaiting = False       # a report is on its way and not settled yet
         self.told = None            # what the server was last told
         self.told_at = 0.0
@@ -430,6 +431,7 @@ class Client:
         if not code:
             self.paired.set()
         self.grumbled = {}
+        self.away = 0               # since when (seconds of the wall clock) the server has not answered; 0: it answers
 
     def path(self, name):
         return os.path.join(self.folder, name)
@@ -439,6 +441,8 @@ class Client:
         text = reason(error)
         now = clock()
         with self.lock:
+            if what == "commands" and not self.away:
+                self.away = int(time.time())   # the slideshow marks it after a while (see publish)
             last = self.grumbled.get(what)
             if last is not None and last[0] == text and now - last[1] < 600:
                 return
@@ -447,6 +451,8 @@ class Client:
 
     def fine(self, what):
         with self.lock:
+            if what == "commands":
+                self.away = 0
             was = self.grumbled.pop(what, None)
         if was is not None:
             say("%s: fine again" % what)
@@ -543,8 +549,8 @@ class Client:
         down as finished: first that, then the inbox, and both again with the
         next look if either fails."""
         with self.lock:
-            code = self.code
-        if code != self.shown:
+            code, away = self.code, self.away
+        if code != self.shown or away != self.shown_away:
             self.dirty = True
         if self.unsaved and not self.remember():
             return
@@ -559,13 +565,14 @@ class Client:
                                   by=math.floor(command["end"] * 1000) / 1000)
                              for command in self.pending],
                 "pair": code,
+                "away": away,
             })
         except OSError as error:
             self.grumble("files", error)    # tried again with the next look
             return
         self.seq += 1
         self.dirty = False
-        self.shown = code
+        self.shown, self.shown_away = code, away
         self.fine("files")
         self.remember()
 
