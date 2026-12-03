@@ -39,6 +39,7 @@ Window {
         property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
         property string number: "off"     // the photo's number in the album, bottom right: off, x ("#15") or x/y ("15/196")
+        property string lastShown: ""     // the photo last on screen (its name without the ending), to go on from after a restart
         property string night: "off"      // off, or the hours it lasts, as "22-7"
         property real nightLevel: 0.1     // position on the brightness rail during the night
         property real dayLevel: -1        // the position to return to in the morning; -1: not known
@@ -203,7 +204,13 @@ Window {
     // closes or the show moves on.
     property string staying: ""
     onOsdChanged: if (osd !== "bar") staying = ""
-    onShownUrlChanged: if (shownUrl !== staying) staying = ""
+    onShownUrlChanged: {
+        if (shownUrl !== staying)
+            staying = ""
+        if (shownUrl !== "")
+            prefs.lastShown = stemOf(shownUrl)
+    }
+    property bool resumed: false    // the show has gone on from the photo last on screen, once after the start
     readonly property var inChoice: {
         const test = rangeTest(prefs.range, today), name = who, kept = staying
         if (!test && name === "")
@@ -501,6 +508,14 @@ Window {
         const at = order.indexOf(current)
         if (at < 0) {
             pos = Math.min(pos, order.length - 1)
+            if (!resumed) {
+                // The first photo after a start (an install, a restart) is the
+                // one last on screen, where it is still in the show.
+                resumed = true
+                const back = order.findIndex((url) => stemOf(url) === prefs.lastShown)
+                if (back >= 0)
+                    pos = back
+            }
             show(order[pos])
         } else {
             pos = at
@@ -1299,17 +1314,35 @@ Window {
     // While the client waits to be accepted by its server, "pair" is the code
     // to compare there; the foot of the settings shows it.
     readonly property string remoteDir: given("remote")
+    // The night hours and the night's brightness offered: the presets, and
+    // the value the frame has where it is none of them (set by an earlier
+    // version, or on the rail at night), so that it can be seen and kept.
+    readonly property var nightPresets: ["off", "21-6", "22-7", "23-7", "23-8"]
+    readonly property var nightChoices: {
+        const list = nightPresets.slice()
+        if (list.indexOf(prefs.night) < 0 && /^\d{1,2}-\d{1,2}$/.test(prefs.night))
+            list.push(prefs.night)
+        const start = (value) => value === "off" ? -1 : (parseInt(value) + 12) % 24     // evenings first
+        return list.sort((a, b) => start(a) - start(b) || (a < b ? -1 : a > b ? 1 : 0))
+    }
+    readonly property real nightLevelNow: Math.round(prefs.nightLevel * 100) / 100
+    readonly property var nightLevelChoices: {
+        const list = [0.05, 0.1, 0.2, 0.3]
+        if (!list.some((step) => Math.abs(step - nightLevelNow) < 0.005))
+            list.push(nightLevelNow)
+        return list.sort((a, b) => a - b)
+    }
     readonly property var remoteChoices: ({
         interval: [5, 10, 20, 30, 60, 120, 300, 900],
         order: ["date", "random"],
         fit: ["fit", "fill"],
         date: ["off", "year", "month", "day"],
         number: ["off", "x", "x/y"],
-        night: ["off", "21-6", "22-7", "23-7", "23-8"],
+        night: nightChoices,
         night_style: ["dim", "dark"],
         night_wake: [5, 10, 30, "morning"],
         night_weekend: [false, true],
-        night_brightness: [0.05, 0.1, 0.2, 0.3],
+        night_brightness: nightLevelChoices,
         orientation: [0, 90, 180, 270]
     })
     readonly property var remoteCommands: ["next", "prev", "pause", "resume", "set"]
@@ -1339,7 +1372,7 @@ Window {
         }
         if (remoteHas("night")) {
             now.night = prefs.night
-            now.night_brightness = Math.round(prefs.nightLevel * 100) / 100
+            now.night_brightness = nightLevelNow
             now.night_style = prefs.nightStyle
             now.night_wake = prefs.nightWake === "morning" ? "morning" : parseInt(prefs.nightWake)
             now.night_weekend = prefs.nightLonger
@@ -2286,7 +2319,7 @@ Window {
                                 Segmented {
                                     limit: nightRow.room
                                     side: 10
-                                    options: [["off", "Aus"], ["21-6", "21–6"], ["22-7", "22–7"], ["23-7", "23–7"], ["23-8", "23–8"]]
+                                    options: win.nightChoices.map((value) => [value, value === "off" ? "Aus" : value.replace("-", "–")])
                                     value: prefs.night
                                     onPicked: (choice) => win.setNight(choice)
                                 }
@@ -2330,13 +2363,13 @@ Window {
                                 Segmented {
                                     id: nightLevels
                                     // Positions on the brightness rail.
-                                    readonly property var steps: [5, 10, 20, 30].map((percent) => [percent / 100, percent + " %"])
+                                    readonly property var steps: win.nightLevelChoices.map((level) => [level, Math.round(level * 100) + " %"])
                                     enabled: prefs.night !== "off"
                                     limit: nightLevelRow.room
                                     options: steps
                                     value: {
                                         for (const step of steps) {
-                                            if (Math.abs(prefs.nightLevel - step[0]) < 0.03)
+                                            if (Math.abs(win.nightLevelNow - step[0]) < 0.005)
                                                 return step[0]
                                         }
                                         return -1
