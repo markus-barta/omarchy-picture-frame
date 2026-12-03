@@ -1,5 +1,23 @@
 [
   {
+    "version": "261203110653.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "fix",
+    "headline": "Eigene Nachtwerte sichtbar, weiter beim letzten Foto",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nacht",
+        "text": "Eigene Nachtstunden und Nachthelligkeit, die keine der Voreinstellungen sind, stehen in der Auswahl und sind gewählt; vorher war dort nichts markiert."
+      },
+      {
+        "label": "Neustart",
+        "text": "Nach einem Neustart oder einer Aktualisierung geht die Schau beim zuletzt gezeigten Foto weiter, nicht beim ersten."
+      }
+    ]
+  },
+  {
     "version": "261203104134.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",

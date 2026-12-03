@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203110653.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T11:06:53Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Own night values shown, going on from the last photo",
+  "headline_de": "Eigene Nachtwerte sichtbar, weiter beim letzten Foto",
+  "items": [
+    {
+      "pill_en": "Night",
+      "pill_de": "Nacht",
+      "benefit_en": "Own night hours and night brightness that are none of the presets stand among the choices, chosen; before, nothing was marked there.",
+      "benefit_de": "Eigene Nachtstunden und Nachthelligkeit, die keine der Voreinstellungen sind, stehen in der Auswahl und sind gewählt; vorher war dort nichts markiert.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Restart",
+      "pill_de": "Neustart",
+      "benefit_en": "After a restart or an update the show goes on from the photo last shown, not the first.",
+      "benefit_de": "Nach einem Neustart oder einer Aktualisierung geht die Schau beim zuletzt gezeigten Foto weiter, nicht beim ersten.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
