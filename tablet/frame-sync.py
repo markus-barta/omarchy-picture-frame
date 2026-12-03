@@ -247,6 +247,23 @@ def sync(config, dry_run=False):
         wanted[guid] = (derivative, created_at(item))
     say("album: %d items, %d photos, %d videos skipped, %d unusable" % (len(items), len(wanted), videos, unusable))
 
+    # A photo set aside to be dated (see below) by a run that ended right
+    # then goes back first, before anything is counted or fetched.
+    for name in os.listdir(folder) if not dry_run else []:
+        guid = name[:-len(".redate")] if name.endswith(".redate") else ""
+        if not OURS.match(guid + ".jpg"):
+            continue
+        aside = os.path.join(folder, name)
+        try:
+            kind = kind_of(aside)
+            back = os.path.join(folder, "%s.%s" % (guid, kind)) if kind else ""
+            if back and not os.path.exists(back):
+                os.replace(aside, back)
+            elif back:
+                os.unlink(aside)    # the photo is there again: this copy is the same one, older
+        except OSError as error:
+            say("could not put back one photo set aside (%s)" % error)
+
     present = {}
     for name in os.listdir(folder):
         if OURS.match(name) and os.path.getsize(os.path.join(folder, name)) > 0:
@@ -321,9 +338,7 @@ def sync(config, dry_run=False):
         except OSError:
             pass
     for name in os.listdir(folder):
-        # Left over from a run that ended halfway; a photo set aside to be
-        # dated is fetched again where it was missed.
-        if name.endswith(".part") or name.endswith(".redate"):
+        if name.endswith(".part"):
             try:
                 os.unlink(os.path.join(folder, name))
             except OSError:
