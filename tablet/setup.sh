@@ -26,7 +26,8 @@ mkdir -p "$config_dir" "$unit_dir" "$HOME/Pictures/frame" "$HOME/.local/share/ap
 if [ -s "$config_dir/frame.conf" ]; then
     mkdir -p "$config_dir/kept"
     cp -p "$config_dir/frame.conf" "$config_dir/kept/frame.conf.$(date -u +%Y%m%dT%H%M%SZ)"
-    ls -1t "$config_dir/kept"/frame.conf.* | tail -n +21 | while IFS= read -r old; do rm -f "$old"; done
+    # by the time in the name (cp -p keeps the file's own time, so two copies of unchanged settings tie)
+    ls -1 "$config_dir/kept"/frame.conf.* | sort -r | tail -n +21 | while IFS= read -r old; do rm -f "$old"; done
     echo "settings: a copy kept in $config_dir/kept"
 fi
 python3 - "$config_dir/config.json" "$album" "$names" <<'EOF'
