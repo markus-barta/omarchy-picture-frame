@@ -32,7 +32,7 @@ barline   480  5    barline-test.sh @app 90
 wallclock 240  4    wallclock-test.sh @app
 quick     90   4    number-test.sh @app
 quick     90   6    choices-test.sh @app
-quick     180  17   settings-test.sh @app
+quick     180  19   settings-test.sh @app
 quick     420  3    keep-chain-test.sh @app @r7
 quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app

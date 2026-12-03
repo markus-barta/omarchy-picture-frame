@@ -9,6 +9,7 @@
 import QtCore
 import QtQuick
 import QtQuick.Window
+import QtQuick.Effects
 import Qt.labs.folderlistmodel
 import "night.js" as Night
 
@@ -39,6 +40,7 @@ Window {
         property string motionTime: "full"      // how long a ride takes: full or half of the time a photo is shown, or seconds
         property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
+        property string overlayStyle: "fade"    // how the date, the number and the marks sit on the photo: fade, soft, outline, tint, plate
         property string number: "off"     // the photo's number in the album, bottom right: off, x ("#15") or x/y ("15/196")
         property string lastShown: ""     // the photo last on screen (its name without the ending), to go on from after a restart
         property string night: "off"      // off, or the hours it lasts, as "22-7"
@@ -168,6 +170,13 @@ Window {
     // Dark by the night hours (as set, or always on battery), as against "night now".
     readonly property bool nightHoursDark: nightNow && (prefs.nightStyle === "dark" || onBattery)
     readonly property bool nightDark: brightnessMax > 0 && !nightAwake && (nightManual || nightHoursDark)
+    // How the date, the number and the marks sit on the photo, as on the e-ink
+    // frame: "fade" a dark fade at the bottom (as before), "soft" a soft
+    // outline, "outline" a crisp one, "tint" a grey band behind them, "plate"
+    // a white plate with dark letters.
+    readonly property var overlayStyles: ["fade", "soft", "outline", "tint", "plate"]
+    readonly property string overlay: overlayStyles.indexOf(prefs.overlayStyle) >= 0 ? prefs.overlayStyle : "fade"
+    readonly property color overlayInk: overlay === "plate" ? "#1C1C1E" : "#FFFFFF"
     property string undoUrl: ""     // the photo just left out, while it can be taken back
     property int batteryPercent: -1 // -1: not known
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
@@ -1422,6 +1431,7 @@ Window {
         fit: ["fit", "fill"],
         date: ["off", "year", "month", "day"],
         date_faint: [false, true],
+        overlay_style: overlayStyles,
         number: ["off", "x", "x/y"],
         effect: ["none", "fade", "slide", "zoom", "flip", "random"],
         motion: ["off", "weak", "medium", "strong"],
@@ -1473,6 +1483,7 @@ Window {
             fit: prefs.fill ? "fill" : "fit",
             date: prefs.date,
             date_faint: prefs.dateFaint,
+            overlay_style: overlay,
             number: prefs.number,
             effect: prefs.effect,
             motion: prefs.motion ? prefs.motionLevel : "off",
@@ -1592,6 +1603,8 @@ Window {
             }
         } else if (name === "date_faint") {
             prefs.dateFaint = value
+        } else if (name === "overlay_style") {
+            prefs.overlayStyle = value
         } else if (name === "effect") {
             prefs.effect = value
         } else if (name === "motion") {
@@ -2051,6 +2064,13 @@ Window {
 
     Item {
         id: stage
+        // The soft outline by a shader where the frame draws on the GPU; drawn
+        // in software (as in the tests), Qt's own outline stands in.
+        readonly property bool overlayShader: win.overlay === "soft" && GraphicsInfo.api !== GraphicsInfo.Software
+        readonly property int overlayText: win.overlay === "outline" || (win.overlay === "soft" && !overlayShader) ? Text.Outline : Text.Normal
+        readonly property color overlayEdge: win.overlay === "outline" ? Qt.rgba(0, 0, 0, 0.75) : Qt.rgba(0, 0, 0, 0.5)
+        readonly property bool overlayBacked: win.overlay === "tint" || win.overlay === "plate"
+        readonly property color overlayBacking: win.overlay === "plate" ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.42)
         readonly property bool sideways: prefs.rotation % 180 !== 0
         width: sideways ? win.height : win.width
         height: sideways ? win.width : win.height
@@ -2127,12 +2147,27 @@ Window {
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: 150
-            opacity: Math.max(win.captionShown, number.text !== "" ? 1 : 0) * win.captionRoom
+            opacity: Math.max(win.captionShown, number.text !== "" ? 1 : 0) * win.captionRoom * (win.overlay === "fade" ? 1 : 0)
             visible: opacity > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, prefs.dateFaint ? 0.2 : 0.42) }
             }
+        }
+        // Behind the date and the number, for "tint" and "plate".
+        Rectangle {
+            x: caption.x - 12; y: caption.y - 4; width: caption.width + 24; height: caption.height + 8
+            radius: 9
+            color: stage.overlayBacking
+            visible: stage.overlayBacked && caption.text !== "" && caption.opacity > 0
+            opacity: Math.min(1, caption.opacity * 1.1)
+        }
+        Rectangle {
+            x: number.x - 10; y: number.y - 3; width: number.width + 20; height: number.height + 6
+            radius: 8
+            color: stage.overlayBacking
+            visible: stage.overlayBacked && number.text !== "" && number.opacity > 0
+            opacity: Math.min(1, number.opacity * 1.3)
         }
         Text {
             id: caption
@@ -2147,7 +2182,10 @@ Window {
             text: win.captionText
             textFormat: Text.PlainText
             opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
-            color: "#FFFFFF"
+            color: win.overlayInk
+            style: stage.overlayText; styleColor: stage.overlayEdge
+            // Drawn through the soft outline's shader below when it is there; then not on its own.
+            visible: !stage.overlayShader
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
         }
@@ -2162,12 +2200,31 @@ Window {
             }
             text: win.numberText
             textFormat: Text.PlainText
-            visible: text !== ""
+            visible: text !== "" && !stage.overlayShader
             opacity: win.captionRoom * (win.osd === "" ? 1 : 0) * (prefs.dateFaint ? 0.45 : 0.7)
             Behavior on opacity { NumberAnimation { duration: 180 } }
-            color: "#FFFFFF"
+            color: win.overlayInk
+            style: stage.overlayText; styleColor: stage.overlayEdge
             font.family: serif.name; font.pixelSize: 20; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
+        }
+        // The soft outline of the date and the number, as Qt's MultiEffect
+        // documentation draws a shadow: from the hidden text, with room around it.
+        MultiEffect {
+            source: caption
+            anchors.fill: caption
+            visible: stage.overlayShader && caption.text !== ""
+            opacity: caption.opacity
+            autoPaddingEnabled: true
+            shadowEnabled: true; shadowColor: "black"; shadowOpacity: 0.85; shadowBlur: 0.3
+        }
+        MultiEffect {
+            source: number
+            anchors.fill: number
+            visible: stage.overlayShader && number.text !== ""
+            opacity: number.opacity
+            autoPaddingEnabled: true
+            shadowEnabled: true; shadowColor: "black"; shadowOpacity: 0.85; shadowBlur: 0.3
         }
 
         // Touch: edges change the photo, the middle brings the controls.
@@ -2216,7 +2273,22 @@ Window {
         // e-ink frame: the server has not answered for ten minutes, the last
         // album sync failed, or the frame waits to be accepted by its server.
         // Quiet, left of the battery's mark; gone when it is right again.
+        Rectangle {
+            x: marks.x - 9; y: marks.y - 3; width: marks.width + 18; height: marks.height + 6
+            radius: 9
+            color: stage.overlayBacking
+            visible: stage.overlayBacked && marks.visible
+            opacity: Math.min(1, marks.opacity * 1.4)
+        }
+        Rectangle {
+            x: lowBattery.x - 9; y: lowBattery.y - 3; width: lowBattery.width + 18; height: lowBattery.height + 6
+            radius: 9
+            color: stage.overlayBacking
+            visible: stage.overlayBacked && lowBattery.visible
+            opacity: Math.min(1, lowBattery.opacity * 1.4)
+        }
         Row {
+            id: marks
             anchors { right: lowBattery.visible ? lowBattery.left : parent.right; top: parent.top
                       rightMargin: lowBattery.visible ? 14 : 24; topMargin: 20 }
             spacing: 10
@@ -2227,12 +2299,13 @@ Window {
                 visible: win.remotePair !== ""
                 height: 28; verticalAlignment: Text.AlignVCenter
                 text: "nicht gekoppelt"
-                color: "#F4F4F4"
-                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                color: win.overlay === "plate" ? win.overlayInk : "#F4F4F4"
+                style: win.overlay === "fade" ? Text.Raised : stage.overlayText
+                styleColor: win.overlay === "fade" ? Qt.rgba(0, 0, 0, 0.5) : stage.overlayEdge
                 font.family: "Adwaita Sans"; font.pixelSize: 14
             }
-            Glyph { visible: win.serverAway; kind: "cloud-off" }
-            Glyph { visible: win.syncFailed; kind: "refresh-cw-off" }
+            Glyph { visible: win.serverAway; kind: "cloud-off"; tone: win.overlay === "plate" ? "dark" : "light" }
+            Glyph { visible: win.syncFailed; kind: "refresh-cw-off"; tone: win.overlay === "plate" ? "dark" : "light" }
         }
         // On battery and getting low: the one thing shown without being asked.
         Row {
@@ -2247,13 +2320,14 @@ Window {
             Glyph {
                 kind: "battery"
                 level: win.batteryPercent / 100
-                tone: parent.veryLow ? "warn" : "light"
+                tone: parent.veryLow ? "warn" : win.overlay === "plate" ? "dark" : "light"
             }
             Text {
                 height: 28; verticalAlignment: Text.AlignVCenter
                 text: win.batteryPercent + " %"
-                color: parent.veryLow ? "#FF9A8A" : "#F4F4F4"
-                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                color: parent.veryLow ? (win.overlay === "plate" ? "#C0392B" : "#FF9A8A") : win.overlay === "plate" ? win.overlayInk : "#F4F4F4"
+                style: win.overlay === "fade" ? Text.Raised : stage.overlayText
+                styleColor: win.overlay === "fade" ? Qt.rgba(0, 0, 0, 0.5) : stage.overlayEdge
                 font.family: "Adwaita Sans"; font.pixelSize: 14
             }
         }
@@ -2579,6 +2653,16 @@ Window {
                                     enabled: prefs.date !== "off"
                                     on: prefs.dateFaint
                                     onFlipped: (on) => prefs.dateFaint = on
+                                }
+                            }
+                            SettingRow {
+                                id: overlayRow
+                                icon: "blend"; label: "Auf dem Foto"; note: "Datum, Nummer und Zeichen"
+                                Segmented {
+                                    limit: overlayRow.room
+                                    options: [["fade", "Verlauf"], ["soft", "Weich"], ["outline", "Kontur"], ["tint", "Grau"], ["plate", "Weiß"]]
+                                    value: win.overlay
+                                    onPicked: (choice) => prefs.overlayStyle = choice
                                 }
                             }
                             SettingRow {
