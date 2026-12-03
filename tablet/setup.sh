@@ -19,6 +19,16 @@ IFS= read -r album || album=
 IFS= read -r names || names=
 IFS= read -r remote || remote=
 mkdir -p "$config_dir" "$unit_dir" "$HOME/Pictures/frame" "$HOME/.local/share/applications"
+
+# A dated copy of the frame's settings before anything is restarted, so that
+# what an install or a new version does to them can be seen and undone. The
+# last twenty are kept, in kept/ beside the settings.
+if [ -s "$config_dir/frame.conf" ]; then
+    mkdir -p "$config_dir/kept"
+    cp -p "$config_dir/frame.conf" "$config_dir/kept/frame.conf.$(date -u +%Y%m%dT%H%M%SZ)"
+    ls -1t "$config_dir/kept"/frame.conf.* | tail -n +21 | while IFS= read -r old; do rm -f "$old"; done
+    echo "settings: a copy kept in $config_dir/kept"
+fi
 python3 - "$config_dir/config.json" "$album" "$names" <<'EOF'
 import json, os, sys
 path, album, names = sys.argv[1], sys.argv[2].strip(), sys.argv[3].strip()
