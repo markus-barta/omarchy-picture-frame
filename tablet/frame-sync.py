@@ -124,11 +124,18 @@ def best_derivative(item):
 
 
 def created_at(item):
-    stamp = item.get("dateCreated") or item.get("batchDateCreated") or ""
-    try:
-        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    """When the photo was taken: dateCreated, else batchDateCreated, the first
+    that can be read (as the server counts the photos for the e-ink frame, so
+    both frames number a photo alike); None if neither can."""
+    for key in ("dateCreated", "batchDateCreated"):
+        stamp = item.get(key)
+        if not isinstance(stamp, str) or not stamp:
+            continue
+        try:
+            return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+    return None
 
 
 def fetch(url, part, tries=3):
