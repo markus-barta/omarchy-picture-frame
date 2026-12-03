@@ -941,6 +941,8 @@ Window {
             return
         brightnessAt = Math.max(0, Math.min(1, position))
         prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+        if (prefs.nightBlackAt >= 0)
+            prefs.nightBlackAt = brightnessAt   // the backlight is off for the night: this comes back after it
         applyBrightness()
     }
     function applyBrightness() {
@@ -1058,6 +1060,12 @@ Window {
                 // A change under way is finished at once: nothing moves in the dark.
                 run.stop()
                 settled()
+            }
+            if (wanted !== "") {
+                // A photo still being read: it is shown when the night is over,
+                // and its arrival meanwhile starts nothing (tryStart wants one).
+                nightPending = wanted
+                wanted = ""
             }
             stopDrift()
             nightShadeIn.restart()
@@ -1654,13 +1662,14 @@ Window {
         rotation: prefs.rotation
         focus: true
 
-        Keys.onLeftPressed: win.osd === "album" ? albumView.turn(-1) : win.previous()
-        Keys.onRightPressed: win.osd === "album" ? albumView.turn(1) : win.next()
-        Keys.onUpPressed: win.setBrightness(win.brightnessAt + 0.1)
-        Keys.onDownPressed: win.setBrightness(win.brightnessAt - 0.1)
-        Keys.onSpacePressed: win.setAuto(!prefs.auto)
-        Keys.onEscapePressed: win.osd === "" ? Qt.quit() : win.open("")
-        Keys.onReturnPressed: win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "")
+        // Each key keeps a wake going (touched()), also those handled here.
+        Keys.onLeftPressed: { win.touched(); win.osd === "album" ? albumView.turn(-1) : win.previous() }
+        Keys.onRightPressed: { win.touched(); win.osd === "album" ? albumView.turn(1) : win.next() }
+        Keys.onUpPressed: { win.touched(); win.setBrightness(win.brightnessAt + 0.1) }
+        Keys.onDownPressed: { win.touched(); win.setBrightness(win.brightnessAt - 0.1) }
+        Keys.onSpacePressed: { win.touched(); win.setAuto(!prefs.auto) }
+        Keys.onEscapePressed: { win.touched(); win.osd === "" ? Qt.quit() : win.open("") }
+        Keys.onReturnPressed: { win.touched(); win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "") }
         // With a keyboard attached: R turn, H leave this photo out, U show the
         // last one left out again, L the list of those, F fit or fill,
         // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness,
