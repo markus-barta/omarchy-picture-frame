@@ -1,5 +1,19 @@
 [
   {
+    "version": "261203185248.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "fix",
+    "headline": "Lange Nächte enden richtig",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nacht",
+        "text": "Überschneiden sich sehr lange Nachtstunden mit der Wochenendstunde, gilt das wirkliche Ende der Dunkelheit."
+      }
+    ]
+  },
+  {
     "version": "261203183949.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",
