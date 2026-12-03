@@ -1031,7 +1031,9 @@ Window {
     // A tap at night, or a command from outside: awake for a while.
     function wakeNight() {
         nightAwake = true
-        if (prefs.nightWake !== "morning")
+        if (prefs.nightWake === "morning")
+            awakeTimer.stop()
+        else
             awakeTimer.restart()
     }
     // How long a wake lasts; a wake going on follows the new setting.
@@ -1097,8 +1099,13 @@ Window {
         onFinished: {
             if (!win.nightDark)
                 return
-            if (prefs.nightBlackAt < 0)
+            if (prefs.nightBlackAt < 0) {
+                // On disk before the backlight goes off: the launcher reads it
+                // back if the frame is stopped in the dark.
                 prefs.nightBlackAt = win.brightnessAt
+                prefs.setValue("nightBlackAt", win.brightnessAt)
+                prefs.sync()
+            }
             win.writeRawBrightness(0)
         }
     }
@@ -1336,9 +1343,14 @@ Window {
     }
     function takeCommand(command) {
         const name = command.name
-        // From outside, as by a tap: next, previous and resume wake the frame at night.
-        if (nightDark && (name === "next" || name === "prev" || name === "resume"))
-            wakeNight()
+        // From outside, as by a tap: next, previous and resume wake the frame
+        // at night, and keep a wake going like a touch.
+        if (name === "next" || name === "prev" || name === "resume") {
+            if (nightDark)
+                wakeNight()
+            else
+                touched()
+        }
         if (name === "next") {
             next()
         } else if (name === "prev") {
@@ -1914,7 +1926,14 @@ Window {
                     RoundButton {
                         size: 84; kind: "moon"
                         visible: win.brightnessMax > 0
-                        onActivated: { if (win.nightAwake) win.nightAwake = false; else win.nightNowAsked() }
+                        onActivated: {
+                            if (win.nightAwake) {
+                                win.nightAwake = false
+                                awakeTimer.stop()
+                            } else {
+                                win.nightNowAsked()
+                            }
+                        }
                     }
                     RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
                 }
