@@ -1,5 +1,23 @@
 [
   {
+    "version": "261203122515.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "feature",
+    "headline": "Zeigt, wenn etwas nicht stimmt",
+    "intro": "",
+    "items": [
+      {
+        "label": "Hinweise",
+        "text": "Wie am E-Ink-Rahmen steht oben rechts ein stilles Zeichen, solange der Server nicht antwortet, der Album-Abgleich fehlschlug oder der Rahmen auf die Kopplung wartet."
+      },
+      {
+        "label": "Abgleich",
+        "text": "Die Zeile unter der Leiste sagt auch, wann das Album zuletzt abgeglichen wurde."
+      }
+    ]
+  },
+  {
     "version": "261203120246.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",

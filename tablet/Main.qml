@@ -102,6 +102,8 @@ Window {
     property string osd: ""         // "", "bar", "settings", "motion", "choice", "versions", "hidden" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
+    property string syncShort: ""   // for the bar's line: "Abgleich 12:12", or the day; "Abgleich fehlgeschlagen"
+    property bool syncFailed: false // the last album sync did not succeed
     property PhotoLayer front: layerA
     property PhotoLayer back: layerB
     // A running transition: its kind, its way, and how far it is (0 to 1).
@@ -856,7 +858,7 @@ Window {
 
     function open(what) {
         osd = what
-        if (what === "bar") { hideBar.restart(); readBattery(); readBrightness() } else hideBar.stop()
+        if (what === "bar") { hideBar.restart(); readBattery(); readBrightness(); readSync() } else hideBar.stop()
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
     }
@@ -1277,6 +1279,9 @@ Window {
                 syncLine = last.ok
                     ? (last.photos === 1 ? "1 Foto" : last.photos + " Fotos") + " · " + day + " " + clock
                     : "Fehlgeschlagen · " + day + " " + clock
+                syncFailed = !last.ok
+                const sameDay = at.toDateString() === new Date().toDateString()
+                syncShort = !last.ok ? "Abgleich fehlgeschlagen" : "Abgleich " + (sameDay ? clock : day)
             } catch (error) {
                 if (syncLine === "") syncLine = "Noch kein Abgleich"
             }
@@ -1361,6 +1366,9 @@ Window {
     property var remoteDone: []         // the ids of the last commands carried out, for that server
     property var remoteIgnored: []      // the settings of the last "set" the frame does not have, or not with that value
     property string remotePair: ""      // the code to compare at the server, while the frame waits to be accepted
+    property real remoteAway: 0         // since when the server has not answered, as the client tells (seconds of the wall clock); 0: it answers
+    // Marked on the photo after ten minutes, so that a server restarted for an update does not show.
+    readonly property bool serverAway: remoteDir !== "" && remoteAway > 0 && clockNow / 1000 - remoteAway > 600
     property string remoteWritten: ""   // the state as it was last written
     property double remoteWrittenAt: 0
 
@@ -1496,6 +1504,7 @@ Window {
             return true
         remoteSeq = inbox.seq
         remotePair = typeof inbox.pair === "string" && /^[0-9]{6}$/.test(inbox.pair) ? inbox.pair : ""
+        remoteAway = typeof inbox.away === "number" && inbox.away > 0 ? inbox.away : 0
         const from = typeof inbox["for"] === "string" && /^[0-9a-f]{1,64}$/.test(inbox["for"]) ? inbox["for"] : ""
         if (from !== remoteFor) {
             // Another server, or the same one paired anew: its ids are its own.
@@ -1736,6 +1745,8 @@ Window {
         }
     }
     Timer { id: syncPoll; interval: 3000; repeat: true; onTriggered: win.readSync() }
+    // The sync's last result now and then also with nothing open, for the mark of a failed sync.
+    Timer { interval: 300000; repeat: true; running: true; triggeredOnStart: true; onTriggered: win.readSync() }
     Timer { id: undoTimer; interval: 7000; onTriggered: win.undoUrl = "" }
     Timer {
         id: captionSwap
@@ -1957,8 +1968,31 @@ Window {
             Behavior on opacity { NumberAnimation { duration: 250 } }
         }
 
+        // Something wrong that the frame cannot put right itself, as on the
+        // e-ink frame: the server has not answered for ten minutes, the last
+        // album sync failed, or the frame waits to be accepted by its server.
+        // Quiet, left of the battery's mark; gone when it is right again.
+        Row {
+            anchors { right: lowBattery.visible ? lowBattery.left : parent.right; top: parent.top
+                      rightMargin: lowBattery.visible ? 14 : 24; topMargin: 20 }
+            spacing: 10
+            opacity: win.serverAway || win.syncFailed || win.remotePair !== "" ? 0.62 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+            Text {
+                visible: win.remotePair !== ""
+                height: 28; verticalAlignment: Text.AlignVCenter
+                text: "nicht gekoppelt"
+                color: "#F4F4F4"
+                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                font.family: "Adwaita Sans"; font.pixelSize: 14
+            }
+            Glyph { visible: win.serverAway; kind: "cloud-off" }
+            Glyph { visible: win.syncFailed; kind: "refresh-cw-off" }
+        }
         // On battery and getting low: the one thing shown without being asked.
         Row {
+            id: lowBattery
             anchors { right: parent.right; top: parent.top; rightMargin: 24; topMargin: 20 }
             spacing: 6
             readonly property bool low: win.batteryState === "discharging" && win.batteryPercent >= 0 && win.batteryPercent < 20
@@ -2097,8 +2131,8 @@ Window {
                 Text {
                     id: status
                     anchors.centerIn: parent
-                    text: (win.order.length ? (win.pos + 1) + " / " + win.order.length : "")
-                        + (win.order.length && win.batteryLine !== "" ? "   ·   " : "") + win.batteryLine
+                    text: [win.order.length ? (win.pos + 1) + " / " + win.order.length : "", win.batteryLine, win.syncShort]
+                        .filter((part) => part !== "").join("   ·   ")
                     color: Qt.rgba(1, 1, 1, 0.68)
                     font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                 }
