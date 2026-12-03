@@ -247,23 +247,6 @@ def sync(config, dry_run=False):
         wanted[guid] = (derivative, created_at(item))
     say("album: %d items, %d photos, %d videos skipped, %d unusable" % (len(items), len(wanted), videos, unusable))
 
-    # A photo set aside to be dated (see below) by a run that ended right
-    # then goes back first, before anything is counted or fetched.
-    for name in os.listdir(folder) if not dry_run else []:
-        guid = name[:-len(".redate")] if name.endswith(".redate") else ""
-        if not OURS.match(guid + ".jpg"):
-            continue
-        aside = os.path.join(folder, name)
-        try:
-            kind = kind_of(aside)
-            back = os.path.join(folder, "%s.%s" % (guid, kind)) if kind else ""
-            if back and not os.path.exists(back):
-                os.replace(aside, back)
-            elif back:
-                os.unlink(aside)    # the photo is there again: this copy is the same one, older
-        except OSError as error:
-            say("could not put back one photo set aside (%s)" % error)
-
     present = {}
     for name in os.listdir(folder):
         if OURS.match(name) and os.path.getsize(os.path.join(folder, name)) > 0:
@@ -310,24 +293,17 @@ def sync(config, dry_run=False):
 
     # A photo already here whose file date is not the one chosen above (an
     # earlier version took dateCreated even where it could not be read) gets
-    # it now. The slideshow notices files coming and going, not a changed
-    # date: so the photo is taken out of the folder for a moment and put back.
+    # it now. The slideshow reads it the next time it reads the folder (a
+    # photo added or removed, or its next start).
     for guid, name in present.items():
         created = wanted[guid][1] if guid in wanted else None
         if created is None:
             continue
         path = os.path.join(folder, name)
         try:
-            if abs(os.stat(path).st_mtime - created) <= 1:
-                continue
-            os.utime(path, (created, created))
-            aside = os.path.join(folder, guid + ".redate")
-            os.replace(path, aside)
-            try:
-                time.sleep(1.5)     # long enough for the slideshow to see it gone
-            finally:
-                os.replace(aside, path)
-            result["redated"] += 1
+            if abs(os.stat(path).st_mtime - created) > 1:
+                os.utime(path, (created, created))
+                result["redated"] += 1
         except OSError as error:
             say("could not set the date of one photo (%s)" % error)
 
