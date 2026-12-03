@@ -1,5 +1,23 @@
 [
   {
+    "version": "261203120246.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "3. Dezember 2026",
+    "kind": "fix",
+    "headline": "Einstellungen bleiben bei jeder Aktualisierung erhalten",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellungen",
+        "text": "Eine neue Version leert beim ersten Start keine Einstellungen mehr; zuletzt gingen dabei die Namen auf Fotos und die ausgelassenen Fotos verloren."
+      },
+      {
+        "label": "Sicherung",
+        "text": "Vor jeder Aktualisierung bleibt eine datierte Kopie der Einstellungen auf dem Tablet, die letzten zwanzig."
+      }
+    ]
+  },
+  {
     "version": "261203110653.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",
