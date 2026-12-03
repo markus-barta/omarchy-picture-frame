@@ -18,7 +18,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; during a wake it sends the frame back into the night. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line with the place in the album and the battery (percent, and the time left while on battery). At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.

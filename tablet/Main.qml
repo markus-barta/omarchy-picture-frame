@@ -122,8 +122,9 @@ Window {
     property string nightMarked: "-"        // what the night mark holds, as last written
     readonly property bool onBattery: batteryState === "discharging"
     readonly property bool nightManual: prefs.nightManualUntil > clockNow
-    readonly property bool nightDark: brightnessMax > 0 && !nightAwake
-        && (nightManual || (nightNow && (prefs.nightStyle === "dark" || onBattery)))
+    // Dark by the night hours (as set, or always on battery), as against "night now".
+    readonly property bool nightHoursDark: nightNow && (prefs.nightStyle === "dark" || onBattery)
+    readonly property bool nightDark: brightnessMax > 0 && !nightAwake && (nightManual || nightHoursDark)
     property string undoUrl: ""     // the photo just left out, while it can be taken back
     property int batteryPercent: -1 // -1: not known
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
@@ -1048,9 +1049,18 @@ Window {
         }
         return now.getTime() + 12 * 3600000
     }
-    // A tap at night, or a command from outside: awake for a while.
+    // A tap at night, or a command from outside: awake for a while. "Night
+    // now" ends with it: the frame is wanted, so outside the night hours it
+    // simply stays light (a moon tapped by mistake in the day does not keep it
+    // dark until the morning); in the night hours it is dark again after the
+    // wake. Awake first, then the end of "night now": the black then goes as
+    // for a wake, not with the morning's slow fade.
     function wakeNight() {
         nightAwake = true
+        if (prefs.nightManualUntil > 0) {
+            prefs.nightManualUntil = 0
+            clockNow = Date.now()
+        }
         if (prefs.nightWake === "morning")
             awakeTimer.stop()
         else
@@ -2015,12 +2025,12 @@ Window {
                     RoundButton { size: 84; kind: "album"; onActivated: win.open("album") }
                     RoundButton { size: 84; kind: "hide"; onActivated: { win.hideCurrent(); win.touched() } }
                     RoundButton { size: 84; kind: "settings"; onActivated: win.open("settings") }
-                    // Into the night now; while a tap has woken it at night, back into it.
+                    // Into the night now; while a tap has woken it in dark night hours, back into them.
                     RoundButton {
                         size: 84; kind: "moon"
                         visible: win.brightnessMax > 0
                         onActivated: {
-                            if (win.nightAwake) {
+                            if (win.nightAwake && win.nightHoursDark) {
                                 win.nightAwake = false
                                 awakeTimer.stop()
                             } else {
