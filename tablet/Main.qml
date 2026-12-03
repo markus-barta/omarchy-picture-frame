@@ -817,7 +817,7 @@ Window {
         if (osd === "bar")
             hideBar.restart()
         if (nightAwake && awakeTimer.running)
-            awakeTimer.restart()
+            extendWake()
     }
 
     function readFile(path, then) {
@@ -1035,7 +1035,7 @@ Window {
         if (prefs.nightWake === "morning")
             awakeTimer.stop()
         else
-            awakeTimer.restart()
+            extendWake()
     }
     // How long a wake lasts; a wake going on follows the new setting.
     function setNightWake(value) {
@@ -1045,7 +1045,7 @@ Window {
         if (prefs.nightWake === "morning")
             awakeTimer.stop()
         else
-            awakeTimer.restart()
+            extendWake()
     }
     // "Night now", from the bar: dark until the morning, also outside the night hours.
     function nightNowAsked() {
@@ -1115,10 +1115,27 @@ Window {
         }
     }
     NumberAnimation { id: nightShadeOut; target: win; property: "nightShade"; to: 0; duration: 60000 }
+    // A wake lasts by the wall clock too (see advanceWait).
+    readonly property real nightWakeMs: Math.max(1, parseInt(prefs.nightWake) || 10) * 60000
+    property real nightAwakeUntil: 0
+    function extendWake() {
+        nightAwakeUntil = Date.now() + nightWakeMs
+        awakeTimer.start()
+    }
+    function wakeTick() {
+        const now = Date.now()
+        if (now + nightWakeMs < nightAwakeUntil)
+            nightAwakeUntil = now + nightWakeMs     // the wall clock was set back
+        if (now >= nightAwakeUntil) {
+            awakeTimer.stop()
+            nightAwake = false
+        }
+    }
     Timer {
         id: awakeTimer
-        interval: Math.max(1, parseInt(prefs.nightWake) || 10) * 60000
-        onTriggered: win.nightAwake = false
+        interval: 1000
+        repeat: true
+        onTriggered: win.wakeTick()
     }
     function writeRawBrightness(raw) {
         if (backlightDir === "")
@@ -1474,7 +1491,7 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark ? Math.round((advanceFrom + advance.interval) / 1000) : null,
+            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark ? Math.round((advanceFrom + advanceWait) / 1000) : null,
             screen: nightDark ? "off" : nightNow ? "dim" : "on",
             night_until: nightDark || nightNow ? Math.round(nightEnds() / 1000) : null,
             photo: shown === "" ? null
@@ -1586,13 +1603,40 @@ Window {
     // longer than the ceiling, so a long first download shows up as it goes.
     Timer { id: settle; interval: 2500; onTriggered: win.rebuild() }
     Timer { id: ceiling; interval: 20000; onTriggered: win.rebuild() }
+    // The wait for the next photo follows the wall clock. Qt's Timers run on
+    // the animation clock, which on the tablet runs ahead of the wall clock
+    // while the slow zoom draws (a 120 s wait ended after about 100 s), so the
+    // timer only looks at the clock once a second; next_at is what happens.
+    readonly property real advanceWait: Math.max(3, prefs.seconds) * 1000
+    onAdvanceWaitChanged: advanceFrom = Date.now()  // a new interval counts from now
     Timer {
         id: advance
-        interval: Math.max(3, prefs.seconds) * 1000
-        onTriggered: if (!win.nightDark) win.next()     // a dark night stands still, whoever started the timer
-        // A Timer that is running starts anew when its interval changes.
+        interval: 1000
+        repeat: true
+        onTriggered: win.advanceTick()
         onRunningChanged: if (running) win.advanceFrom = Date.now()
-        onIntervalChanged: win.advanceFrom = Date.now()
+    }
+    // The last stretch of a wait, to the moment: the look above comes only
+    // once a second.
+    Timer { id: advanceSoon; onTriggered: win.advanceTick() }
+    function advanceTick() {
+        if (!advance.running)
+            return
+        if (nightDark) {
+            advance.stop()      // a dark night stands still, whoever started the timer
+            return
+        }
+        const now = Date.now()
+        if (now < advanceFrom)
+            advanceFrom = now   // the wall clock was set back: the wait begins again
+        const left = advanceFrom + advanceWait - now
+        if (left <= 0) {
+            advance.stop()
+            next()
+        } else if (left < 1000) {
+            advanceSoon.interval = Math.max(20, left)
+            advanceSoon.restart()
+        }
     }
     function restartAdvance() {
         if (nightDark)
