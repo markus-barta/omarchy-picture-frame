@@ -42,7 +42,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git qt6-base qt6-declarative qt6-svg python python-pillow ttf-dejavu
           command -v qml6
-          qml6 --version
+          QT_QPA_PLATFORM=offscreen qml6 --version
           pacman -Q qt6-base qt6-declarative qt6-svg python python-pillow
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
