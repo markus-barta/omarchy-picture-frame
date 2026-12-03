@@ -48,6 +48,7 @@ Window {
         property string nightWake: "10"       // how long a tap wakes the frame at night: minutes, or "morning"
         property bool nightLonger: false      // on Saturday and Sunday mornings the night lasts an hour longer
         property real nightManualUntil: 0     // "night now": dark until this moment (ms of the wall clock); 0: not
+        property real nightBlackAt: -1        // the brightness before the night turned the backlight off; -1: it is not off
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
@@ -116,6 +117,8 @@ Window {
     // woken the frame.
     property real clockNow: Date.now()      // moved on by the night's timer, so that what hangs on the time is looked at again
     property bool nightAwake: false         // woken by a tap or from outside, for prefs.nightWake
+    property string nightPending: ""        // a photo asked for while the night was dark: shown when it is over
+    property string nightMarked: "-"        // what the night mark holds, as last written
     readonly property bool onBattery: batteryState === "discharging"
     readonly property bool nightManual: prefs.nightManualUntil > clockNow
     readonly property bool nightDark: brightnessMax > 0 && !nightAwake
@@ -354,6 +357,7 @@ Window {
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
+        writeNightMark()        // a mark left by an earlier run is put right at once
         readBattery()
         readVersion()
         carryOver()
@@ -556,6 +560,10 @@ Window {
     }
 
     function show(url) {
+        if (nightDark) {
+            nightPending = url
+            return
+        }
         if (run.running) {
             // A change asked for during a change: finish the running one at once.
             run.stop()
@@ -692,6 +700,8 @@ Window {
         drifter.stop()
     }
     function startDrift() {
+        if (nightDark)
+            return
         stopDrift()
         if (!prefs.motion || order.length === 0) {
             front.place(1)
@@ -894,6 +904,16 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
+                if (prefs.nightBlackAt >= 0) {
+                    // The night turned the backlight off: what was asked for is
+                    // what stood before. Back on if the night is over meanwhile.
+                    brightnessAt = prefs.nightBlackAt
+                    if (!nightDark) {
+                        prefs.nightBlackAt = -1
+                        applyBrightness()
+                    }
+                    return
+                }
                 const atFloor = Math.abs(raw - rawAt(floorAt)) <= 1
                 // Once after an update: the floor of the version before may still stand.
                 const atFloorBefore = floorBefore > 0 && Math.abs(raw - Math.max(1, Math.round(top * floorBefore))) <= 1
@@ -1012,6 +1032,16 @@ Window {
         if (prefs.nightWake !== "morning")
             awakeTimer.restart()
     }
+    // How long a wake lasts; a wake going on follows the new setting.
+    function setNightWake(value) {
+        prefs.nightWake = String(value)
+        if (!nightAwake)
+            return
+        if (prefs.nightWake === "morning")
+            awakeTimer.stop()
+        else
+            awakeTimer.restart()
+    }
     // "Night now", from the bar: dark until the morning, also outside the night hours.
     function nightNowAsked() {
         nightAwake = false
@@ -1024,11 +1054,27 @@ Window {
         if (nightDark) {
             open("")
             advance.stop()
+            if (run.running) {
+                // A change under way is finished at once: nothing moves in the dark.
+                run.stop()
+                settled()
+            }
             stopDrift()
             nightShadeIn.restart()
         } else {
             nightShadeIn.stop()
-            writeBrightness()
+            // The backlight from the brightness asked for, not from what was
+            // last written (that may be the night's zero).
+            if (prefs.nightBlackAt >= 0) {
+                brightnessAt = prefs.nightBlackAt
+                prefs.nightBlackAt = -1
+            }
+            applyBrightness()
+            if (nightPending !== "") {
+                const url = nightPending
+                nightPending = ""
+                show(url)
+            }
             if (prefs.auto && order.length > 1)
                 restartAdvance()
             startDrift()
@@ -1036,11 +1082,18 @@ Window {
             nightShadeOut.duration = nightAwake ? 400 : 60000
             nightShadeOut.restart()
         }
-        writeNightMark()
+        Qt.callLater(writeNightMark)
     }
     property real nightShade: 0     // the black over everything: 1 while dark
     NumberAnimation { id: nightShadeIn; target: win; property: "nightShade"; to: 1; duration: 1500
-        onFinished: if (win.nightDark) win.writeRawBrightness(0) }
+        onFinished: {
+            if (!win.nightDark)
+                return
+            if (prefs.nightBlackAt < 0)
+                prefs.nightBlackAt = win.brightnessAt
+            win.writeRawBrightness(0)
+        }
+    }
     NumberAnimation { id: nightShadeOut; target: win; property: "nightShade"; to: 0; duration: 60000 }
     Timer {
         id: awakeTimer
@@ -1057,9 +1110,15 @@ Window {
     // For the album sync: while the night is dark it rests. The file holds the
     // moment the night ends (seconds of the wall clock), or nothing.
     function writeNightMark() {
+        const mark = nightDark ? String(Math.round(nightEnds() / 1000)) : ""
+        if (mark === nightMarked)
+            return
+        nightMarked = mark
+        // One write per look of the night (Qt.callLater gathers the calls of
+        // one turn into one), so two writes never race each other.
         const request = new XMLHttpRequest()
         request.open("PUT", stateDir + "/night")
-        request.send(nightDark ? String(Math.round(nightEnds() / 1000)) : "")
+        request.send(mark)
     }
     // Dims at the start of the night and returns to the day's brightness in the morning.
     function checkNight() {
@@ -1069,8 +1128,12 @@ Window {
         if (brightnessMax <= 0)
             return
         const night = isNight()
-        if (!night && prefs.nightOn && prefs.nightWake === "morning")
+        if (nightAwake && !night && !nightManual) {
+            // No night any more, scheduled or asked for: its wake is over too.
             nightAwake = false
+            awakeTimer.stop()
+        }
+        Qt.callLater(writeNightMark)    // once all of this look has been done
         if (night === prefs.nightOn)
             return
         prefs.nightOn = night
@@ -1251,7 +1314,7 @@ Window {
         } else if (name === "night_style") {
             prefs.nightStyle = value
         } else if (name === "night_wake") {
-            prefs.nightWake = String(value)
+            setNightWake(value)
         } else if (name === "night_weekend") {
             prefs.nightLonger = value
             checkNight()
@@ -1559,6 +1622,14 @@ Window {
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
 
     // ---- the stage, turned as a whole ----
+    // Every touch anywhere keeps a wake going; it goes on to what it touches.
+    MouseArea {
+        anchors.fill: parent
+        z: 999
+        enabled: win.nightAwake
+        propagateComposedEvents: true
+        onPressed: (mouse) => { win.touched(); mouse.accepted = false }
+    }
     // The night's black, over everything; while the night is dark a tap
     // anywhere wakes the frame and goes no further.
     Rectangle {
@@ -1595,6 +1666,7 @@ Window {
         // D date, E transition, M motion, N night hours, S sync now, Up and Down brightness,
         // A the album; in the album Left and Right scroll, V changes the view, Z the size.
         Keys.onPressed: (event) => {
+            win.touched()       // a key keeps a wake going, like a touch
             const cycle = (list, value) => list[(list.indexOf(value) + 1) % list.length]
             if (event.key === Qt.Key_R) prefs.rotation = (prefs.rotation + 90) % 360
             else if (event.key === Qt.Key_H) win.hideCurrent()
@@ -2091,7 +2163,7 @@ Window {
                                     limit: nightWakeRow.room
                                     options: [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
                                     value: prefs.nightWake
-                                    onPicked: (choice) => prefs.nightWake = choice
+                                    onPicked: (choice) => win.setNightWake(choice)
                                 }
                             }
                             SettingRow {
