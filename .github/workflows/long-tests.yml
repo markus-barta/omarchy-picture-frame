@@ -10,7 +10,7 @@ name: long tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, tests-strength]     # tests-strength: temporary, until its runs are green
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
