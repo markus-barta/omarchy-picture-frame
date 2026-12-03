@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203181923.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T18:19:23Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Custom values and quarter-hour nights",
+  "headline_de": "Eigene Werte und Viertelstunden für die Nacht",
+  "items": [
+    {
+      "pill_en": "Settings",
+      "pill_de": "Einstellungen",
+      "benefit_en": "From the server, any value within the allowed range can be set, not only the presets, for example a change every 90 s or a night from 21:30 to 06:45.",
+      "benefit_de": "Vom Server aus lässt sich jeder Wert im erlaubten Bereich setzen, nicht nur die Vorgaben, zum Beispiel ein Wechsel alle 90 s oder eine Nacht von 21:30 bis 06:45.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Remote",
+      "pill_de": "Fernsteuerung",
+      "benefit_en": "The transition, Ken Burns, the faint date and the photos' time range can now be set from the server too, along with \"dark until the morning\" and \"sync now\".",
+      "benefit_de": "Übergang, Ken Burns, das dezente Datum und der Zeitraum der Fotos lassen sich jetzt auch vom Server aus einstellen, dazu „Dunkel bis morgen“ und „Jetzt abgleichen“.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
