@@ -140,10 +140,26 @@ Window {
         if (batteryCritical) {
             open("")
             advance.stop()
+            if (run.running) {
+                // A change under way is finished at once, as when a night begins.
+                run.stop()
+                settled()
+            }
+            if (wanted !== "") {
+                // A photo still being read is held (see show) and comes when it charges.
+                nightPending = wanted
+                wanted = ""
+            }
             stopDrift()
-        } else {
-            if (prefs.auto && order.length > 1)
+        } else if (!nightDark) {
+            // As when a night ends: the photo held back first, then the show.
+            if (nightPending !== "") {
+                const url = nightPending
+                nightPending = ""
+                show(url)
+            } else if (prefs.auto && order.length > 1) {
                 restartAdvance()
+            }
             startDrift()
         }
     }
@@ -624,8 +640,8 @@ Window {
     }
 
     function show(url) {
-        if (nightDark) {
-            nightPending = url
+        if (nightDark || batteryCritical) {
+            nightPending = url      // shown when the night is over and the battery charges
             return
         }
         if (run.running) {
@@ -1593,7 +1609,7 @@ Window {
             playing: prefs.auto,
             // For the server's page: when the next photo comes (none while
             // the show stands still), and how the screen is lit.
-            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark ? Math.round((advanceFrom + advanceWait) / 1000) : null,
+            next_at: prefs.auto && advance.running && order.length > 1 && !nightDark && !batteryCritical ? Math.round((advanceFrom + advanceWait) / 1000) : null,
             screen: nightDark ? "off" : nightNow ? "dim" : "on",
             night_until: nightDark || nightNow ? Math.round(nightEnds() / 1000) : null,
             photo: shown === "" ? null
@@ -1741,8 +1757,8 @@ Window {
         }
     }
     function restartAdvance() {
-        if (nightDark)
-            return      // the show goes on when the night is over (see onNightDarkChanged)
+        if (nightDark || batteryCritical)
+            return      // the show goes on when the night is over and the battery charges
         if (wanted !== "" || run.running)
             return      // a photo on its way: settled() starts the wait for the next once it is up
         advance.restart()
