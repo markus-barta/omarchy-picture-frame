@@ -610,6 +610,7 @@ class Client:
             "next_at": whole(app.get("next_at")),
             "night_until": whole(app.get("night_until")),
             "screen": app.get("screen") if app.get("screen") in ("on", "dim", "off") else None,
+            "held": app.get("held") if app.get("held") in ("night", "battery") else None,
             "photo": app.get("photo"),
             "position": app.get("position"),
             "battery": app.get("battery"),
