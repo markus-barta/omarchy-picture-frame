@@ -36,10 +36,8 @@ print("%s %s  | screen %s | photo %s | next_at %s | night_until %s | backlight %
 PY
 }
 F='"for":"abc123"'
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=215 steps=$(printf 'photo,%.0s' $(seq 1 215))photo photos=$P \
-    battery=$R/battery backlight=$B names=A,B remote=$R state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+app_hold run $R/run.log 240 app=$app out=$R/out size=1024x768 shots=0 steps=photo photos=$P \
+    battery=$R/battery backlight=$B names=A,B remote=$R state=$R/state
 echo "night hours $from-$to (now $(date +%H:%M)); style dark; a tap wakes for 1 minute (test value)"
 sleep 36
 look "N1: in the night hours: dark, backlight off, the show stands, the sync rests" \
@@ -70,6 +68,7 @@ hand '{"form":3,'$F',"seq":4,"commands":[{"id":"s2","name":"set","by":'$(soon)',
 sleep 3
 look "N5: the night hours taken away from outside: day brightness at once, the show runs, the sync may run" \
      's.get("screen") == "on" and s.get("next_at") and s.get("night_until") is None and b not in ("0",) and m == ""'
-wait $A
+app_stop "the checks are through"
+app_wait
 grep -i -E 'error|warning|undefined|cannot|failed' $R/run.log | grep -v 'state at' | sort | uniq -c | cut -c1-200 | head -6
 echo "test folder: $R"

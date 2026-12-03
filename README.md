@@ -325,8 +325,14 @@ FRAME_PHOTOS=~/frame-test-photos tests/run.sh quick   # or night night2 battery 
 ```
 
 `tests/run.sh` prints each test's output and ends non-zero on any `FAIL`
-line, a crash, a timeout, or fewer `ok` lines than the test has checks. It
-needs Linux (`/proc/uptime`), Qt 6 with `qml6` and `qt6-svg`, and Python 3;
+line, a test that ends non-zero, a crash, a timeout, or fewer `ok` lines
+than the test has checks. Every run of the app goes through the helpers in
+`tests/frame-env.sh` (`app_start`, `app_hold`, `app_stop`, `app_wait`): a run
+must end with `harness: done` and exit 0, either after its steps or when the
+test ends it on purpose through the harness's `stop=` file, and says so. Any
+other end (a crash or signal, the harness's own time limit, a hang, an app
+that quits or does not load) prints `FAIL <test> (<run>): the app ended with
+<status> (<reason>)`, and the test ends with exit 1. It needs Linux (`/proc/uptime`), Qt 6 with `qml6` and `qt6-svg`, and Python 3;
 `remote-client-test.py` also needs a user other than root. The folders come
 from the environment; the defaults are the tablet's:
 
