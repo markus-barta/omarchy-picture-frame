@@ -32,12 +32,13 @@ barline   480  5    barline-test.sh @app 90
 wallclock 240  4    wallclock-test.sh @app
 quick     90   4    number-test.sh @app
 quick     90   6    choices-test.sh @app
-quick     150  15   settings-test.sh @app
+quick     180  17   settings-test.sh @app
 quick     420  3    keep-chain-test.sh @app @r7
 quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
 python    180  108  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
+python    30   13   night-math-test.js @app/night.js
 PLAN
 }
 groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')
@@ -86,6 +87,7 @@ run_one() {  # group, seconds, ok lines wanted, test, arguments
     local log="$FRAME_TEST_DIR/logs/$group-${name%.*}-${#summary[@]}.log"
     local runner=bash
     [[ $name == *.py ]] && runner=python3
+    [[ $name == *.js ]] && runner=node
     echo "=== $group: $name ${*}  (at most ${limit} s, ${want} checks)"
     local began=$SECONDS
     timeout -k 15 "$limit" "$runner" "$here/$name" "${args[@]}" < /dev/null > "$log" 2>&1

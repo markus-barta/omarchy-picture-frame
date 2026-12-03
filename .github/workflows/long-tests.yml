@@ -40,10 +40,10 @@ jobs:
     steps:
       - name: Qt, Python and git
         run: |
-          pacman -Syu --noconfirm --needed git qt6-base qt6-declarative qt6-svg python python-pillow ttf-dejavu
+          pacman -Syu --noconfirm --needed git qt6-base qt6-declarative qt6-svg python python-pillow nodejs ttf-dejavu
           command -v qml6
           QT_QPA_PLATFORM=offscreen qml6 --version
-          pacman -Q qt6-base qt6-declarative qt6-svg python python-pillow
+          pacman -Q qt6-base qt6-declarative qt6-svg python python-pillow nodejs
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

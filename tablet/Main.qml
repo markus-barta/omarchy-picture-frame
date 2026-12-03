@@ -10,6 +10,7 @@ import QtCore
 import QtQuick
 import QtQuick.Window
 import Qt.labs.folderlistmodel
+import "night.js" as Night
 
 Window {
     id: win
@@ -1122,15 +1123,7 @@ Window {
     // as "21:30-06:45". [from, to] in minutes of the day; null for "off" or
     // anything else.
     function nightSpan(text) {
-        const parts = /^(\d{1,2})(?::(\d{2}))?-(\d{1,2})(?::(\d{2}))?$/.exec(String(text))
-        if (!parts)
-            return null
-        const fromHour = parseInt(parts[1]), toHour = parseInt(parts[3])
-        const fromMinute = parts[2] ? parseInt(parts[2]) : 0, toMinute = parts[4] ? parseInt(parts[4]) : 0
-        if (fromHour > 23 || toHour > 23 || fromMinute > 59 || toMinute > 59)
-            return null
-        const from = fromHour * 60 + fromMinute, to = toHour * 60 + toMinute
-        return from === to ? null : [from, to]
+        return Night.span(text)
     }
     function clockText(minutes) {
         return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0")
@@ -1140,35 +1133,15 @@ Window {
     function nightKey(from, to) {
         return from % 60 === 0 && to % 60 === 0 ? (from / 60) + "-" + (to / 60) : clockText(from) + "-" + clockText(to)
     }
-    // The hours as [from, to] (hours, with fractions); to is an hour later on
-    // Saturday and Sunday mornings when so set. Null when the night is off.
-    function nightHours(date) {
-        const span = nightSpan(prefs.night)
-        if (!span)
-            return null
-        const weekend = date.getDay() === 6 || date.getDay() === 0
-        return [span[0] / 60, ((span[1] + (prefs.nightLonger && weekend ? 60 : 0)) % 1440) / 60]
-    }
+    // In the night hours now (see night.js: the end an hour later on weekend
+    // mornings when so set, also past midnight).
     function isNight() {
-        const now = new Date(), hours = nightHours(now)
-        if (!hours)
-            return false
-        const from = hours[0], to = hours[1], hour = now.getHours() + now.getMinutes() / 60
-        return from > to ? (hour >= from || hour < to) : (hour >= from && hour < to)
+        return Night.isNight(Date.now(), nightSpan(prefs.night), prefs.nightLonger)
     }
     // The next morning the night ends (ms of the wall clock): the end of the
-    // night hours, or 7 o'clock when they are off.
+    // night hours going on or next, or 7 o'clock when they are off.
     function nightEnds() {
-        const now = new Date()
-        for (let day = 0; day < 3; day++) {
-            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day)
-            const hours = nightHours(date)
-            const endHour = hours ? hours[1] : 7
-            const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(endHour), Math.round((endHour % 1) * 60), 0)
-            if (end.getTime() > now.getTime())
-                return end.getTime()
-        }
-        return now.getTime() + 12 * 3600000
+        return Night.nextEnd(Date.now(), nightSpan(prefs.night), prefs.nightLonger)
     }
     // A tap at night, or a command from outside: awake for a while. "Night
     // now" ends with it: the frame is wanted, so outside the night hours it
@@ -1433,7 +1406,7 @@ Window {
     }
     readonly property real nightLevelNow: Math.round(prefs.nightLevel * 100) / 100
     readonly property var nightLevelChoices: {
-        const list = [0.05, 0.1, 0.2, 0.3]
+        const list = [0, 0.05, 0.1, 0.2, 0.3]
         if (!list.some((step) => Math.abs(step - nightLevelNow) < 0.005))
             list.push(nightLevelNow)
         return list.sort((a, b) => a - b)
@@ -1464,7 +1437,7 @@ Window {
         night_style: ["dim", "dark"],
         night_wake: { kind: "int", min: 1, max: 240, presets: [5, 10, 30, "morning"] },
         night_weekend: [false, true],
-        night_brightness: { kind: "range", from: 0, to: 0.5, step: 0.01, presets: [0.05, 0.1, 0.2, 0.3] },
+        night_brightness: { kind: "range", from: 0, to: 0.5, step: 0.01, presets: [0, 0.05, 0.1, 0.2, 0.3] },
         orientation: [0, 90, 180, 270]
     })
     // Night now ("dark until the morning") only where the screen can go dark.
@@ -1531,8 +1504,12 @@ Window {
         if (choice.kind === "int")
             return (Number.isInteger(value) && value >= choice.min && value <= choice.max)
                 || (typeof value === "string" && choice.presets.indexOf(value) >= 0)
-        if (choice.kind === "range")
-            return typeof value === "number" && value >= choice.from && value <= choice.to
+        if (choice.kind === "range") {
+            if (typeof value !== "number" || !(value >= choice.from && value <= choice.to))
+                return false
+            const steps = choice.step ? (value - choice.from) / choice.step : 0
+            return Math.abs(steps - Math.round(steps)) < 1e-6
+        }
         if (choice.kind === "set")
             return Array.isArray(value) && value.length <= 64 && value.every((one) => choice.values.indexOf(one) >= 0)
         if (choice.kind === "window")
@@ -1567,10 +1544,10 @@ Window {
             const picked = (yearsOk ? years : rangeYears).slice().sort((a, b) => a - b)
             if (picked.length)
                 prefs.range = "years:" + picked.join(",")
-            else if (yearsOk)
-                prefs.range = "all"     // none left picked, as at the frame
+            else if (yearsOk && !hasRange)
+                prefs.range = "all"     // the last year taken off, as at the frame
             else
-                ignored.push("range")
+                ignored.push("range")   // "years" with none picked: the range stays as it was
         } else {
             if (yearsOk && years.length)
                 ignored.push("range_years")     // years only mean something with the range "years"
