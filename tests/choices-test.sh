@@ -1,7 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# The frame's own night hours and night brightness are among the choices it
-# offers (as on the tablet: 21-7 and 0 from an earlier version), and the show
+# The frame's own night hours and night brightness (as on the tablet: 21-7
+# and 0 from an earlier version) are told and taken within the ranges it
+# offers (a night from start to end in quarter hours, a brightness from 0 to
+# a half), and the show
 # goes on from the photo last on screen after a start, and keeps the photo
 # on screen for the next start. Own settings, state, stand-in backlight; the
 # photos are only read.
@@ -31,19 +33,19 @@ PY
 app_hold run $R/run.log 40 app=$app out=$R/out size=1024x768 steps=photo,photo,photo,settings,settings,$(printf 'photo,%.0s' $(seq 1 22))photo \
     photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 6
-look "C1: the night hours 21-7 (no preset) are offered and told, among the presets in evening order" \
-     's["settings"].get("night") == "21-7" and s["choices"].get("night") == ["off", "21-6", "21-7", "22-7", "23-7", "23-8"]'
-look "C2: the night brightness 0 (no preset) is offered and told" \
-     's["settings"].get("night_brightness") == 0 and s["choices"].get("night_brightness") == [0, 0.05, 0.1, 0.2, 0.3]'
+look "C1: the night hours 21-7 (no preset) are told as a window, within a window choice of quarter hours with the presets" \
+     's["settings"].get("night") == {"start": "21:00", "end": "07:00"} and s["choices"].get("night") == {"kind": "window", "nullable": True, "step_minutes": 15, "presets": [{"start": "21:00", "end": "06:00"}, {"start": "22:00", "end": "07:00"}, {"start": "23:00", "end": "07:00"}, {"start": "23:00", "end": "08:00"}]}'
+look "C2: the night brightness 0 (no preset) is told, within a range from 0 to a half with the presets" \
+     's["settings"].get("night_brightness") == 0 and s["choices"].get("night_brightness") == {"kind": "range", "from": 0, "to": 0.5, "step": 0.01, "presets": [0.05, 0.1, 0.2, 0.3]}'
 look "C3: after the start, the photo last on screen" 's["photo"]["id"] == last'
 hand '{"form":3,"for":"c","seq":1,"commands":[]}'; sleep 2.4
-hand '{"form":3,"for":"c","seq":2,"commands":[{"id":"c1","name":"set","by":'$(soon)',"args":{"night":"21-7","night_brightness":0}}]}'
+hand '{"form":3,"for":"c","seq":2,"commands":[{"id":"c1","name":"set","by":'$(soon)',"args":{"night":{"start":"21:00","end":"07:00"},"night_brightness":0}}]}'
 sleep 3
 look "C4: the frame's own values set from outside: taken, nothing ignored" 's.get("ignored") == [] and "c1" in s.get("done", [])'
-hand '{"form":3,"for":"c","seq":3,"commands":[{"id":"c2","name":"set","by":'$(soon)',"args":{"night":"22-7","night_brightness":0.1}}]}'
+hand '{"form":3,"for":"c","seq":3,"commands":[{"id":"c2","name":"set","by":'$(soon)',"args":{"night":{"start":"22:00","end":"07:00"},"night_brightness":0.1}}]}'
 sleep 3
-look "C5: presets chosen: the own values leave the choices" \
-     's["settings"].get("night") == "22-7" and "21-7" not in s["choices"]["night"] and s["choices"]["night_brightness"] == [0.05, 0.1, 0.2, 0.3] and s["settings"]["night_brightness"] == 0.1'
+look "C5: presets chosen from outside: taken and told" \
+     's["settings"].get("night") == {"start": "22:00", "end": "07:00"} and s["settings"]["night_brightness"] == 0.1 and s.get("ignored") == [] and "c2" in s.get("done", [])'
 # C6: the settings file was written with the starting photo above; a next
 # from outside shows another one, and the frame must write that one there.
 hand '{"form":3,"for":"c","seq":4,"commands":[{"id":"c3","name":"next","by":'$(soon)'}]}'

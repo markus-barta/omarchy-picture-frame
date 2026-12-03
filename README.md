@@ -243,7 +243,9 @@ until whoever runs the server has compared it there and accepted. From then on
 the token is kept on the tablet in `~/.config/picture-frame/remote.json`, a
 file for its owner only. Naming the server again starts a new pairing.
 
-- **Commands**: next, previous, pause, resume, and "set" for settings. They
+- **Commands**: next, previous, pause, resume, "night_now" (dark until the
+  morning, as the moon in the bar), "sync" (fetch the album now), and "set"
+  for settings. They
   act within about a second. The server hands a command out for thirty
   seconds; once the frame has fetched it, it is good for twenty more. One
   that was not fetched or not taken in that time is dropped, not made up
@@ -251,11 +253,14 @@ file for its owner only. Naming the server again starts a new pairing.
 - **Settings stay the frame's own.** The server keeps none for it: it shows
   what the frame reports, and a change made at the server comes as the
   command "set" with the settings to change: the interval, the order, fit or
-  fill, the date, the photo number, the night hours, their style, the wake
-  and the weekend, the night's brightness, the brightness of the day, the
-  orientation. Only values the frame's own controls offer are taken;
-  the frame tells the server which those are, and which of a "set" it did not
-  take. So there is nothing to settle between two sides: whoever changes a
+  fill, the date and its strength, the photo number, the transition, the slow
+  zoom and its options, the time range of the photos (and the years picked),
+  the night hours, their style, the wake and the weekend, the night's
+  brightness, the brightness of the day, the orientation. The frame tells the
+  server what it takes for each: a list of values, or a range with presets to
+  offer (any interval from 5 s to 24 h, night hours in quarter hours, a wake
+  of 1 to 240 minutes, a night brightness up to a half, a slow zoom of 1 to
+  120 s), and which of a "set" it did not take. So there is nothing to settle between two sides: whoever changes a
   setting, at the frame or through the server, changes the one value there
   is. The server keeps a change for thirty seconds: after a short break in
   the connection it still arrives, and the frame then has twenty seconds to
