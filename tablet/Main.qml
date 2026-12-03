@@ -132,6 +132,21 @@ Window {
     property string nightPending: ""        // a photo asked for while the night was dark: shown when it is over
     property string nightMarked: "-"        // what the night mark holds, as last written
     readonly property bool onBattery: batteryState === "discharging"
+    // On battery at 5 % or less: "Bitte laden" over the photo, as on the
+    // e-ink frame, and the show and the slow zoom stand still until it
+    // charges. A dark night still goes over it.
+    readonly property bool batteryCritical: onBattery && batteryPercent >= 0 && batteryPercent <= 5
+    onBatteryCriticalChanged: {
+        if (batteryCritical) {
+            open("")
+            advance.stop()
+            stopDrift()
+        } else {
+            if (prefs.auto && order.length > 1)
+                restartAdvance()
+            startDrift()
+        }
+    }
     readonly property bool nightManual: prefs.nightManualUntil > clockNow
     // Dark by the night hours (as set, or always on battery), as against "night now".
     readonly property bool nightHoursDark: nightNow && (prefs.nightStyle === "dark" || onBattery)
@@ -749,7 +764,7 @@ Window {
         drifter.stop()
     }
     function startDrift() {
-        if (nightDark)
+        if (nightDark || batteryCritical)
             return
         stopDrift()
         if (!prefs.motion || order.length === 0) {
@@ -1709,7 +1724,7 @@ Window {
     function advanceTick() {
         if (!advance.running)
             return
-        if (nightDark) {
+        if (nightDark || batteryCritical) {
             advance.stop()      // a dark night stands still, whoever started the timer
             return
         }
@@ -1782,6 +1797,34 @@ Window {
     FontLoader { id: serif; source: "fonts/CormorantGaramond-Italic.ttf" }
 
     // ---- the stage, turned as a whole ----
+    // "Bitte laden": the battery is nearly empty and the tablet not charging.
+    Rectangle {
+        anchors.fill: parent
+        z: 990
+        color: "black"
+        opacity: win.batteryCritical ? 0.9 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 600 } }
+        MouseArea { anchors.fill: parent }     // the photo under it is not for touching now
+        Column {
+            anchors.centerIn: parent
+            rotation: prefs.rotation
+            spacing: 14
+            Glyph { anchors.horizontalCenter: parent.horizontalCenter; kind: "battery-warning"; tone: "warn"; size: 72 }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Bitte laden"
+                color: "#F4F4F4"
+                font.family: "Adwaita Sans"; font.pixelSize: 40; font.weight: Font.DemiBold
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Akku " + Math.max(0, win.batteryPercent) + " %"
+                color: Qt.rgba(1, 1, 1, 0.6)
+                font.family: "Adwaita Sans"; font.pixelSize: 18
+            }
+        }
+    }
     // Every touch anywhere keeps a wake going; it goes on to what it touches.
     MouseArea {
         anchors.fill: parent
