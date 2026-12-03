@@ -16,10 +16,8 @@ echo 1465 > $R/backlight/brightness; echo 2047 > $R/backlight/max_brightness
 printf 'POWER_SUPPLY_STATUS=Full\nPOWER_SUPPLY_CAPACITY=99\n' > $R/battery/uevent
 cp -p "$settings" $R/config/picture-frame/frame.conf
 cp -p $R/config/picture-frame/frame.conf $R/before.conf
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 60 qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=50 steps=photo,photo,photo,bar,photo,photo \
-    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 )
-echo "exit $?"
+app_run run $R/run.log 50 app=$app out=$R/out size=1024x768 shots=0 steps=photo,photo,photo,bar,photo,photo \
+    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 grep -q 'harness: done' $R/run.log && echo "ok   S1: started, went through its steps and ended" || echo "FAIL S1: no clean end  | $(tail -2 $R/run.log | tr '\n' ' ' | cut -c1-200)"
 e=$(grep -c -i -E 'error|TypeError|ReferenceError|undefined|cannot' $R/run.log)
 [ "$e" = 0 ] && echo "ok   S2: no error in the log" || { echo "FAIL S2: $e error lines"; grep -i -E 'error|TypeError|ReferenceError|undefined|cannot' $R/run.log | sort | uniq -c | head -4 | cut -c1-200; }

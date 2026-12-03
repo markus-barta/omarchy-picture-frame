@@ -5,7 +5,15 @@
 //
 // qml6 harness.qml -- app=<folder with Main.qml> out=<folder> size=1024x768
 //     steps=photo,bar,settings,album photos=<folder> battery=<dir> backlight=<dir>
-//     [remote=<dir>] [state=<dir>] [names=A,B] [limit=<seconds>] [shots=0]
+//     [remote=<dir>] [state=<dir>] [names=A,B] [limit=<seconds>] [shots=0] [stop=<file>]
+//
+// It ends in one of these ways, and says which:
+//   "harness: done", exit 0       after its steps; with stop=, only once the
+//                                 test has written "stop" into that file (the
+//                                 app stays on after its steps until then)
+//   "harness: timeout", exit 3    after limit seconds (default 60)
+//   exit 2                        Main.qml did not load
+//   "harness: grab refused", exit 4
 // with QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 // QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1, and XDG_CONFIG_HOME
 // set to a folder of the test's own (the settings land in
@@ -22,6 +30,8 @@ Item {
     property var win: null
     property var steps: []
     property int at: 0
+    property bool ended: false
+    property bool holding: false
 
     function arg(name) {
         const args = Qt.application.arguments
@@ -44,17 +54,52 @@ Item {
         steps = arg("steps").split(",")
         if (arg("limit") !== "")
             giveUp.interval = Number(arg("limit")) * 1000
+        stopWatch.running = arg("stop") !== ""
         settle.start()
+    }
+    function end(code, why) {
+        if (ended)
+            return
+        ended = true
+        console.log("harness: " + why)
+        Qt.exit(code)
     }
 
     Timer { id: settle; interval: 3500; onTriggered: root.next() }
     Timer { id: wait; interval: 1600; onTriggered: root.grab() }
-    Timer { id: giveUp; interval: 60000; running: true; onTriggered: { console.log("harness: timeout"); Qt.exit(3) } }
+    Timer { id: giveUp; interval: 60000; running: true; onTriggered: root.end(3, "timeout") }
+    // stop=<file>: the test ends the run by writing "stop" into the file.
+    Timer {
+        id: stopWatch
+        interval: 250
+        repeat: true
+        onTriggered: {
+            let text = ""
+            try {
+                const request = new XMLHttpRequest()
+                request.open("GET", "file://" + root.arg("stop"), false)
+                request.send()
+                text = request.responseText || ""
+            } catch (error) {
+                // not there yet
+            }
+            if (text.indexOf("stop") >= 0) {
+                console.log("harness: stopped by the test at step " + root.at + " of " + root.steps.length)
+                root.end(0, "done")
+            }
+        }
+    }
 
     function next() {
+        if (ended)
+            return
         if (at >= steps.length) {
-            console.log("harness: done")
-            Qt.exit(0)
+            if (arg("stop") === "") {
+                end(0, "done")
+            } else if (!holding) {
+                holding = true
+                console.log("harness: steps through; the app stays on until the test stops it")
+            }
             return
         }
         const what = steps[at]
@@ -111,9 +156,7 @@ Item {
             root.at += 1
             root.next()
         })
-        if (!ok) {
-            console.log("harness: grab refused")
-            Qt.exit(4)
-        }
+        if (!ok)
+            end(4, "grab refused")
     }
 }

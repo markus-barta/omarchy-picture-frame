@@ -1,8 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Runs the long tests by group, one test after the other, and prints each
-# test's output. Ends non-zero if any test prints a FAIL line, crashes, runs
-# out of time or prints fewer ok lines than it has checks.
+# test's output. Ends non-zero if any test prints a FAIL line, ends non-zero
+# (as a shell test does when a run of the app did not end with "harness:
+# done" and exit 0, see frame-env.sh), crashes, runs out of time or prints
+# fewer ok lines than it has checks.
 #
 #   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python, or all
 #

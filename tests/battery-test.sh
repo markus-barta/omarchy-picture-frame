@@ -20,10 +20,9 @@ ok = eval(sys.argv[3])
 print("%s %s  | next_at %s | battery %s | photo %s" % ("ok  " if ok else "FAIL", sys.argv[2], s.get("next_at"), s.get("battery"), s["position"]["index"]))
 PY
 }
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 130 qml6 harness.qml -- app=$app out=$R/out size=1024x768 limit=120 steps=$(printf 'photo,%.0s' $(seq 1 75))photo \
-    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+# a picture every 1.6 s or so, until the test ends the app
+app_hold run $R/run.log 150 app=$app out=$R/out size=1024x768 steps=$(printf 'photo,%.0s' $(seq 1 75))photo \
+    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 8
 # sampled for six seconds: during a change next_at is empty for a moment
 python3 - "$R/remote/state.json" <<'PY'
@@ -67,6 +66,7 @@ while time.time() < end:
 else:
     print("FAIL B4: charging: no next photo within 45 s")
 PY
-wait $A
+app_stop "the checks are through"
+app_wait
 echo "pictures: $R/out"
 grep -i -E 'error|TypeError|undefined' $R/run.log | sort | uniq -c | head -3

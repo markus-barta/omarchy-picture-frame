@@ -14,8 +14,9 @@ show=$(( $(photo_count) - 2 ))
 R=$T/keep-$$; mkdir -p $R/config/picture-frame $R/backlight $R/state $R/out $R/remote
 echo 1465 > $R/backlight/brightness; echo 2047 > $R/backlight/max_brightness
 printf '[General]\nauto=false\nrotation=90\nshuffle=false\ndate=day\nseconds=120\nfill=true\nalbumView=tiles\nalbumZoom=large\n' > $R/config/picture-frame/frame.conf
-run() { ( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-  timeout 90 qml6 harness.qml -- app=$1 out=$R/out size=1024x768 shots=0 limit=80 steps="$2" photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run-$3.log 2>&1 ) }
+run() {  # app, steps, name: each run ends by itself after its steps
+    app_run "$3" $R/run-$3.log 80 app=$1 out=$R/out size=1024x768 shots=0 steps="$2" photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
+}
 count() { python3 - $R/config/picture-frame/frame.conf "$R/remote/state.json" <<'PY'
 import sys, json, re
 t = open(sys.argv[1]).read()

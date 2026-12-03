@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # The frame's own night hours and night brightness are among the choices it
 # offers (as on the tablet: 21-7 and 0 from an earlier version), and the show
-# goes on from the photo last on screen after a start. Own settings, state,
-# stand-in backlight; the photos are only read.
+# goes on from the photo last on screen after a start, and keeps the photo
+# on screen for the next start. Own settings, state, stand-in backlight; the
+# photos are only read.
 # usage: choices-test.sh <app folder>     (folders: see frame-env.sh)
 app=$(cd "${1:?usage: choices-test.sh <app folder>}" && pwd) || exit 1
 . "$(dirname "$0")/frame-env.sh"
@@ -27,10 +28,8 @@ print("%s %s  | night %r of %r | night_brightness %r of %r | photo %s | ignored 
       (s["photo"] or {}).get("id", "")[:8], s.get("ignored")))
 PY
 }
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 40 qml6 harness.qml -- app=$app out=$R/out size=1024x768 limit=30 steps=photo,photo,photo,settings,settings,$(printf 'photo,%.0s' $(seq 1 22))photo \
-    photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+app_hold run $R/run.log 40 app=$app out=$R/out size=1024x768 steps=photo,photo,photo,settings,settings,$(printf 'photo,%.0s' $(seq 1 22))photo \
+    photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 6
 look "C1: the night hours 21-7 (no preset) are offered and told, among the presets in evening order" \
      's["settings"].get("night") == "21-7" and s["choices"].get("night") == ["off", "21-6", "21-7", "22-7", "23-7", "23-8"]'
@@ -45,8 +44,30 @@ hand '{"form":3,"for":"c","seq":3,"commands":[{"id":"c2","name":"set","by":'$(so
 sleep 3
 look "C5: presets chosen: the own values leave the choices" \
      's["settings"].get("night") == "22-7" and "21-7" not in s["choices"]["night"] and s["choices"]["night_brightness"] == [0.05, 0.1, 0.2, 0.3] and s["settings"]["night_brightness"] == 0.1'
-grep -q "^lastShown=" $R/config/picture-frame/frame.conf && echo "ok   C6: the photo on screen is kept in the settings ($(grep '^lastShown=' $R/config/picture-frame/frame.conf | cut -c1-20)...)" || echo "FAIL C6: lastShown not kept"
-wait $A
+# C6: the settings file was written with the starting photo above; a next
+# from outside shows another one, and the frame must write that one there.
+hand '{"form":3,"for":"c","seq":4,"commands":[{"id":"c3","name":"next","by":'$(soon)'}]}'
+python3 - "$R/remote/state.json" "$R/config/picture-frame/frame.conf" "$last" <<'PY'
+import json, re, sys, time
+state, conf, before = sys.argv[1:4]
+end = time.time() + 10
+shown = kept = None
+while time.time() < end:
+    try:
+        shown = (json.load(open(state)).get("photo") or {}).get("id")
+    except Exception:
+        pass
+    found = re.search(r"^lastShown=(.*)$", open(conf).read(), re.M)
+    kept = found.group(1) if found else None
+    if shown and shown != before and kept == shown:
+        break
+    time.sleep(0.25)
+ok = bool(shown) and shown != before and kept == shown
+print("%s C6: after a next from outside the settings keep the photo now on screen as lastShown  | before %s | on screen %s | kept %s" % (
+    "ok  " if ok else "FAIL", before[:8], (shown or "")[:8], (kept or "")[:8]))
+PY
+app_stop "the checks are through"
+app_wait
 ls $R/out | head -3
 grep -i -E 'error|undefined|cannot|TypeError' $R/run.log | sort | uniq -c | head -4
 echo "test folder: $R"

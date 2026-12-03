@@ -12,10 +12,8 @@ mkdir -p "$R/photos" "$R/remote" "$R/state" "$R/config/picture-frame" "$R/backli
 echo 1771 > "$R/backlight/brightness"; echo 2047 > "$R/backlight/max_brightness"
 ls "$P"/*.jpg | head -5 | xargs -I{} cp -p {} "$R/photos/"
 printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=30\nfill=false\nnight=off\nnumber=x/y\n' > $R/config/picture-frame/frame.conf
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 45 qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=36 steps=$(printf "photo,%.0s" $(seq 1 36))photo \
-    photos=$R/photos backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+app_hold run $R/run.log 40 app=$app out=$R/out size=1024x768 shots=0 steps=photo \
+    photos=$R/photos backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 7
 python3 - "$R/remote/state.json" "$R/photos" <<'PY'
 import json, os, sys, time
@@ -37,6 +35,7 @@ ok = s["photo"]["id"] == photo["id"] and s["photo"]["taken"] == "2001-02-03"
 print("%s R2: a photo added to the folder: the new date is read with it  | photo %s taken %s" % (
     "ok  " if ok else "FAIL", s["photo"]["id"][:8], s["photo"]["taken"]))
 PY
-wait $A
+app_stop "the checks are through"
+app_wait
 grep -i -E 'error|undefined|cannot' $R/run.log | sort | uniq -c | head -4
 echo "test folder: $R"

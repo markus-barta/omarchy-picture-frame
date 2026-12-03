@@ -20,10 +20,8 @@ print("%s %s  | number %r | choices %r | ignored %r" % ("ok  " if ok else "FAIL"
       s["settings"].get("number"), s.get("choices", {}).get("number"), s.get("ignored")))
 PY
 }
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 30 qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=26 steps=$(printf 'photo,%.0s' $(seq 1 26))photo \
-    photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+app_hold run $R/run.log 30 app=$app out=$R/out size=1024x768 shots=0 steps=photo \
+    photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 4
 look "N0: off at first, the choices offered as the e-ink frame's" 's["settings"].get("number") == "off" and s.get("choices", {}).get("number") == ["off", "x", "x/y"]'
 hand '{"form":3,"for":"t","seq":1,"commands":[]}'; sleep 2.4
@@ -34,6 +32,7 @@ hand '{"form":3,"for":"t","seq":3,"commands":[{"id":"n2","name":"set","by":'$(so
 sleep 3
 look "N2: a value it does not have: ignored, the setting stays" 's["settings"].get("number") == "x/y" and "number" in s.get("ignored", [])'
 grep -q '^number=x/y' $R/config/picture-frame/frame.conf && echo "ok   N3: kept in the settings file" || echo "FAIL N3: not in the settings file"
-wait $A
+app_stop "the checks are through"
+app_wait
 grep -i -E 'error|undefined|cannot' $R/run.log | sort | uniq -c | head -4
 echo "test folder: $R"

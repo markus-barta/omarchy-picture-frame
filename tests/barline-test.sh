@@ -18,14 +18,13 @@ printf '[General]\nauto=true\nrotation=%s\nshuffle=false\ndate=day\nseconds=120\
 ( c=2000000; for i in $(seq 1 400); do sleep 1; [ -f $R/discharge ] && break; [ $((i % 10)) = 0 ] || continue; c=$((c + 4000)); battery Charging 40 $c 900000; done ) &
 F=$!
 steps="bar,$(printf 'photo,%.0s' $(seq 1 135))bar,photo,photo,photo,photo,bar"
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-    timeout 350 qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=340 steps=$steps \
-    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state > $R/run.log 2>&1 ) &
-A=$!
+# it ends by itself after its steps
+app_start run $R/run.log 340 app=$app out=$R/out size=1024x768 shots=0 steps=$steps \
+    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 # after the second bar (about 4 min in): on battery, discharging
-for i in $(seq 1 1440); do [ $(grep -c 'state at bar' $R/run.log 2>/dev/null) -ge 2 ] && break; kill -0 $A 2>/dev/null || break; sleep 0.25; done
+for i in $(seq 1 1440); do [ $(grep -c 'state at bar' $R/run.log 2>/dev/null) -ge 2 ] && break; kill -0 $app_pid 2>/dev/null || break; sleep 0.25; done
 touch $R/discharge; wait $F; battery Discharging 39 1990000 400000
-wait $A
+app_wait
 python3 - $R/run.log $R/remote/state.json <<'PY'
 import sys, re, json, time
 bars = [line.split(" | bar line: ")[1] for line in open(sys.argv[1]) if "state at bar" in line and " | bar line: " in line]
@@ -41,9 +40,8 @@ say(re.search(r"Akku 39 % · noch ca\. [0-9,]+ (h|min)", bars[2]) is not None an
 PY
 # L5: a wait of 30 s: no time for the next photo in the bar
 printf '[General]\nauto=true\nrotation=%s\nshuffle=false\ndate=day\nseconds=30\nfill=false\nbrightnessScale=2\n' $rot > $R/config2/picture-frame/frame.conf
-( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config2 \
-    timeout 40 qml6 harness.qml -- app=$app out=$R/out2 size=1024x768 limit=30 steps=photo,bar \
-    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote2 state=$R/state2 > $R/run2.log 2>&1 )
+CONFIG=$R/config2 app_run run2 $R/run2.log 30 app=$app out=$R/out2 size=1024x768 steps=photo,bar \
+    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote2 state=$R/state2
 line=$(grep 'state at bar' $R/run2.log | sed 's/.* | bar line: //; s/ | next_ms.*//')
 case "$line" in *nächstes*) echo "FAIL L5: a 30-second wait: no next time in the bar  | $line";; "") echo "FAIL L5: no bar line";; *) echo "ok   L5: a 30-second wait: no next time in the bar  | $line";; esac
 echo "pictures: $R/out2"

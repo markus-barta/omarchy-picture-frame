@@ -15,10 +15,9 @@ R=$T/wall-$$
 mkdir -p "$R/remote" "$R/state" "$R/remote2" "$R/state2" "$R/config/picture-frame" "$R/backlight" "$R/out"
 B=$R/backlight
 echo 2047 > "$B/max_brightness"
-run() {  # seconds, steps, remote, state
-    ( cd $H && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 XDG_CONFIG_HOME=$R/config \
-        timeout $(( $1 + 10 )) qml6 harness.qml -- app=$app out=$R/out size=1024x768 shots=0 limit=$1 steps=$2 \
-        photos=$P backlight=$B names=A,B remote=$3 state=$4 > $3/run.log 2>&1 ) &
+run() {  # name, at most seconds, steps, remote, state: the app stays on until the test ends it
+    app_hold "$1" $4/run.log $2 app=$app out=$R/out size=1024x768 shots=0 steps=$3 \
+        photos=$P backlight=$B names=A,B remote=$4 state=$5
 }
 look() {
     python3 - "$1/state.json" "$B/brightness" "$2" "$3" <<'PY'
@@ -33,8 +32,7 @@ PY
 echo "=== run 1: the day, ten-second interval, the timer's look forced on every step ==="
 echo 1771 > "$B/brightness"
 printf '[General]\nauto=true\nrotation=0\nshuffle=false\ndate=month\nseconds=10\nfill=false\nmotion=true\nnight=off\n' > $R/config/picture-frame/frame.conf
-run 50 "photo,$(printf 'call:advanceTick,%.0s' $(seq 1 40))photo" "$R/remote" "$R/state"
-A=$!
+run run1 60 "photo,$(printf 'call:advanceTick,%.0s' $(seq 1 40))photo" "$R/remote" "$R/state"
 python3 - "$R/remote/state.json" <<'PY'
 import json, sys, time
 end = time.time() + 46
@@ -58,13 +56,13 @@ ok = len(seen) >= 3 and all(-0.6 <= late <= 2.0 for late in seen)
 print("%s W1: %d changes, each this long after its announced next_at: %s" % (
     "ok  " if ok else "FAIL", len(seen), ", ".join("%.1f s" % late for late in seen)))
 PY
-wait $A
+app_stop "the checks are through"
+app_wait
 
 echo "=== run 2: the night, a one-minute wake (test value), the wake's look forced on every step ==="
 hour=$(date +%-H)
 printf '[General]\nauto=true\nrotation=0\nshuffle=false\ndate=month\nseconds=10\nfill=false\nmotion=true\nnight=%s-%s\nnightStyle=dark\nnightWake=1\n' $hour $(( (hour + 2) % 24 )) > $R/config/picture-frame/frame.conf
-run 110 "photo,$(printf 'call:wakeTick,%.0s' $(seq 1 75))photo" "$R/remote2" "$R/state2"
-A=$!
+run run2 110 "photo,$(printf 'call:wakeTick,%.0s' $(seq 1 75))photo" "$R/remote2" "$R/state2"
 soon() { awk '{ printf "%.3f", $1 + 20 }' /proc/uptime; }
 hand() { printf '%s' "$1" > "$R/remote2/inbox.new" && mv "$R/remote2/inbox.new" "$R/remote2/inbox.json"; }
 sleep 8
@@ -89,6 +87,7 @@ at 30
 look "$R/remote2" "W2: 30 s after the wake, its look forced all along: still awake" 's.get("screen") in ("on", "dim")'
 at 64
 look "$R/remote2" "W3: about a minute after the wake: dark again" 's.get("screen") == "off" and b == "0"'
-wait $A
+app_stop "the checks are through"
+app_wait
 grep -h -i -E 'error|undefined|cannot' $R/remote/run.log $R/remote2/run.log | sort | uniq -c | head -4
 echo "test folder: $R"
