@@ -9,6 +9,7 @@
 import QtCore
 import QtQuick
 import QtQuick.Window
+import QtQuick.Effects
 import Qt.labs.folderlistmodel
 
 Window {
@@ -38,6 +39,7 @@ Window {
         property string motionTime: "full"      // how long a ride takes: full or half of the time a photo is shown, or seconds
         property bool motionEase: true          // it starts and ends softly
         property bool dateFaint: false    // the date caption at half strength
+        property string dateShadow: "off" // under the date: off, halo (all round) or soft (down and right, blurred)
         property string number: "off"     // the photo's number in the album, bottom right: off, x ("#15") or x/y ("15/196")
         property string lastShown: ""     // the photo last on screen (its name without the ending), to go on from after a restart
         property string night: "off"      // off, or the hours it lasts, as "22-7"
@@ -1890,8 +1892,25 @@ Window {
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, prefs.dateFaint ? 0.2 : 0.42) }
             }
         }
+        // The shadow under the date, by a shader where the frame draws on the
+        // GPU; in software Qt's text styles stand in (see caption.style).
+        readonly property bool shadowByShader: prefs.dateShadow !== "off" && GraphicsInfo.api !== GraphicsInfo.Software
+        MultiEffect {
+            source: caption
+            anchors.fill: caption
+            visible: parent.shadowByShader && caption.text !== ""
+            opacity: caption.shownOpacity
+            autoPaddingEnabled: true
+            shadowEnabled: true
+            shadowColor: "black"
+            shadowOpacity: 0.5      // half of the caption's own: it follows "Dezent" through the opacity above
+            shadowBlur: prefs.dateShadow === "soft" ? 0.35 : 0.18
+            shadowHorizontalOffset: prefs.dateShadow === "soft" ? 1.5 : 0
+            shadowVerticalOffset: prefs.dateShadow === "soft" ? 1.5 : 0
+        }
         Text {
             id: caption
+            readonly property real shownOpacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: 30; bottomMargin: 22 }
             // Within the stage: a date with many names takes a second line, and
             // is cut after that. A word too long for a line is broken. It
@@ -1902,8 +1921,13 @@ Window {
             elide: Text.ElideRight
             text: win.captionText
             textFormat: Text.PlainText
-            opacity: win.captionShown * win.captionRoom * (prefs.dateFaint ? 0.5 : 0.92)
+            // Drawn through the shader above when it is there; then not on its own.
+            visible: !parent.shadowByShader
+            opacity: shownOpacity
             color: "#FFFFFF"
+            style: parent.shadowByShader || prefs.dateShadow === "off" ? Text.Normal
+                : prefs.dateShadow === "halo" ? Text.Outline : Text.Raised
+            styleColor: Qt.rgba(0, 0, 0, 0.5)
             font.family: serif.name; font.pixelSize: 27; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
         }
@@ -1918,12 +1942,31 @@ Window {
             }
             text: win.numberText
             textFormat: Text.PlainText
-            visible: text !== ""
+            // Drawn through the shader below when it is there, like the date.
+            visible: text !== "" && !parent.shadowByShader
             opacity: win.captionRoom * (win.osd === "" ? 1 : 0) * (prefs.dateFaint ? 0.45 : 0.7)
             Behavior on opacity { NumberAnimation { duration: 180 } }
             color: "#FFFFFF"
+            style: parent.shadowByShader || prefs.dateShadow === "off" ? Text.Normal
+                : prefs.dateShadow === "halo" ? Text.Outline : Text.Raised
+            styleColor: Qt.rgba(0, 0, 0, 0.5)
             font.family: serif.name; font.pixelSize: 20; font.weight: Font.Medium; font.italic: true
             font.letterSpacing: 0.3
+        }
+
+        // The number's shadow, as the date's.
+        MultiEffect {
+            source: number
+            anchors.fill: number
+            visible: parent.shadowByShader && number.text !== ""
+            opacity: number.opacity
+            autoPaddingEnabled: true
+            shadowEnabled: true
+            shadowColor: "black"
+            shadowOpacity: 0.5
+            shadowBlur: prefs.dateShadow === "soft" ? 0.35 : 0.18
+            shadowHorizontalOffset: prefs.dateShadow === "soft" ? 1.5 : 0
+            shadowVerticalOffset: prefs.dateShadow === "soft" ? 1.5 : 0
         }
 
         // Touch: edges change the photo, the middle brings the controls.
@@ -2330,6 +2373,18 @@ Window {
                                     enabled: prefs.date !== "off"
                                     on: prefs.dateFaint
                                     onFlipped: (on) => prefs.dateFaint = on
+                                }
+                            }
+                            SettingRow {
+                                id: shadowRow
+                                icon: "blend"; label: "Schatten"
+                                opacity: prefs.date === "off" ? 0.4 : 1
+                                Segmented {
+                                    enabled: prefs.date !== "off"
+                                    limit: shadowRow.room
+                                    options: [["off", "Aus"], ["halo", "Hof"], ["soft", "Weich"]]
+                                    value: prefs.dateShadow
+                                    onPicked: (choice) => prefs.dateShadow = choice
                                 }
                             }
                             SettingRow {
