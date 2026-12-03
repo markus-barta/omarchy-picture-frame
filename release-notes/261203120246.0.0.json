@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261203120246.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-03T12:02:46Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Settings are kept at every update",
+  "headline_de": "Einstellungen bleiben bei jeder Aktualisierung erhalten",
+  "items": [
+    {
+      "pill_en": "Settings",
+      "pill_de": "Einstellungen",
+      "benefit_en": "A new version no longer empties settings at its first start; the last one lost the names on photos and the photos left out that way.",
+      "benefit_de": "Eine neue Version leert beim ersten Start keine Einstellungen mehr; zuletzt gingen dabei die Namen auf Fotos und die ausgelassenen Fotos verloren.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Backup",
+      "pill_de": "Sicherung",
+      "benefit_en": "Before each update a dated copy of the settings stays on the tablet, the last twenty.",
+      "benefit_de": "Vor jeder Aktualisierung bleibt eine datierte Kopie der Einstellungen auf dem Tablet, die letzten zwanzig.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

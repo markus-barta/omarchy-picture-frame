@@ -215,6 +215,7 @@ On the tablet:
 | App | `~/.local/share/picture-frame/` |
 | Album link | `~/.config/picture-frame/config.json` |
 | Slideshow settings | `~/.config/picture-frame/frame.conf` |
+| Copies of them, one from before each install (the last twenty) | `~/.config/picture-frame/kept/` |
 | Photos | `~/Pictures/frame/` |
 | Logs | `journalctl --user -u picture-frame.service -u picture-frame-sync.service` |
 

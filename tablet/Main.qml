@@ -57,6 +57,14 @@ Window {
         property string who: ""           // only the photos with this name are shown; empty: all
         property string albumView: "months"   // the album overview: months, tiles or plain
         property string albumZoom: "medium"   // its pictures: small, medium or large
+        // Counted up once at each start (see Component.onCompleted). Qt's
+        // Settings, finding a setting not yet in the file while it loads,
+        // takes a copy of every setting to write, and those it has not loaded
+        // yet go into that copy with their defaults: a new version with a new
+        // setting wrote the names on photos and the photos left out back as
+        // empty. A change once the loading is done takes the copy anew, from
+        // what was loaded, before anything is written.
+        property int starts: 0
     }
 
     readonly property string home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
@@ -384,6 +392,7 @@ Window {
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
+        Qt.callLater(() => prefs.starts += 1)   // the settings as loaded are what gets written (see starts)
         writeNightMark()        // a mark left by an earlier run is put right at once
         readBattery()
         readVersion()
