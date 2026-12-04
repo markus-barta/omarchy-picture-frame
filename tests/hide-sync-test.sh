@@ -187,10 +187,16 @@ elif phase == "undo":
     # F2: left out on this device only; within the undo's seconds the
     # server's lists come with the photo left out on all devices (another
     # frame did so); then the undo. The inbox file is ready before the steps reach it.
-    photo = until(lambda: (state().get("photo") or {}).get("id"), 20)
     # What is still queued from U1 (on this same photo) the server has had for
     # long: a show-again still queued would rightly go over the lists.
-    hand(hide_done=[entry.get("id") for entry in state().get("hide_queue") or []])
+    before = [entry.get("id") for entry in state().get("hide_queue") or []]
+    hand(hide_done=before)
+    # The photo is the one this run's request names: the state file may still
+    # be the last run's when this starts (on the tablet it was), so the photo
+    # on screen is not read from it.
+    fresh = lambda: [entry for entry in state().get("hide_queue") or [] if entry.get("id") not in before
+                     and entry.get("scope") == "device" and entry.get("on") is True]
+    photo = (until(lambda: fresh(), 40) or [{}])[0].get("photo")
     learned["seq"] += 1
     with open(R + "/undo-inbox.json", "w") as handle:
         json.dump({"form": 3, "for": "", "seq": learned["seq"], "commands": [], "pair": "", "away": 0,
@@ -231,8 +237,10 @@ elif phase == "png":
     # The album read anew shows in the settings (the PNG's file name); the
     # state follows within a second. Until then the show still counts 11.
     seen = until(lambda: sorted(kept("hidden") or []) == [g1 + ".png", g2 + ".png"], 20)
-    time.sleep(2.5)
-    say(seen and of() == 11, "F4: one that comes later as a PNG is left out too, and kept by its file name",
+    # The count follows once the show is arranged anew and the state written:
+    # on the tablet that took more than 2.5 s now and then.
+    counted = until(lambda: of() == 11, 10)
+    say(seen and counted, "F4: one that comes later as a PNG is left out too, and kept by its file name",
         "show %s of 11 (13 files), hidden %s" % (of(), kept("hidden")))
 json.dump(learned, open(learned_path, "w"))
 PY
