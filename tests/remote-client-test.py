@@ -68,7 +68,7 @@ def answer_report(client, answer):
     """talk() sends the report that is waiting and hands back how it went; None: it failed."""
     with client.lock:
         view, client.outgoing = client.outgoing, None
-        client.heard.append((answer, view))
+        client.heard.append((answer, view, fr.clock()))
     return view
 
 
@@ -801,8 +801,15 @@ def answer_hide(client):
         return None
     outcome, _ = client.send_hide(entry)
     with client.lock:
-        client.hide_heard.append((entry["id"], outcome))
+        client.hide_heard.append((entry["id"], outcome, fr.clock()))
     return entry
+
+
+def lists_come(client, rev, arrived=None, everywhere=(), here=()):
+    """The long poll brings the server's lists, arrived just now or at `arrived`."""
+    with client.lock:
+        client.hidden_heard.append(({"rev": rev, "all": list(everywhere), "device": list(here)},
+                                    fr.clock() if arrived is None else arrived))
 
 
 def kept_done(folder):
@@ -846,29 +853,43 @@ turn(client)
 check("H2: the oldest request is handed to talk(), one at a time", (client.hide_out, client.hide_busy), (h1, "h1"))
 turn(client)
 check("H2: no second one while the first is on its way", client.hide_out, h1)
+before11 = fr.clock() - 1                                               # lists that arrived before h1 was answered
 answer_hide(client)
 turn(client)
-check("H3: a hide sent and taken: the inbox tells the slideshow, written down first",
-      (inbox(client.folder)["hide_done"], kept_done(client.folder)), (["h1"], ["h1"]))
-check("H3: ... and the next request, the one that takes it back, goes next", (client.hide_out or {}).get("id"), "h2")
+check("D1: a hide taken is written down at once, not sent again, but not told before lists from after it come",
+      (inbox(client.folder)["hide_done"], kept_done(client.folder), (client.hide_out or {}).get("id")), ([], ["h1"], "h2"))
+lists_come(client, 1, arrived=before11)
+turn(client)
+check("D2: lists that arrived before the hide was answered do not tell it (they are taken all the same)",
+      (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]), ([], 1))
+lists_come(client, 2)
+turn(client)
+check("D3: lists that arrived after it tell it, and the same inbox carries them",
+      (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]), (["h1"], 2))
 client.wire = HideWire(ConnectionRefusedError(errno.ECONNREFUSED, "refused"))
 answer_hide(client)
 turn(client)
 check("H4: a request that met no server is not done and not lost: handed again",
-      (inbox(client.folder)["hide_done"], (client.hide_out or {}).get("id")), (["h1"], "h2"))
+      (client.hides_done, (client.hide_out or {}).get("id")), (["h1"], "h2"))
 client.wire = HideWire(fr.Refusal(503, "unavailable"))
 answer_hide(client)
 turn(client)
-check("H4: nor one the server could not take now (503)", (inbox(client.folder)["hide_done"], (client.hide_out or {}).get("id")), (["h1"], "h2"))
+check("H4: nor one the server could not take now (503)", (client.hides_done, (client.hide_out or {}).get("id")), (["h1"], "h2"))
 client.wire = HideWire({"ok": True})
 answer_hide(client)
+lists_come(client, 3)                                                   # in the same turn, arrived after it
 turn(client)
-check("H4: taken at the next try", (inbox(client.folder)["hide_done"], client.wire.sent), (["h1", "h2"], [(G1, "all", False)]))
+check("H4: taken at the next try; lists after it in the same turn tell it at once",
+      (inbox(client.folder)["hide_done"], client.wire.sent), (["h1", "h2"], [(G1, "all", False)]))
 client.wire = HideWire(fr.Refusal(400, "bad_request"))
 answer_hide(client)
 turn(client)
-check("H5: one the server refuses with 400 is dropped: done, and not sent again",
-      (inbox(client.folder)["hide_done"], client.hide_out, client.hide_busy), (["h1", "h2", "h3"], None, None))
+check("H5: one the server refuses with 400 is dropped: not sent again", (client.hides_done, client.hide_out, client.hide_busy),
+      (["h1", "h2", "h3"], None, None))
+answer_report(client, {"hidden": {"rev": 4, "all": [], "device": []}})   # the report waiting since the start: its answer arrives now
+turn(client)
+check("D4: lists in a report's answer that arrived after it tell it as well", (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]),
+      (["h1", "h2", "h3"], 4))
 seq_before = inbox(client.folder)["seq"]
 app_says(client, folder, hide_queue=[h3])                               # the slideshow has dropped h1 and h2
 turn(client)
@@ -876,23 +897,46 @@ check("H6: the inbox tells only what the slideshow still lists", (inbox(client.f
 again11 = fr.Client(HideWire(), folder, "server-a")                       # the client starts again; the slideshow lists h3 still
 again11.look()
 again11.turn()
-check("H7: after a restart nothing taken is sent again, and the inbox says so at once",
-      (again11.hide_out, again11.hide_busy, inbox(folder)["hide_done"]), (None, None, ["h3"]))
+check("H7: after a restart nothing taken is sent again; it waits for lists from after the start",
+      (again11.hide_out, again11.hide_busy, inbox(folder)["hide_done"]), (None, None, []))
+lists_come(again11, 5)
+again11.turn()
+check("H7: ... and is told with them", inbox(folder)["hide_done"], ["h3"])
 other11 = fr.Client(HideWire(), folder, "server-b")                       # another server: it has heard of none of them
 other11.look()
 other11.turn()
 check("H7: another server has taken none of them", (other11.hides_done, (other11.hide_out or {}).get("id")), ([], "h3"))
+
+client, folder = fresh()                                                # a server that sends no lists
+client.wire = HideWire()
+app_says(client, folder, hide_queue=[h1])
+turn(client)
+answer_hide(client)
+real_clock11 = fr.clock
+try:
+    fr.clock = lambda: real_clock11() + fr.HIDE_SETTLE - 1
+    turn(client)
+    early = inbox(folder)["hide_done"]
+    fr.clock = lambda: real_clock11() + fr.HIDE_SETTLE + 1
+    turn(client)
+    late = inbox(folder)["hide_done"]
+finally:
+    fr.clock = real_clock11
+check("D5: with no lists at all, a request taken is told after a minute, not before", (early, late), ([], ["h1"]))
+
 check("H8: the memory of what was taken holds more than the slideshow lists at once", fr.HIDES_REMEMBERED >= fr.MOST_HIDES, True)
 fr.HIDES_REMEMBERED, was = 3, fr.HIDES_REMEMBERED
 client, folder = fresh()
 client.wire = HideWire()
 many11 = [{"id": "m%d" % n, "photo": G1, "scope": "device", "on": n % 2 == 0} for n in range(5)]
 left11 = list(many11)
-for _ in range(6):
+for n in range(6):
     app_says(client, folder, hide_queue=left11)
     turn(client)
     answer_hide(client)
+    lists_come(client, 10 + n)
     left11 = [entry for entry in left11 if entry["id"] not in inbox(folder)["hide_done"]]     # the slideshow drops what the inbox says
+turn(client)
 fr.HIDES_REMEMBERED = was
 check("H8: what is remembered is bounded, the newest kept; each request sent once, in order",
       (client.hides_done, [on for _, _, on in client.wire.sent], [entry["id"] for entry in left11]),
@@ -919,9 +963,10 @@ class Talker:
 client.wire = Talker()
 app_says(client, folder, hide_queue=[h1, h2, h3])
 threading.Thread(target=client.talk, daemon=True).start()
-for _ in range(16):
+for n in range(16):
     turn(client)
     time.sleep(0.3)
+    lists_come(client, 20 + n)                                          # the long poll, woken by each change
 check("H9: talk() sends the requests in order beside the reports, and all are told done",
       (client.wire.sent, client.wire.reports >= 1, inbox(folder)["hide_done"]),
       ([(G1, "all", True), (G1, "all", False), (G2, "device", True)], True, ["h1", "h2", "h3"]))

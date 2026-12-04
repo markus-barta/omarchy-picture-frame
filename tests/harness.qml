@@ -6,6 +6,9 @@
 // qml6 harness.qml -- app=<folder with Main.qml> out=<folder> size=1024x768
 //     steps=photo,bar,settings,album photos=<folder> battery=<dir> backlight=<dir>
 //     [remote=<dir>] [state=<dir>] [names=A,B] [limit=<seconds>] [shots=0] [stop=<file>]
+// Besides panels, a step can be "next", "tag:Name", "who:Name", "night:21-7",
+// "scroll:end", "call:name" or "call:name:text" (one of the frame's functions),
+// or "inbox:<file>" (that file handed in as the client's inbox, taken at once).
 //
 // It ends in one of these ways, and says which:
 //   "harness: done", exit 0       after its steps; with stop=, only once the
@@ -115,6 +118,20 @@ Item {
         } else if (what.startsWith("night:")) {
             // "night:21-7" sets the night hours as the settings sheet would.
             win.setNight(what.substring(6))
+        } else if (what.startsWith("inbox:")) {
+            // "inbox:<file>" hands that file in as the client's inbox, and the
+            // frame takes it at once, as with its own look once a second; the
+            // next step follows straight away (for a test that needs it
+            // between two steps less than their usual wait apart).
+            const text = readText(what.substring(6))
+            const put = new XMLHttpRequest()
+            put.open("PUT", "file://" + arg("remote") + "/inbox.json", false)
+            put.send(text)
+            win.remoteLook(text)
+            console.log("harness: inbox handed in: " + text.length + " characters")
+            at += 1
+            next()
+            return
         } else if (what.startsWith("call:")) {
             // "call:name" calls one of the frame's own functions, as a button
             // would; "call:name:text" with that text as its argument.
@@ -130,6 +147,16 @@ Item {
             win.open(what === "photo" ? "" : what)
         }
         wait.start()
+    }
+    function readText(path) {
+        try {
+            const request = new XMLHttpRequest()
+            request.open("GET", "file://" + path, false)
+            request.send()
+            return request.responseText || ""
+        } catch (error) {
+            return ""
+        }
     }
     function lists(item, found) {
         for (const child of item.children) {
