@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204144610.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T14:46:10Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Settings like on the web",
+  "headline_de": "Einstellungen wie im Web",
+  "items": [
+    {
+      "pill_en": "Settings",
+      "pill_de": "Einstellungen",
+      "benefit_en": "Change, wake and Ken Burns duration as dots on a line, with \"Eigene\" for any value between; the night as a band over the day, with a switch; the brightness as a slider.",
+      "benefit_de": "Wechsel, Wecken und Ken-Burns-Dauer als Punkte auf einer Linie, mit „Eigene“ für jeden Wert dazwischen; die Nacht als Band über den Tag, mit Schalter; die Helligkeit als Regler.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
