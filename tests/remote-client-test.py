@@ -959,9 +959,10 @@ check("L1: a new revision goes into the inbox, beside what it had", (first11.get
       ({"rev": 1, "all": [G1], "device": [G2]}, 3, "server-a", True))
 client.told_at -= fr.SAY_AGAIN + 1
 turn(client)
-answer_report(client, {"hidden": {"rev": 1, "all": [G1], "device": [G2]}})
+answer_report(client, {"hidden": {"rev": 1, "all": [], "device": [G2, G3]}})
 turn(client)
-check("L2: the same revision again: the inbox is not written anew", (inbox(folder)["seq"], inbox(folder)["hidden"]["rev"]), (first11["seq"], 1))
+check("L2: the same revision again, even with other lists: the inbox is not written anew",
+      (inbox(folder)["seq"], inbox(folder)["hidden"]), (first11["seq"], {"rev": 1, "all": [G1], "device": [G2]}))
 client.told_at -= fr.SAY_AGAIN + 1
 turn(client)
 answer_report(client, {"hidden": {"rev": "2", "all": [], "device": []}})

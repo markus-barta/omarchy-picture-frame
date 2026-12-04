@@ -780,7 +780,7 @@ Window {
     // not have yet; not those with a request to show them again. An id not
     // in the album (yet) is kept as its file name.
     function takeHidden(given) {
-        if (!given || typeof given !== "object" || !Number.isInteger(given.rev) || given.rev === prefs.hiddenRev
+        if (!given || typeof given !== "object" || !Number.isInteger(given.rev) || given.rev === Number(prefs.hiddenRev)
                 || !Array.isArray(given.all) || !Array.isArray(given.device))
             return
         const files = new Map()
