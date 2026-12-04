@@ -52,7 +52,7 @@ s = json.load(open(sys.argv[1]))
 ok = s["photo"]["id"] == sys.argv[2] and s.get("next_at") is None and "b1" in s.get("done", [])
 print("%s B5: a next and a resume from outside at 4 %%: the same photo on screen, no next announced  | photo %s | next_at %s | done %s" % ("ok  " if ok else "FAIL", s["photo"]["id"][:8], s.get("next_at"), s.get("done")))
 PY
-# "Bitte laden" keeps the backlight low (a twelfth of its range at most) and
+# "Bitte laden" keeps the backlight low (a twelfth of its range: 170 of 2047) and
 # the brightness asked for (1465 of 2047) in the settings, for a start meanwhile.
 light() {
     python3 - "$R/backlight/brightness" "$R/config/picture-frame/frame.conf" "$1" "$2" <<'PY'
@@ -67,13 +67,13 @@ ok = eval(sys.argv[4])
 print("%s %s  | backlight %d of 2047 | lowBatteryAt %r | dimAt %r" % ("ok  " if ok else "FAIL", sys.argv[3], raw, low, dim))
 PY
 }
-light "B6: at 4 % the backlight is low, the brightness asked for is kept" 'raw <= 246 and low is not None and abs(low - 1465 / 2047) < 0.01'
+light "B6: at 4 % the backlight is low, the brightness asked for is kept" 'raw <= 170 and low is not None and abs(low - 1465 / 2047) < 0.01'
 app_stop "a restart while the battery holds"
 app_wait
 app_hold run2 $R/run2.log 120 app=$app out=$R/out size=1024x768 steps=$(printf 'photo,%.0s' $(seq 1 60))photo \
     photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 12
-light "B7: started again at 4 %: still low, and the low light was not taken for the brightness asked for" 'raw <= 246 and low is not None and abs(low - 1465 / 2047) < 0.01 and (dim is None or dim < 0)'
+light "B7: started again at 4 %: still low, and the low light was not taken for the brightness asked for" 'raw <= 170 and low is not None and abs(low - 1465 / 2047) < 0.01 and (dim is None or dim < 0)'
 battery Charging 4
 # the battery is read every 30 s: within 45 s the show goes on and the photo changes
 python3 - "$R/remote/state.json" "$id0" <<'PY'
@@ -92,5 +92,20 @@ sleep 2
 light "B8: charging: the backlight back at the brightness asked for, nothing kept any more" 'abs(raw - 1465) <= 1 and (low is None or low < 0)'
 app_stop "the checks are through"
 app_wait
+# A start while the battery already holds, with nothing kept from before: the
+# cap comes once the brightness asked for is read, and that is what is kept.
+battery Discharging 4
+printf '1465\n' > $R/backlight/brightness
+python3 - "$R/config/picture-frame/frame.conf" <<'PY'
+import re, sys
+p = sys.argv[1]; t = open(p).read()
+open(p, "w").write(re.sub(r"^lowBatteryAt=.*\n", "", t, flags=re.M))
+PY
+app_hold run3 $R/run3.log 60 app=$app out=$R/out size=1024x768 steps=$(printf 'photo,%.0s' $(seq 1 25))photo \
+    photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
+sleep 10
+light "B9: started at 4 % with nothing kept: the backlight capped, the brightness asked for (1465) kept, not the start's default" 'raw <= 170 and low is not None and abs(low - 1465 / 2047) < 0.01'
+app_stop "the checks are through"
+app_wait
 echo "pictures: $R/out"
-grep -h -i -E 'error|TypeError|undefined' $R/run.log $R/run2.log | sort | uniq -c | head -3
+grep -h -i -E 'error|TypeError|undefined' $R/run.log $R/run2.log $R/run3.log | sort | uniq -c | head -3

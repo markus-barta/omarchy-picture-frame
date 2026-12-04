@@ -155,9 +155,11 @@ Window {
                 wanted = ""
             }
             stopDrift()
-            applyBrightness()       // low, while the notice shows (writeBrightness)
+            if (brightnessKnown)
+                applyBrightness()   // low, while the notice shows (writeBrightness)
         } else if (!nightDark) {
-            applyBrightness()       // the brightness asked for again
+            if (brightnessKnown)
+                applyBrightness()   // the brightness asked for again
             // As when a night ends: the photo held back first, then the show.
             if (nightPending !== "") {
                 const url = nightPending
@@ -189,6 +191,10 @@ Window {
     property var filling: []        // [ms, charge] while charging, the last ten minutes
     property int brightnessMax: 0
     property real brightnessAt: 1   // the slider, 0 to 1
+    // The brightness asked for has been read once since the start: before
+    // that, "Bitte laden" does not touch the backlight (its value would be
+    // this default, not what is asked for); the first read applies it.
+    property bool brightnessKnown: false
     property int brightnessRaw: 0
     property bool brightnessWaiting: false
 
@@ -1043,6 +1049,7 @@ Window {
                     // is what stood before. Written anew: low again while the
                     // battery holds, else as asked.
                     brightnessAt = prefs.lowBatteryAt
+                    brightnessKnown = true
                     applyBrightness()
                     checkNight()
                     return
@@ -1051,6 +1058,7 @@ Window {
                     // The night turned the backlight off: what was asked for is
                     // what stood before. Back on if the night is over meanwhile.
                     brightnessAt = prefs.nightBlackAt
+                    brightnessKnown = true
                     if (!nightDark) {
                         prefs.nightBlackAt = -1
                         applyBrightness()
@@ -1076,7 +1084,11 @@ Window {
                     if (brightnessAt < floorAt)
                         applyBrightness()
                 }
+                const first = !brightnessKnown
+                brightnessKnown = true
                 checkNight()
+                if (first && batteryCritical)
+                    applyBrightness()   // "Bitte laden" came before the brightness was known
             })
         })
     }
@@ -1341,11 +1353,13 @@ Window {
             return      // the backlight stays off until the night is over
         let raw = brightnessRaw
         if (batteryCritical) {
-            // "Bitte laden" stays readable on a low backlight, and the last
-            // minutes last longer. The brightness asked for is kept, so that
-            // a start meanwhile does not take the low light for it.
-            raw = Math.min(raw, rawAt(0.12))
-            prefs.lowBatteryAt = brightnessAt
+            // "Bitte laden" stays readable on a low backlight (a twelfth of
+            // its range at most), and the last minutes last longer. The
+            // brightness asked for is kept, so that a start meanwhile does not
+            // take the low light for it.
+            raw = Math.max(1, Math.min(raw, Math.floor(brightnessMax / 12)))
+            if (brightnessKnown)
+                prefs.lowBatteryAt = brightnessAt
         } else if (prefs.lowBatteryAt >= 0) {
             prefs.lowBatteryAt = -1
         }
@@ -2322,7 +2336,7 @@ Window {
                 height: 28; verticalAlignment: Text.AlignVCenter
                 text: "nicht gekoppelt"
                 color: win.overlay === "plate" ? win.overlayInk : "#F4F4F4"
-                style: win.overlay === "fade" ? Text.Raised : stage.overlayText
+                style: win.overlay === "fade" ? Text.Raised : win.overlay === "soft" ? Text.Outline : stage.overlayText
                 styleColor: win.overlay === "fade" ? Qt.rgba(0, 0, 0, 0.5) : stage.overlayEdge
                 font.family: "Adwaita Sans"; font.pixelSize: 14
             }
@@ -2342,13 +2356,13 @@ Window {
             Glyph {
                 kind: "battery"
                 level: win.batteryPercent / 100
-                tone: parent.veryLow ? "warn" : win.overlay === "plate" ? "dark" : "light"
+                tone: parent.veryLow ? (win.overlay === "plate" ? "warndark" : "warn") : win.overlay === "plate" ? "dark" : "light"
             }
             Text {
                 height: 28; verticalAlignment: Text.AlignVCenter
                 text: win.batteryPercent + " %"
                 color: parent.veryLow ? (win.overlay === "plate" ? "#C0392B" : "#FF9A8A") : win.overlay === "plate" ? win.overlayInk : "#F4F4F4"
-                style: win.overlay === "fade" ? Text.Raised : stage.overlayText
+                style: win.overlay === "fade" ? Text.Raised : win.overlay === "soft" ? Text.Outline : stage.overlayText
                 styleColor: win.overlay === "fade" ? Qt.rgba(0, 0, 0, 0.5) : stage.overlayEdge
                 font.family: "Adwaita Sans"; font.pixelSize: 14
             }
