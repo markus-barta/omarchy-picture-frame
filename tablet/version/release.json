@@ -2,7 +2,7 @@
   "version_scheme": "inspr-calver-3",
   "version": "261204160921.0.0",
   "release_channel": "stable",
-  "release_sequence": 24,
+  "release_sequence": 25,
   "reserved_at": "2026-12-04T16:09:21Z",
   "legacy": {
     "present": false,

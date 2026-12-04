@@ -58,6 +58,14 @@ got = faces.summary([child, toy], [(0, child[0]), (3, toy[0]), (1, toy[0]), (2, 
 check("F7: the turns it was seen in decide before the score", got[13], round(560 / H, 4))
 
 check("F8: no faces: nothing", faces.summary([], [], W, H), [])
+
+# A small face seen in all four turns beside a false face more than 1 / MIN_SHARE
+# times its size, seen once: the small one is the surest and is not put aside.
+small = face(280, 100, 320, 140, 0.9)          # 40 x 40
+big = face(50, 400, 550, 790, 0.8)             # 500 x 390, far over 1 / 0.15 times
+got = faces.summary([small, big], [(t, small[0]) for t in range(4)] + [(2, big[0])], W, H)
+check("F9: a small face seen in every turn beside a much larger false one is the surest, not put aside",
+      (got[12:16], got[2], got[3]), ([round(280 / W, 4), round(100 / H, 4), round(320 / W, 4), round(140 / H, 4)], round(50 / W, 4), round(100 / H, 4)))
 print()
 print("FAILED: %s" % ", ".join(failed) if failed else "all checks passed")
 sys.exit(1 if failed else 0)

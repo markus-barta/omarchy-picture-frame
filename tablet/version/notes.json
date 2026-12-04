@@ -14,6 +14,20 @@
     ]
   },
   {
+    "version": "261204155055.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Kleine Gesichter zählen",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gesichter",
+        "text": "Ein kleines echtes Gesicht wird nicht mehr von einem großen falschen verdrängt."
+      }
+    ]
+  },
+  {
     "version": "261204154015.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
