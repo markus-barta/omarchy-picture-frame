@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204175858.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T17:58:58Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Self-test: stricter on power, never twice",
+  "headline_de": "Selbsttest: strenger beim Strom, nie doppelt",
+  "items": [
+    {
+      "pill_en": "Self-test",
+      "pill_de": "Selbsttest",
+      "benefit_en": "An unclear battery state no longer counts as power; a second test at the same time does not start.",
+      "benefit_de": "Ein unklarer Akkustand gilt nicht mehr als Strom; ein zweiter Test zur selben Zeit startet nicht.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
