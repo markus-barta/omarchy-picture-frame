@@ -37,11 +37,11 @@ Item {
         on: on
     })
 
-    height: 40
+    height: 36
 
     Rectangle {
         id: rail
-        x: band.inset; y: 7
+        x: band.inset; y: 6
         width: band.track; height: 4; radius: 2
         color: Qt.rgba(1, 1, 1, 0.18)
         Repeater {
@@ -84,7 +84,7 @@ Item {
             required property int index
             readonly property real point: band.inset + index / 4 * band.track
             x: index === 0 ? band.inset - 2 : index === 4 ? point - width + 2 : point - width / 2
-            y: 20
+            y: 17
             text: modelData
             color: Qt.rgba(1, 1, 1, 0.5)
             font.family: "Adwaita Sans"; font.pixelSize: 12

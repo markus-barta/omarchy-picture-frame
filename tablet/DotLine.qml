@@ -81,11 +81,11 @@ Item {
     onVisibleChanged: if (!visible) held = false
 
     width: span
-    height: customPicked ? 52 + numbers.height : 48
+    height: customPicked ? 48 + numbers.height : 44
 
     // The line between the first and the last dot.
     Rectangle {
-        x: line.slot / 2; y: 12
+        x: line.slot / 2; y: 11
         width: line.span - line.slot; height: 2; radius: 1
         color: Qt.rgba(1, 1, 1, 0.2)
     }
@@ -98,22 +98,22 @@ Item {
             readonly property bool before: line.pickedAt >= 0 && index < line.pickedAt
             readonly property bool pressed: line.pressedAt === index
             x: index * line.slot
-            width: line.slot; height: 48
+            width: line.slot; height: 44
             // Pressed: a ring under the finger.
             Rectangle {
                 visible: dot.pressed
-                x: (dot.width - width) / 2; y: 13 - height / 2
+                x: (dot.width - width) / 2; y: 12 - height / 2
                 width: 34; height: 34; radius: 17
                 color: Qt.rgba(1, 1, 1, 0.12)
             }
             Rectangle {
                 visible: dot.chosen
-                x: (dot.width - width) / 2; y: 13 - height / 2
+                x: (dot.width - width) / 2; y: 12 - height / 2
                 width: 26; height: 26; radius: 13
                 color: Qt.rgba(0.04, 0.52, 1, 0.22)
             }
             Rectangle {
-                x: (dot.width - width) / 2; y: 13 - height / 2
+                x: (dot.width - width) / 2; y: 12 - height / 2
                 width: dot.chosen ? 18 : 8; height: width; radius: width / 2
                 color: dot.chosen || dot.before ? line.accent : Qt.rgba(1, 1, 1, 0.45)
             }
@@ -121,7 +121,7 @@ Item {
                 // Over six dots: the first, the last, the picked and a pressed one.
                 visible: !line.dense || dot.chosen || dot.pressed || dot.index === 0 || dot.index === line.count - 1
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: 29
+                y: 26
                 text: line.labelOf(dot.index)
                 textFormat: Text.PlainText
                 color: dot.chosen || dot.pressed ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.55)
@@ -129,7 +129,7 @@ Item {
                 font.weight: dot.chosen ? Font.DemiBold : Font.Normal
             }
             MouseArea {
-                anchors { fill: parent; topMargin: -4; bottomMargin: -4 }
+                anchors { fill: parent; topMargin: -6; bottomMargin: -6 }
                 onPressed: line.pressedAt = dot.index
                 onReleased: if (line.pressedAt === dot.index) line.pressedAt = -1
                 onCanceled: if (line.pressedAt === dot.index) line.pressedAt = -1
@@ -141,7 +141,7 @@ Item {
     Stepper {
         id: numbers
         visible: line.customPicked
-        x: line.span - width; y: 52
+        x: line.span - width; y: 48
         value: line.number
         least: line.least; most: line.most
         format: line.format

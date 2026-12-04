@@ -20,6 +20,7 @@ Item {
     readonly property real pad: 16
     readonly property real room: width - 2 * pad       // what a control may take at most
     readonly property real besideRoom: room - 36 - name.implicitWidth - 16     // what it may take beside the name
+    readonly property real clearRoom: room - 36 - Math.max(name.implicitWidth, noteText.implicitWidth) - 16  // ... with the note in full
     readonly property bool beside: holder.width <= besideRoom
     readonly property real lead: Math.max(54, names.height + 16)
 
@@ -64,6 +65,7 @@ Item {
             font.family: "Adwaita Sans"; font.pixelSize: 16
         }
         Text {
+            id: noteText
             visible: row.note !== ""
             width: parent.width
             text: row.note

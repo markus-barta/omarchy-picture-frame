@@ -2605,7 +2605,7 @@ Window {
                         // from outside that is none of them) any time the server may set.
                         DotLine {
                             objectName: "paceLine"
-                            limit: paceRow.besideRoom; room: paceRow.room
+                            limit: paceRow.clearRoom; room: paceRow.room
                             options: [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
                             value: prefs.auto ? prefs.seconds : 0
                             number: prefs.seconds
@@ -2755,7 +2755,7 @@ Window {
                             // pick; while it is off, both show the night the switch turns on.
                             Item {
                                 width: parent.width
-                                height: nightHours.height + 14
+                                height: nightHours.height + 10
                                 Column {
                                     id: nightHours
                                     x: 16 + 36
@@ -2796,7 +2796,7 @@ Window {
                                 icon: "timer"; label: "Wecken"; note: "nach Antippen"
                                 DotLine {
                                     objectName: "wakeLine"
-                                    limit: nightWakeRow.besideRoom; room: nightWakeRow.room
+                                    limit: nightWakeRow.clearRoom; room: nightWakeRow.room
                                     options: [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
                                     value: prefs.nightWake
                                     // "Eigene" from what a wake lasts now (10 min after "Früh").
@@ -3279,7 +3279,7 @@ Window {
                         DotLine {
                             objectName: "rideLine"
                             enabled: prefs.motion
-                            limit: timeRow.besideRoom; room: timeRow.room
+                            limit: timeRow.clearRoom; room: timeRow.room
                             options: [["3", "3 s"], ["5", "5 s"], ["10", "10 s"], ["half", "Halb"], ["full", "Ganz"]]
                             value: prefs.motionTime
                             number: Math.min(win.remoteChoices.motion_time.max, win.rideSeconds)
