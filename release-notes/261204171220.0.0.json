@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204171220.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T17:12:20Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "The frame tests itself at night",
+  "headline_de": "Der Rahmen prüft sich nachts selbst",
+  "items": [
+    {
+      "pill_en": "Self-test",
+      "pill_de": "Selbsttest",
+      "benefit_en": "Every night at 1:30, only on power, the full test run goes on the iPad itself; the result is ready in the morning.",
+      "benefit_de": "Jede Nacht um 1:30, nur am Strom, läuft die ganze Prüfung auf dem iPad selbst; das Ergebnis liegt am Morgen bereit.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

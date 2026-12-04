@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204171220.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "feature",
+    "headline": "Der Rahmen prüft sich nachts selbst",
+    "intro": "",
+    "items": [
+      {
+        "label": "Selbsttest",
+        "text": "Jede Nacht um 1:30, nur am Strom, läuft die ganze Prüfung auf dem iPad selbst; das Ergebnis liegt am Morgen bereit."
+      }
+    ]
+  },
+  {
     "version": "261204162926.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
