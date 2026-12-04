@@ -142,9 +142,12 @@ elif phase == "third":
     # U1: taken back after the client may have seen it: a request to show it again follows
     got = until(lambda: queue() if len(queue()) == 3 else None, 30) or queue()
     z = got[1][0] if len(got) == 3 else None
-    say(len(got) == 3 and got[1:] == [(z, "all", True), (z, "all", False)] and z + ".jpg" not in (kept("hidden") or []),
+    # The settings file is written a moment after the state file, at the
+    # settings' own pace (on the tablet after it): waited for, as in Q4 and Q5.
+    back = z is not None and until(lambda: z + ".jpg" not in (kept("hidden") or []))
+    say(len(got) == 3 and got[1:] == [(z, "all", True), (z, "all", False)] and back,
         "U1: a leaving-out taken back once the client may have seen it: the server is asked to show it again",
-        "queue %s" % got)
+        "queue %s, shown again in the settings %s" % (got, back))
     learned["kept"] = until(lambda: kept("hideQueue") if len(kept("hideQueue") or []) == 3 else None)
     learned["hidden"] = kept("hidden")
 elif phase == "fourth":
