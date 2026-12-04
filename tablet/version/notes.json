@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204160921.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Wechsel: Eigene setzt die Schau fort",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellungen",
+        "text": "Steht die Schau, setzt „Eigene“ sie mit dem eigenen Wert fort; ein von außen gewählter Wert zeigt sich wieder als sein Punkt."
+      }
+    ]
+  },
+  {
     "version": "261204154015.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
