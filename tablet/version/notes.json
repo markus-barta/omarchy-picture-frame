@@ -1,5 +1,23 @@
 [
   {
+    "version": "261204232522.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "feature",
+    "headline": "Beenden und Wiederzeigen nur mit Halten",
+    "intro": "",
+    "items": [
+      {
+        "label": "Halten zum Beenden",
+        "text": "Der Rahmen endet erst, wenn seine Taste 2 s gehalten wird, so beendet ihn kein Tippen kleiner Hände; ein Ring zeigt das Halten, ein Tippen sagt, wie es geht."
+      },
+      {
+        "label": "Halten zum Zeigen",
+        "text": "Ein ausgeblendetes Foto kommt erst nach 2 s Halten zurück, nicht durch ein Tippen."
+      }
+    ]
+  },
+  {
     "version": "261204175858.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",

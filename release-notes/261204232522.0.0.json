@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204232522.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T23:25:22Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Ending and showing again only with a hold",
+  "headline_de": "Beenden und Wiederzeigen nur mit Halten",
+  "items": [
+    {
+      "pill_en": "Hold to end",
+      "pill_de": "Halten zum Beenden",
+      "benefit_en": "The frame ends only when its button is held for 2 s, so a tap from a small hand can't end it; a ring shows the hold, a tap says how it goes.",
+      "benefit_de": "Der Rahmen endet erst, wenn seine Taste 2 s gehalten wird, so beendet ihn kein Tippen kleiner Hände; ein Ring zeigt das Halten, ein Tippen sagt, wie es geht.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Hold to show again",
+      "pill_de": "Halten zum Zeigen",
+      "benefit_en": "A left-out photo comes back only after a hold of 2 s, not from a tap.",
+      "benefit_de": "Ein ausgeblendetes Foto kommt erst nach 2 s Halten zurück, nicht durch ein Tippen.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
