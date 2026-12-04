@@ -43,8 +43,20 @@ slideshow has done and those whose time ran out, before they leave the inbox.
 What is written down as finished does not get in again for as long as the
 server may hand it out once more.
 
+A photo left out at the frame, on this frame or on all of them, or shown
+again, is a request the slideshow keeps in a queue of its own until the server
+has it: it lists them in its state as "hide_queue" (oldest first, at most 64),
+talk() sends them one at a time in that order, and the inbox says which the
+server has taken ("hide_done"), whereupon the slideshow drops those. What is
+taken is written down here too and not sent again, also after a restart. The
+other way, each answer to a report carries the server's lists of the photos
+left out ("hidden", with a revision); a new revision goes into the inbox and
+stays there until a newer one comes. So a photo shown again at the server
+comes back on the frame.
+
 Nothing from the server is used unchecked: the ids and names of commands and
-what a "set" carries must be short and plain. Every exchange has a deadline
+what a "set" carries must be short and plain, and so must a photo's id in the
+server's lists of those left out. Every exchange has a deadline
 for the whole of it; one that was given up sends nothing any more, and no new
 one of its kind is begun before it is over; and no answer can end a thread.
 
@@ -84,11 +96,17 @@ MOST_REMEMBERED = 1024  # finished commands remembered at once; while full, no n
 SLEPT = 1.0             # seconds of sleep inside one question for commands that throw its answer away
 LONGEST_PAUSE = 300.0   # seconds between two tries while the server does not answer
 LARGEST = 1 << 20       # bytes of an answer, or of the slideshow's state, that are read
+HIDE_PATIENCE = 10.0    # seconds each step of a hide request may take: a report waits behind it at most twice that
+MOST_HIDES = 64         # hide requests read from the slideshow's state at once; it lists no more
+HIDES_REMEMBERED = 256  # hide requests the server has taken, remembered so as not to send them again
+MOST_HIDDEN = 4096      # photos in each of the server's lists of those left out; a longer list is not taken
+SCOPES = ("device", "all")  # where a photo is left out: on this frame, or on all of them
 # Whole-text patterns, used with fullmatch().
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 PLAIN = re.compile(r"[\x21-\x7e]{1,80}")            # an id: printable, no blanks
 TOKEN = re.compile(r"[\x21-\x7e]{1,512}")           # nothing that could break a header
 CODE = re.compile(r"[0-9]{6}")
+GUID = re.compile(r"[0-9A-Za-z-]{16,64}")           # a photo's id in the album, its file name without the ending (as frame-sync.py)
 
 
 def clock():
@@ -242,6 +260,47 @@ def plain_ids(ids):
     return [ident for ident in ids if is_id(ident)] if isinstance(ids, list) else []
 
 
+def is_photo(value):
+    return isinstance(value, str) and GUID.fullmatch(value) is not None
+
+
+def plain_hide(entry):
+    """A hide request of the slideshow's: a plain id, a photo's id, where, and
+    whether to leave the photo out (true) or show it again (false); None if it is none."""
+    if not isinstance(entry, dict):
+        return None
+    ident, photo, scope, on = entry.get("id"), entry.get("photo"), entry.get("scope"), entry.get("on")
+    if not is_id(ident) or not is_photo(photo) or not isinstance(scope, str) or scope not in SCOPES or not isinstance(on, bool):
+        return None
+    return {"id": ident, "photo": photo, "scope": scope, "on": on}
+
+
+def plain_hides(entries):
+    """The plain ones of the slideshow's hide requests, oldest first, each id once. Not settings: they
+    have their own form, and do not go through plain_settings()."""
+    if not isinstance(entries, list):
+        return []
+    plain, seen = [], set()
+    for entry in map(plain_hide, entries[:MOST_HIDES]):
+        if entry is not None and entry["id"] not in seen:
+            seen.add(entry["id"])
+            plain.append(entry)
+    return plain
+
+
+def plain_hidden(hidden):
+    """The server's lists of the photos left out, { rev, all, device }, with
+    only the photo ids that are plain; None if it is none or a list is too long."""
+    if not isinstance(hidden, dict):
+        return None
+    rev, everywhere, here = whole(hidden.get("rev")), hidden.get("all"), hidden.get("device")
+    if rev is None or not isinstance(everywhere, list) or not isinstance(here, list) \
+            or len(everywhere) > MOST_HIDDEN or len(here) > MOST_HIDDEN:
+        return None
+    return {"rev": rev, "all": list(dict.fromkeys(photo for photo in everywhere if is_photo(photo))),
+            "device": list(dict.fromkeys(photo for photo in here if is_photo(photo)))}
+
+
 class Wire:
     """The talk with the server:
 
@@ -249,8 +308,19 @@ class Wire:
                                        the frame made up; 202 while it waits,
                                        200 once it was accepted
       GET  <url>/commands?wait=30   -> { commands: [{ id, name, args }] }, held
-                                       until there is one or the time is up
-      POST <url>/state              <- how the frame stands
+                                       until there is one or the time is up;
+                                       may carry hidden too, and comes at once
+                                       when those lists change
+      POST <url>/state              <- how the frame stands; the answer may
+                                       carry hidden: { rev, all, device }, the
+                                       photos left out on all frames and on
+                                       this one
+      POST <url>/hide               <- { photo, scope }: leave a photo out,
+      POST <url>/unhide                or show it again, on this frame
+                                       ("device") or on all ("all"); 200 with
+                                       { ok: true } once the server has it,
+                                       also when it had it before; 400 only
+                                       for a request without a photo
 
     JSON over plain requests, the token as "Authorization: Bearer", to the
     named server only: an answer that points elsewhere is an error like any
@@ -386,6 +456,13 @@ class Wire:
             told["battery"] = {"pct": battery.get("percent"), "charging": battery.get("state") == "charging"}
         return self.call("POST", "/state", told)[1]
 
+    def hide(self, photo, scope, on):
+        """Leave a photo out (`on`), or show it again, on this frame or on all; returns once the server has it."""
+        answer = self.call("POST", "/hide" if on else "/unhide", {"photo": photo, "scope": scope}, patience=HIDE_PATIENCE)[1]
+        if answer.get("ok") is not True:
+            raise Trouble("the server does not say it has the request")
+        return answer
+
 
 class Client:
     def __init__(self, wire, folder, identity, code="", accepted=None):
@@ -425,6 +502,13 @@ class Client:
             for command in lying["commands"][:2 * MOST_COMMANDS]:
                 if isinstance(command, dict) and is_id(command.get("id")):
                     self.finish(command["id"])
+        # The hide requests this server has taken, oldest first: not sent
+        # again, also after a restart, and told in the inbox while the
+        # slideshow still lists them.
+        self.hides_done = plain_ids(kept.get("hides_done"))[-HIDES_REMEMBERED:] if same else []
+        self.hide_busy = None       # the id of the hide request handed to talk(), until it is settled
+        self.hidden = None          # the server's lists of the photos left out, as it last told them
+        self.shown_hides = None     # what the inbox last carried of the two: (hide_done, hidden)
         self.unsaved = True         # what is finished is to be written down before the inbox is written
         # Owned by run():
         self.app = None             # how the slideshow stands, as last read
@@ -440,8 +524,11 @@ class Client:
         self.wake = threading.Event()
         self.code = code            # the code to show while the server has not accepted this frame
         self.fetched = []           # commands the long poll brought
+        self.hidden_heard = []      # lists of the photos left out the long poll brought
         self.heard = []             # what talk() heard of a report: (the answer or None, what was told)
         self.outgoing = None        # the report to send next
+        self.hide_out = None        # the hide request to send next
+        self.hide_heard = []        # how each hide request went: (its id, "done", "drop" or "again")
         self.paired = threading.Event()     # set once the server lets this frame in
         if not code:
             self.paired.set()
@@ -490,10 +577,12 @@ class Client:
         self.stamp = stamp
         # What it has done, and what it did not take of a "set", belong to the
         # server the commands came from: of another one, nothing is believed.
+        # Its hide requests are its own, for whichever server there is.
         ours = state.get("for") == self.identity
         ignored = state.get("ignored")
         self.app = dict(state, settings=settings, done=plain_ids(state.get("done")) if ours else [],
-                        ignored=[name for name in ignored if is_name(name)] if ours and isinstance(ignored, list) else [])
+                        ignored=[name for name in ignored if is_name(name)] if ours and isinstance(ignored, list) else [],
+                        hide_queue=plain_hides(state.get("hide_queue")))
 
     def finish(self, ident):
         """This command does not get in again while the server may still hand it out."""
@@ -565,37 +654,49 @@ class Client:
         next look if either fails."""
         with self.lock:
             code, away = self.code, self.away
-        if code != self.shown or away != self.shown_away:
+        hides = self.hide_news()
+        if code != self.shown or away != self.shown_away or hides != self.shown_hides:
             self.dirty = True
         if self.unsaved and not self.remember():
             return
         if not self.dirty:
             return
+        inbox = {
+            "form": 3,
+            "for": self.identity,
+            "seq": self.seq + 1,
+            "commands": [dict({name: command[name] for name in ("id", "name", "args") if name in command},
+                              by=math.floor(command["end"] * 1000) / 1000)
+                         for command in self.pending],
+            "pair": code,
+            "away": away,
+            "hide_done": hides[0],
+        }
+        if hides[1] is not None:
+            inbox["hidden"] = hides[1]
         try:
-            write_json(self.path("inbox.json"), {
-                "form": 3,
-                "for": self.identity,
-                "seq": self.seq + 1,
-                "commands": [dict({name: command[name] for name in ("id", "name", "args") if name in command},
-                                  by=math.floor(command["end"] * 1000) / 1000)
-                             for command in self.pending],
-                "pair": code,
-                "away": away,
-            })
+            write_json(self.path("inbox.json"), inbox)
         except OSError as error:
             self.grumble("files", error)    # tried again with the next look
             return
         self.seq += 1
         self.dirty = False
-        self.shown, self.shown_away = code, away
+        self.shown, self.shown_away, self.shown_hides = code, away, hides
         self.fine("files")
         self.remember()
+
+    def hide_news(self):
+        """For the inbox: the hide requests the server has taken of those the
+        slideshow still lists (at most as many as it lists), and the server's
+        lists of the photos left out, as it last told them."""
+        listed = {entry["id"] for entry in self.app["hide_queue"]} if self.app else set()
+        return [ident for ident in self.hides_done if ident in listed], self.hidden
 
     def remember(self):
         """Write down what this client needs to go on after its own restart; True if that worked."""
         try:
             write_json(self.path("client.json"), {"for": self.identity, "seq": self.seq, "finished": list(self.finished),
-                                                  "boot": self.boot, "first": self.first})
+                                                  "boot": self.boot, "first": self.first, "hides_done": self.hides_done})
         except OSError as error:
             self.grumble("files", error)
             return False
@@ -611,6 +712,41 @@ class Client:
         form = whole(answer.get("api"))
         if form is not None and form > 1:
             self.grumble("server", Trouble("the server speaks a newer form (api %d) than this client knows" % form))
+        self.take_hidden(answer.get("hidden"))
+
+    def take_hidden(self, given):
+        """The server's lists of the photos left out, from a report's answer or
+        the long poll's: into the inbox (publish() sees the change) when newer
+        than those it has. Only newer: the two answers can cross on the way, and
+        an older revision arriving after a newer one would bring back what was
+        just changed."""
+        hidden = plain_hidden(given)
+        if hidden is not None and (self.hidden is None or hidden["rev"] > self.hidden["rev"]):
+            self.hidden = hidden
+
+    def settle_hide(self, ident, outcome):
+        """What talk() heard of the hide request that was on its way: taken
+        ("done"), refused for good ("drop"), or to be tried again ("again")."""
+        if ident == self.hide_busy:
+            self.hide_busy = None
+        if outcome in ("done", "drop") and ident not in self.hides_done:
+            self.hides_done.append(ident)
+            del self.hides_done[:-HIDES_REMEMBERED]
+            self.unsaved = True     # written down before the inbox tells the slideshow
+
+    def prepare_hide(self):
+        """Give talk() the oldest hide request the server has not taken yet,
+        one at a time: a later one may take an earlier one back."""
+        if self.hide_busy is not None or self.app is None:
+            return
+        done = set(self.hides_done)
+        for entry in self.app["hide_queue"]:
+            if entry["id"] not in done:
+                self.hide_busy = entry["id"]
+                with self.lock:
+                    self.hide_out = entry
+                self.wake.set()
+                return
 
     def prepare_report(self):
         """Give talk() something to tell the server: how the frame stands, when
@@ -652,12 +788,19 @@ class Client:
         with self.lock:
             heard, self.heard = self.heard, []
             fetched, self.fetched = self.fetched, []
+            hides_heard, self.hide_heard = self.hide_heard, []
+            hidden_heard, self.hidden_heard = self.hidden_heard, []
         for answer, told in heard:
             self.settle(answer, told)
+        for given in hidden_heard:
+            self.take_hidden(given)
+        for ident, outcome in hides_heard:
+            self.settle_hide(ident, outcome)
         self.expire()
         self.queue(fetched)
         self.publish()
         self.prepare_report()
+        self.prepare_hide()
 
     def run(self):
         """Twice a second: look at the slideshow, take in what the threads heard, write what is new."""
@@ -698,37 +841,69 @@ class Client:
         self.paired.set()
         say("the server has accepted this frame")
 
+    def send_hide(self, entry):
+        """Send one hide request. How it went: "done" once the server has it,
+        "drop" if the server refuses it for good (400: it lacks the photo),
+        else "again", with the error."""
+        try:
+            self.wire.hide(entry["photo"], entry["scope"], entry["on"])
+        except Exception as error:      # whatever the server sends, this thread goes on
+            if isinstance(error, Refusal) and error.status == 400:
+                say("hide: the server refuses a request (%s); it is dropped" % reason(error))
+                return "drop", error
+            self.grumble("hide", error)
+            return "again", error
+        self.fine("hide")
+        return "done", None
+
     def talk(self):
-        """Send the reports run() prepares, one at a time."""
+        """Send the reports and the hide requests run() prepares, one at a
+        time, a report first; each kind waits after a failure by itself."""
         if not self.paired.is_set():
             self.ask_in()
         pause, again = 0.0, 0.0
+        hide_pause, hide_again = 0.0, 0.0
         while True:
             self.wake.wait(0.5)
             self.wake.clear()
-            if clock() < again:
-                continue
-            with self.lock:
-                view, self.outgoing = self.outgoing, None
-            if view is None:
-                continue
-            answer = None
-            try:
-                answer = self.wire.report(view)
-                pause = 0.0
-                self.fine("server")
-            except Exception as error:      # whatever the server sends, this thread goes on
-                self.grumble("server", error)
-                pause = min(max(5.0, pause * 2), LONGEST_PAUSE)
-                if isinstance(error, Refusal) and error.status == 401:
-                    # The server does not know this frame (any more): asked again
-                    # now and then, no more. To pair anew, name the server again at install.
-                    pause = LONGEST_PAUSE
-                again = clock() + pause
-            finally:
-                # run() hears how it went, and prepares the next report on that.
+            if clock() >= again:
                 with self.lock:
-                    self.heard.append((answer, view))
+                    view, self.outgoing = self.outgoing, None
+                if view is not None:
+                    answer = None
+                    try:
+                        answer = self.wire.report(view)
+                        pause = 0.0
+                        self.fine("server")
+                    except Exception as error:      # whatever the server sends, this thread goes on
+                        self.grumble("server", error)
+                        pause = min(max(5.0, pause * 2), LONGEST_PAUSE)
+                        if isinstance(error, Refusal) and error.status == 401:
+                            # The server does not know this frame (any more): asked again
+                            # now and then, no more. To pair anew, name the server again at install.
+                            pause = LONGEST_PAUSE
+                        again = clock() + pause
+                    finally:
+                        # run() hears how it went, and prepares the next report on that.
+                        with self.lock:
+                            self.heard.append((answer, view))
+            if clock() >= hide_again:
+                with self.lock:
+                    entry, self.hide_out = self.hide_out, None
+                if entry is not None:
+                    outcome = "again"
+                    try:
+                        outcome, error = self.send_hide(entry)
+                        if outcome == "again":
+                            # Not lost: run() hands the same request again, after this pause.
+                            hide_pause = LONGEST_PAUSE if isinstance(error, Refusal) and error.status == 401 \
+                                else min(max(5.0, hide_pause * 2), LONGEST_PAUSE)
+                            hide_again = clock() + hide_pause
+                        else:
+                            hide_pause = 0.0
+                    finally:
+                        with self.lock:
+                            self.hide_heard.append((entry["id"], outcome))
 
     def listen(self):
         """Ask for commands, again and again; the server holds each question until there is one."""
@@ -762,6 +937,11 @@ class Client:
                 # answer came later than the question's deadline allows (it
                 # won a race with that deadline): what is still good comes again.
                 continue
+            if isinstance(answer, dict) and answer.get("hidden") is not None:
+                # The lists of the photos left out, also when they woke the
+                # question with no command: run() takes them in.
+                with self.lock:
+                    self.hidden_heard.append(answer.get("hidden"))
             fresh = plain_commands(answer.get("commands"))
             if fresh:
                 # The server hands out every command it has not heard of as

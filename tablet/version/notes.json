@@ -1,5 +1,37 @@
 [
   {
+    "version": "261204143318.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Gesichter bleiben im Bild",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gesichter",
+        "text": "Hält der Rahmen etwas für ein Gesicht, das keins ist, schneidet er das echte Gesicht nicht mehr ab: Passen nicht alle ins Bild, bleibt das sicherste ganz zu sehen."
+      }
+    ]
+  },
+  {
+    "version": "261204142702.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "feature",
+    "headline": "Fotos ausblenden: nur hier oder auf allen Geräten",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ausblenden",
+        "text": "Nach dem Ausblenden fragt der Rahmen, wo: nur auf diesem Gerät (nach 5 s von selbst) oder auf allen Geräten im Haus."
+      },
+      {
+        "label": "Zurückholen",
+        "text": "Was auf der Webseite wieder eingeblendet wird, kommt auch hier gleich zurück."
+      }
+    ]
+  },
+  {
     "version": "261204070938.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",

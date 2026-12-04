@@ -40,9 +40,13 @@ quick     200  19   sheet-test.sh @app
 quick     420  3    keep-chain-test.sh @app @r7
 quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
-python    180  108  remote-client-test.py @app/frame-remote.py
+quick     90   5    photolayer-test.sh @app
+quick     90   3    hide-scope-test.sh @app
+quick     240  10   hide-sync-test.sh @app
+python    180  136  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
+python    30   8    faces-summary-test.py @app/frame-faces.py
 pictures  300  6    sheet-pictures.sh @app @before
 PLAN
 }

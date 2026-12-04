@@ -9,7 +9,7 @@
 //     [more=<file>]
 //
 // A step is a panel to open ("photo" closes them) or one of these:
-//   tag:Name  who:Name  next  night:21-7  call:fn  scroll:end|<px>   (see next())
+//   tag:Name  who:Name  next  night:21-7  call:fn[:text]  scroll:end|<px>   (see next())
 //   do:<name>:<fn>[:<arg>]   calls fn of the item whose objectName is name,
 //                            as a tap on it would; arg is read as JSON if it
 //                            can be ("4", "-1", "0.2"), else as a word
@@ -191,8 +191,10 @@ Item {
             // "night:21-7" sets the night hours as the settings sheet would.
             win.setNight(what.substring(6))
         } else if (what.startsWith("call:")) {
-            // "call:name" calls one of the frame's own functions, as a button would.
-            win[what.substring(5)]()
+            // "call:name" calls one of the frame's own functions, as a button
+            // would; "call:name:text" with that text as its argument.
+            const call = what.substring(5).split(":")
+            win[call[0]](...call.slice(1))
         } else if (what.startsWith("do:")) {
             const parts = what.split(":"), item = named(parts[1], win.contentItem)
             if (!item || typeof item[parts[2]] !== "function")

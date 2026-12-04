@@ -18,7 +18,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. Leaving a photo out asks where: "Nur auf diesem Gerät" (this frame only, taken by itself after 5 s) or "Auf allen Geräten" (every frame in the house, through the server); "Rückgängig" takes it back for a few seconds more. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
@@ -60,7 +60,11 @@ The choice sheet limits the photos to a time: the last 30 or 90 days, 12
 months or 2 years; this year or last year; this month or the days around
 today's date, both from any year; or the years you pick. A time without a
 photo in it shows all photos, and the sheet says so. The photos you left out
-are reached from there too; tap one to show it again.
+are reached from there too; tap one to show it again, where it was left out
+(on this frame, or on all of them). With a server (see Remote control) the
+frame tells it each photo left out or shown again, and takes the server's own
+lists: a photo left out on all devices at another frame is left out here
+too, and one shown again at the server comes back.
 
 With names set up, the sheet also offers to show only the photos that carry
 one of them ("mit Anna"), alone or within the time chosen. Take that name off
@@ -269,19 +273,40 @@ file for its owner only. Naming the server again starts a new pairing.
   the connection it still arrives, and the frame then has twenty seconds to
   take it. One the frame could not fetch in those thirty seconds does not
   arrive, and is not made up for later.
+- **Photos left out.** Each photo left out at the frame, or shown again, is a
+  request to the server, with where (this frame, or all): the frame keeps
+  the requests, oldest first, until the server has taken them, so none is
+  lost while the server is away, and sends them in order. The server keeps
+  the lists of the photos left out on all frames and on each one, and sends
+  them back with every answer to a report, under a revision. At a new
+  revision the frame takes them, a request the server has not taken yet
+  going over them: a photo shown again at the server comes back on the
+  frame, at the latest with the next report (when the photo changes, or
+  every five minutes). Photos left out before there was a choice count as
+  left out on all frames and are sent once.
 - **What leaves the tablet**: the file name of the photo on screen and the day
   it was taken, the place in the show, playing or paused, when the next
   photo comes, how the screen is lit and what holds the frame still (a dark
   night, or the battery at 5 % or less), the settings, the battery and the
-  release. Not the album link, and no names of people.
+  release; and the photos left out or shown again, by file name without
+  the ending, with where. Not the album link, and no names of people.
 - The slideshow itself never talks to a network. The client hands things over
   through two small files in `~/.local/state/picture-frame/remote/`; the
-  slideshow looks at them once a second. Nothing from the server is used
-  unchecked.
+  slideshow looks at them once a second. Into `inbox.json` the client
+  writes the commands, the pairing code, since when the server has not
+  answered, the requests the server has taken (`hide_done`) and the
+  server's lists of the photos left out (`hidden`: `rev`, `all`, `device`,
+  from the answers to the reports and to the long poll, which the server
+  wakes when they change; only a newer `rev` is taken);
+  into `state.json` the slideshow writes how it stands and its requests
+  (`hide_queue`: `id`, `photo`, `scope`, `on`). Fields one side does not
+  know are passed over. Nothing from the server is used unchecked.
 
 What the client and the server say to each other, in short: `POST <url>/pair`
 to be let in; `GET <url>/commands?wait=30`, held by the server until there is
-a command; `POST <url>/state` with how the frame stands. JSON over HTTP, the
+a command; `POST <url>/state` with how the frame stands, answered with the
+lists of the photos left out; `POST <url>/hide` and `POST <url>/unhide` with
+`{"photo": "<id>", "scope": "device" | "all"}`. JSON over HTTP, the
 token as `Authorization: Bearer`. The server's side of this is not part of
 this repository.
 
