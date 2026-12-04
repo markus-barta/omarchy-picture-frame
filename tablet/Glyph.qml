@@ -10,7 +10,7 @@ Image {
 
     // An icon's file name, or one of the frame's own names for what a button does.
     property string kind
-    property string tone: "light"   // "light", "dark" or "warn"
+    property string tone: "light"   // "light", "dark", "warn", or "warndark" (the warning on a white plate)
     property real size: 28
     property real level: 1          // for "battery": how full it is, 0 to 1
 

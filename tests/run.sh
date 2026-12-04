@@ -26,8 +26,8 @@ plan() {
     cat <<'PLAN'
 night     330  9    night-test.sh @app
 night2    540  12   night-test2.sh @app
-battery   260  8    battery-test.sh @app 0
-battery   260  8    battery-test.sh @app 90
+battery   330  9    battery-test.sh @app 0
+battery   330  9    battery-test.sh @app 90
 barline   480  5    barline-test.sh @app 90
 wallclock 240  4    wallclock-test.sh @app
 quick     90   4    number-test.sh @app
