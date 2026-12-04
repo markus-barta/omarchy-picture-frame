@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204144610.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "feature",
+    "headline": "Einstellungen wie im Web",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellungen",
+        "text": "Wechsel, Wecken und Ken-Burns-Dauer als Punkte auf einer Linie, mit „Eigene“ für jeden Wert dazwischen; die Nacht als Band über den Tag, mit Schalter; die Helligkeit als Regler."
+      }
+    ]
+  },
+  {
     "version": "261204143318.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
