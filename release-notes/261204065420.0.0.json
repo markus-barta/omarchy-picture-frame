@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204065420.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T06:54:20Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Date and number: five looks",
+  "headline_de": "Datum und Nummer: fünf Darstellungen",
+  "items": [
+    {
+      "pill_en": "On the photo",
+      "pill_de": "Auf dem Foto",
+      "benefit_en": "How the date, the number and the marks sit on the photo can be chosen, as on the e-ink frame: fade, soft, outline, grey or white.",
+      "benefit_de": "Wie Datum, Nummer und Zeichen auf dem Foto sitzen, lässt sich wählen, wie am E-Ink-Rahmen: Verlauf, Weich, Kontur, Grau oder Weiß.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Battery",
+      "pill_de": "Akku",
+      "benefit_en": "With \"Bitte laden\" the screen glows only faintly, so the rest of the battery lasts longer.",
+      "benefit_de": "Bei „Bitte laden“ leuchtet der Bildschirm nur noch schwach; so reicht der Rest des Akkus länger.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
