@@ -17,7 +17,8 @@ some room, the part that must stay in view; and then the same ten for the
 surest face alone (its eyes, its box, its eyes, nose and mouth). Where not all
 faces fit on the screen, the slideshow keeps the surest one in view. A photo
 that has such an entry is not looked at again; one with the six or ten
-numbers of an earlier version is.
+numbers of an earlier version is, and so is every photo when the file's
+"~format" is not this version's (a key no photo is named).
 
 The surest face is the one seen in the most of the four quarter turns (a
 real face is usually found in several; a pattern that looks like a face, a
@@ -31,6 +32,7 @@ import time
 
 LONG_SIDE = 800         # faces are looked for on a copy scaled to this
 MIN_SCORE = 0.75
+FORMAT = 2              # kept in the file as "~format": a file of another format is looked at anew
 SEEN_SCORE = 0.5        # a weaker find still counts as having seen a face there, in that turn
 MIN_SHARE = 0.15        # a face under this share of the largest one's area is a passer-by
 CORE_ROOM = 0.3         # room around eyes, nose and mouth, as a share of their box's longer side
@@ -130,8 +132,14 @@ def summary(faces, seen, width, height):
     def area(face):
         return (face[0][2] - face[0][0]) * (face[0][3] - face[0][1])
 
+    def turns_seen(face):
+        return len({turns for turns, box in seen if overlap(face[0], box) >= 0.3})
+
+    # The surest face is chosen before the small ones are put aside, and stays:
+    # a pattern taken for a large face must not crowd out the real one.
+    surest = max(kept, key=lambda face: (turns_seen(face), face[2]))
     largest = max(area(face) for face in kept)
-    kept = [face for face in kept if area(face) >= MIN_SHARE * largest]
+    kept = [face for face in kept if face is surest or area(face) >= MIN_SHARE * largest]
 
     def share(value, whole):
         return round(min(1.0, max(0.0, float(value) / whole)), 4)
@@ -145,10 +153,6 @@ def summary(faces, seen, width, height):
                 share(min(face[3][0] for face in group), width), share(min(face[3][1] for face in group), height),
                 share(max(face[3][2] for face in group), width), share(max(face[3][3] for face in group), height)]
 
-    def turns_seen(face):
-        return len({turns for turns, box in seen if overlap(face[0], box) >= 0.3})
-
-    surest = max(kept, key=lambda face: (turns_seen(face), face[2]))
     return numbers(kept) + numbers([surest])
 
 
@@ -177,9 +181,11 @@ def main():
         known = {}
     names = sorted(name for name in os.listdir(folder) if name.lower().endswith((".jpg", ".jpeg", ".png")))
     # An entry of another length is from an earlier version: that photo is looked at again.
-    focus = {name: known[name] for name in names if name in known and len(known[name]) in (0, 20)}
+    # Entries of another format (an earlier version's way of choosing) are looked at again.
+    same = isinstance(known, dict) and known.get("~format") == FORMAT
+    focus = {name: known[name] for name in names if same and name in known and len(known[name]) in (0, 20)}
     todo = [name for name in names if name not in focus]
-    if not todo and len(focus) == len(known):
+    if not todo and len(focus) + 1 == len(known):
         print("faces: nothing new among %d photos" % len(names), flush=True)
         return 0
 
@@ -201,7 +207,7 @@ def main():
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out + ".new", "w") as handle:
-        json.dump(focus, handle, separators=(",", ":"))
+        json.dump(dict(focus, **{"~format": FORMAT}), handle, separators=(",", ":"))
     os.replace(args.out + ".new", args.out)
     print("faces: %d new photos looked at in %.0f s, %d with faces; %d photos known"
           % (len(todo), time.time() - started, with_faces, len(focus)), flush=True)

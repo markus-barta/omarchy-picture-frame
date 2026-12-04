@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204155055.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T15:50:55Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Small faces count",
+  "headline_de": "Kleine Gesichter zählen",
+  "items": [
+    {
+      "pill_en": "Faces",
+      "pill_de": "Gesichter",
+      "benefit_en": "A small real face is no longer crowded out by a large false one.",
+      "benefit_de": "Ein kleines echtes Gesicht wird nicht mehr von einem großen falschen verdrängt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
