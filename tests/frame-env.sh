@@ -38,6 +38,10 @@ photo_count() { ls "$P" | grep -c -E '\.(jpg|jpeg|png|JPG|JPEG|PNG)$'; }
 #       and the test ends with exit 1, whatever its checks said
 #   app_run <run> <log> <limit> <harness arguments>...
 #       app_start and app_wait, in the foreground
+#   app_wait_quit
+#       waits for a run that the frame itself is meant to end, as a hold on
+#       its quit does: it must end with exit 0 and "frame: quit" in its log,
+#       before the harness is done; anything else is a FAIL as with app_wait
 app_test=$(basename "$0")
 app_failed=0
 app_pid=
@@ -92,6 +96,27 @@ app_wait() {
         app_failed=1
     else
         echo "     ($app_run_name) the app ended as it should: harness: done, exit 0"
+    fi
+}
+app_wait_quit() {
+    if [ -z "$app_pid" ]; then
+        echo "FAIL $app_test: app_wait_quit without a run of the app"; app_failed=1; return
+    fi
+    wait "$app_pid"
+    local code=$? why=
+    app_pid=
+    if [ "$code" != 0 ]; then
+        why="exit $code"
+    elif grep -q 'harness: done' "$app_log"; then
+        why="the harness ended it, not the frame"
+    elif ! grep -q 'frame: quit' "$app_log"; then
+        why="it ended without the frame's quit"
+    fi
+    if [ -n "$why" ]; then
+        echo "FAIL $app_test ($app_run_name): the frame was to end itself, but $why  | log: $(grep -v 'state at' "$app_log" | tail -2 | tr '\n' ' ' | cut -c1-160)"
+        app_failed=1
+    else
+        echo "     ($app_run_name) the frame ended itself, as it should: $(grep -o 'frame: quit.*' "$app_log" | head -1)"
     fi
 }
 # A run still going at the end of the test is ended, and counts as a failure.

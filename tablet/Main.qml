@@ -1212,6 +1212,12 @@ Window {
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
     }
+    // Ends the frame. On the screen that takes a hold (HoldArea), so that a
+    // small hand can't end it with a tap; Esc on a keyboard ends it at once.
+    function quitFrame(how) {
+        console.log("frame: quit (" + how + ")")
+        Qt.quit()
+    }
     function touched() {
         if (osd === "bar")
             hideBar.restart()
@@ -2862,13 +2868,22 @@ Window {
                             }
                         }
                     }
-                    RoundButton { size: 84; kind: "quit"; onActivated: Qt.quit() }
+                    // Ends the frame only when held; the bar stays up meanwhile.
+                    RoundButton {
+                        id: quitButton
+                        objectName: "quitButton"
+                        size: 84; kind: "quit"; hold: true
+                        onHoldingChanged: holding ? hideBar.stop() : win.touched()
+                        onActivated: win.quitFrame("bar")
+                    }
                 }
             }
             // Under the controls and quieter than them: where you are in the
             // album, and how the battery is doing.
             Rectangle {
                 id: note
+                objectName: "barNote"
+                readonly property var look: ({ text: status.text })
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
                 visible: status.text !== ""
                 width: status.implicitWidth + 28; height: 28; radius: 14
@@ -2876,7 +2891,7 @@ Window {
                 Text {
                     id: status
                     anchors.centerIn: parent
-                    text: win.barLine
+                    text: quitButton.hinting ? "Zum Beenden halten" : win.barLine
                     color: Qt.rgba(1, 1, 1, 0.68)
                     font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                 }
@@ -3239,10 +3254,12 @@ Window {
                 SettingsGroup {
                     width: body.width
                     SettingRow {
+                        objectName: "quitRow"
                         first: true
-                        action: true; warn: true
+                        action: true; warn: true; hold: true
                         icon: "power"; label: "Bilderrahmen beenden"
-                        onTapped: Qt.quit()
+                        note: hinting ? "Zum Beenden halten" : ""
+                        onTapped: win.quitFrame("settings")
                     }
                 }
                 // What is installed: the name of the newest release, and its
@@ -3713,7 +3730,7 @@ Window {
             onClosed: win.open("")
         }
 
-        // ---- photos left out: tap one to show it again ----
+        // ---- photos left out: hold one to show it again ----
         Rectangle {
             id: leftOut
             anchors.centerIn: parent
@@ -3752,7 +3769,7 @@ Window {
                 }
                 Text {
                     leftPadding: 6
-                    text: win.hiddenList.length ? "Antippen zeigt ein Foto wieder an." : "Keine ausgeblendeten Fotos."
+                    text: win.hiddenList.length ? "Halten zeigt ein Foto wieder an." : "Keine ausgeblendeten Fotos."
                     color: Qt.rgba(1, 1, 1, 0.6); font.family: "Adwaita Sans"; font.pixelSize: 14
                 }
                 Flow {
@@ -3763,8 +3780,14 @@ Window {
                         Rectangle {
                             id: tile
                             required property string modelData
+                            required property int index
+                            objectName: "leftOut" + index
+                            // What the tile shows, for the tests (harness look:).
+                            // ringOff: the ring's middle less the tile's, in px.
+                            readonly property var look: ({ holding: tileHold.holding, hinting: tileHold.hinting, ring: tileRing.visible,
+                                ringOff: [tileRing.x + tileRingLine.x + tileRingLine.width / 2 - width / 2, tileRing.y + tileRingLine.y + tileRingLine.height / 2 - height / 2] })
                             width: 156; height: 117; radius: 12
-                            color: Qt.rgba(1, 1, 1, tileTap.pressed ? 0.2 : 0.06)
+                            color: Qt.rgba(1, 1, 1, tileHold.pressed ? 0.2 : 0.06)
                             Image {
                                 anchors { fill: parent; margins: 6 }
                                 source: tile.modelData
@@ -3772,7 +3795,28 @@ Window {
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true; cache: false; autoTransform: true
                             }
-                            MouseArea { id: tileTap; anchors.fill: parent; onClicked: win.unhide(tile.modelData) }
+                            // The ring, on a dark disc so that it shows on any photo.
+                            Rectangle {
+                                id: tileRing
+                                visible: tileHold.holding
+                                anchors.centerIn: parent
+                                width: 64; height: 64; radius: 32
+                                color: Qt.rgba(0.07, 0.07, 0.08, 0.72)
+                                HoldRing { id: tileRingLine; anchors.centerIn: parent; width: 52; progress: tileHold.progress }
+                            }
+                            // After a short press: how it goes.
+                            Rectangle {
+                                visible: tileHold.hinting
+                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                                height: 26; radius: 7
+                                color: Qt.rgba(0.07, 0.07, 0.08, 0.86)
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Zum Zeigen halten"
+                                    color: Qt.rgba(1, 1, 1, 0.9); font.family: "Adwaita Sans"; font.pixelSize: 13
+                                }
+                            }
+                            HoldArea { id: tileHold; anchors.fill: parent; onHeld: win.unhide(tile.modelData) }
                         }
                     }
                 }
