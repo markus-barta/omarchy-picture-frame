@@ -1442,20 +1442,32 @@ Window {
     // the value the frame has where it is none of them (set by an earlier
     // version, or on the rail at night), so that it can be seen and kept.
     readonly property var nightPresets: ["off", "21-6", "22-7", "23-7", "23-8"]
+    // The night the settings' switch turns on, and what the band and the
+    // times show while it is off: the night hours last in force since the
+    // start, else 23-7 (as the server's page shows a night that is off).
+    property string nightBefore: "23-7"
+    readonly property string nightShown: nightSpan(prefs.night) ? prefs.night : nightBefore
+    Connections {
+        target: prefs
+        function onNightChanged() {
+            if (win.nightSpan(prefs.night))
+                win.nightBefore = prefs.night
+        }
+    }
+    // The settings' switch: on with the night shown, or off.
+    function setNightOn(on) {
+        if (!on && nightSpan(prefs.night))
+            nightBefore = prefs.night
+        setNight(on ? nightShown : "off")
+    }
     readonly property var nightChoices: {
         const list = nightPresets.slice()
-        if (list.indexOf(prefs.night) < 0 && nightSpan(prefs.night))
-            list.push(prefs.night)
+        if (list.indexOf(nightShown) < 0 && nightSpan(nightShown))
+            list.push(nightShown)
         const start = (value) => value === "off" ? -1 : (parseInt(value) + 12) % 24     // evenings first
         return list.sort((a, b) => start(a) - start(b) || (a < b ? -1 : a > b ? 1 : 0))
     }
     readonly property real nightLevelNow: Math.round(prefs.nightLevel * 100) / 100
-    readonly property var nightLevelChoices: {
-        const list = [0, 0.05, 0.1, 0.2, 0.3]
-        if (!list.some((step) => Math.abs(step - nightLevelNow) < 0.005))
-            list.push(nightLevelNow)
-        return list.sort((a, b) => a - b)
-    }
     // What the server may set. A list is a choice of those values; an object
     // with "kind" is a value in a range, with presets to offer: "int" a whole
     // number from min to max (or a named preset such as "morning"), "range" a
@@ -2543,8 +2555,11 @@ Window {
         }
         Rectangle {
             id: sheet
+            objectName: "settingsSheet"
             readonly property bool twoUp: stage.width >= 940
             readonly property real half: twoUp ? (body.width - 20) / 2 : body.width
+            // For the tests: how large it is drawn.
+            readonly property var look: ({ scale: Math.round(scale * 1000) / 1000, width: width, height: height })
             anchors.centerIn: parent
             width: Math.min(stage.width - 48, twoUp ? 976 : 704)
             height: body.height + 44
@@ -2586,17 +2601,19 @@ Window {
                         id: paceRow
                         first: true
                         icon: "timer"; label: "Wechsel"
-                        Segmented {
-                            limit: paceRow.room
-                            // A value set from outside that is none of these stands at the end.
-                            options: {
-                                const list = [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
-                                if (!list.some((one) => one[0] === prefs.seconds))
-                                    list.push([prefs.seconds, win.secondsText(prefs.seconds)])
-                                return list
-                            }
+                        // Off and the presets on a line; "Eigene" (and a value set
+                        // from outside that is none of them) any time the server may set.
+                        DotLine {
+                            objectName: "paceLine"
+                            limit: paceRow.besideRoom; room: paceRow.room
+                            options: [[0, "Aus"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [900, "15 min"]]
                             value: prefs.auto ? prefs.seconds : 0
+                            number: prefs.seconds
+                            least: win.remoteChoices.interval.min; most: win.remoteChoices.interval.max
+                            format: (n) => win.secondsText(n)
+                            ladder: [1, 5, 30, 300, 1800]
                             onPicked: (choice) => { if (choice === 0) win.setAuto(false); else win.setSeconds(choice) }
+                            onEntered: (n) => win.setSeconds(n)
                         }
                     }
                     SettingRow {
@@ -2728,12 +2745,38 @@ Window {
                                 id: nightRow
                                 first: true
                                 icon: "moon"; label: "Nachtstunden"; note: "von – bis, Uhr"
-                                Segmented {
-                                    limit: nightRow.room
-                                    side: 10
-                                    options: win.nightChoices.map((value) => [value, value === "off" ? "Aus" : value.replace("-", "–")])
-                                    value: prefs.night
-                                    onPicked: (choice) => win.setNight(choice)
+                                Toggle {
+                                    objectName: "nightSwitch"
+                                    on: prefs.night !== "off"
+                                    onFlipped: (on) => win.setNightOn(on)
+                                }
+                            }
+                            // The night on a band from noon to noon, above the hours to
+                            // pick; while it is off, both show the night the switch turns on.
+                            Item {
+                                width: parent.width
+                                height: nightHours.height + 14
+                                Column {
+                                    id: nightHours
+                                    x: 16 + 36
+                                    width: parent.width - x - 16
+                                    spacing: 4
+                                    NightBand {
+                                        objectName: "nightBand"
+                                        width: parent.width
+                                        night: win.nightShown
+                                        on: prefs.night !== "off"
+                                    }
+                                    // A tap on one while the night is off turns it on with those hours.
+                                    Segmented {
+                                        objectName: "nightTimes"
+                                        limit: nightHours.width
+                                        side: 10
+                                        opacity: prefs.night === "off" ? 0.5 : 1
+                                        options: win.nightChoices.filter((value) => value !== "off").map((value) => [value, value.replace("-", "–")])
+                                        value: win.nightShown
+                                        onPicked: (choice) => win.setNight(choice)
+                                    }
                                 }
                             }
                             SettingRow {
@@ -2751,16 +2794,18 @@ Window {
                             SettingRow {
                                 id: nightWakeRow
                                 icon: "timer"; label: "Wecken"; note: "nach Antippen"
-                                Segmented {
-                                    limit: nightWakeRow.room
-                                    options: {
-                                        const list = [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
-                                        if (!list.some((one) => one[0] === prefs.nightWake))
-                                            list.splice(3, 0, [prefs.nightWake, prefs.nightWake + " min"])
-                                        return list
-                                    }
+                                DotLine {
+                                    objectName: "wakeLine"
+                                    limit: nightWakeRow.besideRoom; room: nightWakeRow.room
+                                    options: [["5", "5 min"], ["10", "10 min"], ["30", "30 min"], ["morning", "Früh"]]
                                     value: prefs.nightWake
+                                    // "Eigene" from what a wake lasts now (10 min after "Früh").
+                                    number: Math.round(win.nightWakeMs / 60000)
+                                    least: win.remoteChoices.night_wake.min; most: win.remoteChoices.night_wake.max
+                                    format: (n) => n + " min"
+                                    ladder: [1, 5, 15]
                                     onPicked: (choice) => win.setNightWake(choice)
+                                    onEntered: (n) => win.setNightWake(n)
                                 }
                             }
                             SettingRow {
@@ -2777,21 +2822,17 @@ Window {
                                 id: nightLevelRow
                                 icon: "sun-dim"; label: "Helligkeit"
                                 opacity: prefs.night === "off" || prefs.nightStyle === "dark" ? 0.4 : 1
-                                Segmented {
-                                    id: nightLevels
-                                    // Positions on the brightness rail.
-                                    readonly property var steps: win.nightLevelChoices.map((level) => [level, Math.round(level * 100) + " %"])
+                                // A position on the brightness rail, as the server may set it.
+                                ValueSlider {
+                                    objectName: "nightLevel"
                                     enabled: prefs.night !== "off"
-                                    limit: nightLevelRow.room
-                                    options: steps
-                                    value: {
-                                        for (const step of steps) {
-                                            if (Math.abs(win.nightLevelNow - step[0]) < 0.005)
-                                                return step[0]
-                                        }
-                                        return -1
-                                    }
-                                    onPicked: (choice) => win.setNightLevel(choice)
+                                    width: Math.max(200, Math.min(320, nightLevelRow.besideRoom))
+                                    from: win.remoteChoices.night_brightness.from
+                                    to: win.remoteChoices.night_brightness.to
+                                    step: win.remoteChoices.night_brightness.step
+                                    value: win.nightLevelNow
+                                    format: (v) => Math.round(v * 100) + " %"
+                                    onMoved: (v) => win.setNightLevel(v)
                                 }
                             }
                         }
@@ -3234,23 +3275,19 @@ Window {
                         id: timeRow
                         icon: "hourglass"; label: "Dauer"; note: "Halb, Ganz: Anteil der Anzeigedauer"
                         opacity: prefs.motion ? 1 : 0.4
-                        Segmented {
+                        // "Eigene": any number of seconds, from what a ride lasts now.
+                        DotLine {
+                            objectName: "rideLine"
                             enabled: prefs.motion
-                            limit: timeRow.room
+                            limit: timeRow.besideRoom; room: timeRow.room
                             options: [["3", "3 s"], ["5", "5 s"], ["10", "10 s"], ["half", "Halb"], ["full", "Ganz"]]
                             value: prefs.motionTime
+                            number: Math.min(win.remoteChoices.motion_time.max, win.rideSeconds)
+                            least: win.remoteChoices.motion_time.min; most: win.remoteChoices.motion_time.max
+                            format: (n) => n + " s"
+                            ladder: [1, 5]
                             onPicked: (choice) => { prefs.motionTime = choice; win.startDrift() }
-                        }
-                    }
-                    SettingRow {
-                        icon: "timer"; label: "Eigene Dauer"
-                        opacity: prefs.motion ? 1 : 0.4
-                        Stepper {
-                            enabled: prefs.motion
-                            value: Math.min(most, win.rideSeconds)
-                            unit: " s"
-                            chosen: ["3", "5", "10", "half", "full"].indexOf(prefs.motionTime) < 0
-                            onMoved: (value) => { prefs.motionTime = String(value); win.startDrift() }
+                            onEntered: (n) => { prefs.motionTime = String(n); win.startDrift() }
                         }
                     }
                     SettingRow {

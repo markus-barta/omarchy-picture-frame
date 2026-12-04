@@ -32,11 +32,13 @@ The rail reads in percent of the backlight, full at the top. The controls stay
 visible however dark you set the photo: the backlight never goes below 55 %.
 Lower on the rail it stays there and the photo itself is darkened on screen.
 
-Settings:
+Settings (the controls look like those the server shows for its frames:
+a few choices side by side, presets as dots on a line with "Eigene" for any
+other value, the night on a band from noon to noon, sliders and switches):
 
 | Group | Setting | Choices |
 | --- | --- | --- |
-| Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min |
+| Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min; "Eigene" (custom) any time from 5 s to 24 hours with − and + (held, they go faster) |
 | | Reihenfolge (order) | Random, or by date |
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
 | | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong (up to 1.25, 1.6 or 2.3 times). "Mehr" opens its own sheet, see below. |
@@ -46,11 +48,11 @@ Settings:
 | | Dezent (faint) | Shows the date at half strength |
 | | Auf dem Foto (on the photo) | How the date, the number and the marks at the top right sit on the photo, as on the e-ink frame: Verlauf (a dark fade at the bottom, the default), Weich (a soft outline), Kontur (a crisp outline), Grau (a grey band behind them) or Weiß (a white plate with dark letters). |
 | | Nummer (number) | Off, "#15" or "15/196": the photo's place in the whole album, small in the other corner. It is counted as the server counts it for the e-ink frame (by the day taken, then by the album's id for the photo), so a photo has the same number on both frames and keeps it whatever is shown and in which order. |
-| Nacht (night) | Nachtstunden (night hours) | Off, 21–6, 22–7, 23–7 or 23–8 |
+| Nacht (night) | Nachtstunden (night hours) | A switch, and the hours 21–6, 22–7, 23–7 or 23–8, shown on a band from noon to noon. Off, the band is dim and shows the hours the switch turns on: the last ones in force, else 23–7. A tap on hours while it is off turns it on with them. |
 | | Nachts (at night) | Dimmed, or dark: the screen off, the show and the slow zoom standing still, the album sync resting. On battery the night is always dark. In the morning the black fades out over a minute and the show goes on. |
-| | Wecken (wake) | How long a tap keeps the frame awake in a dark night: 5, 10 or 30 minutes, or until the morning. Every touch extends it; next, previous and resume from the server wake it too. |
+| | Wecken (wake) | How long a tap keeps the frame awake in a dark night: 5, 10 or 30 minutes, until the morning, or "Eigene" from 1 to 240 minutes. Every touch extends it; next, previous and resume from the server wake it too. |
 | | Wochenende (weekend) | Saturday and Sunday mornings one hour longer |
-| | Helligkeit (brightness) | The position on the brightness rail during a dimmed night, or a wake: 5, 10, 20 or 30 % |
+| | Helligkeit (brightness) | The position on the brightness rail during a dimmed night, or a wake: a slider from 0 to 50 % |
 | Album | Abgleich (sync) | Sync now, and the result of the last sync |
 | | Auswahl (choice) | Which photos are shown; "Mehr" opens its own sheet, see below |
 
@@ -73,7 +75,7 @@ The Ken Burns sheet:
 | Ziel (target) | Augen (eyes): where faces are known, a ride towards the eyes, which move towards the middle while the photo grows; without faces a random point, half as far. Bildmitte (centre): the photo grows about its middle. Zufall (random): towards a point picked at random. |
 | Gesichter im Bild halten (keep faces in view) | The ride ends before an eye, a nose or a mouth would reach the edge. Off: the full strength on every photo, faces may be cut. |
 | Richtung (direction) | In, out, or both in turns |
-| Dauer (duration) | 3, 5 or 10 s, half or all of the time a photo is shown, or any number of seconds with the stepper. A ride shorter than that time ends and the photo stands. |
+| Dauer (duration) | 3, 5 or 10 s, half or all of the time a photo is shown, or "Eigene": any number of seconds up to 120 with the stepper. A ride shorter than that time ends and the photo stands. |
 | Sanft anfahren (ease) | The ride starts and ends softly instead of at one speed |
 
 At the foot of the settings stands the name of the release that is
@@ -319,7 +321,8 @@ and moves the app folder aside. Photos and settings stay.
 
 The long tests in `tests/` start the frame without a screen: `harness.qml`
 runs `Main.qml` offscreen in `qml6` and steps through it (waits, the bar, a
-call of one of its functions), while each test plays the outside world with
+call of one of its functions, a tap on a control of the settings and a look at
+what it shows), while each test plays the outside world with
 its own settings, a stand-in battery and backlight, and commands through the
 remote control's hand-over files. They wait on real time, up to about six
 minutes a test. Two Python tests check the remote client's and the sync's
@@ -327,7 +330,7 @@ own logic without Qt.
 
 ```sh
 python3 tests/make-photos.py ~/frame-test-photos      # stand-in photos (needs Pillow)
-FRAME_PHOTOS=~/frame-test-photos tests/run.sh quick   # or night night2 battery barline wallclock python, or all
+FRAME_PHOTOS=~/frame-test-photos tests/run.sh quick   # or night night2 battery barline wallclock python pictures, or all
 ```
 
 `tests/run.sh` prints each test's output and ends non-zero on any `FAIL`
@@ -349,6 +352,7 @@ from the environment; the defaults are the tablet's:
 | `FRAME_TEST_DIR` | A folder per test run: settings, state, logs, pictures | `~/.cache/frame-tests` |
 | `FRAME_HARNESS` | The folder with `harness.qml` | `tests/` |
 | `FRAME_R7` | Release 7's app, for the test that settings survive a new version | taken from tag `v261203065627.0.0` |
+| `FRAME_BEFORE` | The app before the changes, for the "before" pictures of the group `pictures` | taken from where the checkout left `origin/main` |
 
 On the tablet, copy `tests/` there and run the scripts with the staged app
 folder as first argument, e.g. `tests/night-test.sh <app folder>`.
@@ -357,6 +361,10 @@ GitHub Actions (`.github/workflows/long-tests.yml`) runs every group in an
 Arch Linux container on each push to main, daily, and by hand, with 60
 stand-in photos from `make-photos.py`: plain colours and gradients, named and
 dated like an album's. On a failure the test folders are kept as artifacts.
+The group `pictures` draws the settings sheets with the app before the
+changes and with the changed one, at both rotations, and keeps them on every
+run as the artifact `sheet-pictures`
+(`before-rot0-settings.png`, `after-rot0-settings.png`, …).
 `tests/smoke-test.sh` is not run there: it starts the new build on a copy of
 the frame's own settings file, so it needs the tablet.
 

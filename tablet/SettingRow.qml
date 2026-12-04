@@ -19,7 +19,8 @@ Item {
 
     readonly property real pad: 16
     readonly property real room: width - 2 * pad       // what a control may take at most
-    readonly property bool beside: holder.width <= room - 36 - name.implicitWidth - 16
+    readonly property real besideRoom: room - 36 - name.implicitWidth - 16     // what it may take beside the name
+    readonly property bool beside: holder.width <= besideRoom
     readonly property real lead: Math.max(54, names.height + 16)
 
     width: parent ? parent.width : 0
