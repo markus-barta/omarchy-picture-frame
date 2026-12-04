@@ -59,7 +59,9 @@ remote=${remote//[$'\r\n']/}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 read -r -a ssh_opts <<<"${FRAME_SSH_OPTS:-}"
 
-remote() { ssh "${ssh_opts[@]}" "$target" "$@"; }
+# The guarded form keeps an empty list from tripping `set -u` in the bash 3.2
+# that macOS ships.
+remote() { ssh ${ssh_opts[@]+"${ssh_opts[@]}"} "$target" "$@"; }
 
 # Plain files only: no macOS metadata entries for the tablet to trip over, and
 # nothing a tool left beside the app's files (Python's compiled copies, Finder's
