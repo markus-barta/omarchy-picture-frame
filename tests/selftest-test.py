@@ -19,6 +19,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import signal
 import os
 import re
 import subprocess
@@ -236,7 +237,9 @@ for name, folder, want in (
         ("P2: nothing readable counts as no power: not started", power_folder("power-unreadable", None, None),
          (3, "power", False)),
         ("P3: the cable's supply reads 0 but the battery is full: on mains, it runs",
-         power_folder("power-full", "0", "Full"), (0, None, True))):
+         power_folder("power-full", "0", "Full"), (0, None, True)),
+        ("P7: the cable's supply reads 0 and the battery says Unknown: not on mains, not started",
+         power_folder("power-unknown", "0", "Unknown"), (3, "power", False))):
     env["FRAME_SELFTEST_POWER"] = folder
     check(name, skipped()[:3], want)
 env["FRAME_SELFTEST_POWER"] = power_folder("power-battery", "0", "Discharging")
@@ -271,6 +274,20 @@ while time.time() < end and not (os.path.exists(pids_file) and len(open(pids_fil
     time.sleep(0.2)
 pids = [int(pid) for pid in open(pids_file).read().split()] if os.path.exists(pids_file) else []
 session = pids[-1] if pids else -1
+# While this run goes on, a second one (by hand) ends at once and writes nothing.
+summary_before = open(summary_file).read()
+log_before = open(log).read().count("==== frame-selftest ")
+second = subprocess.Popen([sys.executable, wrapper, "--now"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          start_new_session=True)
+try:
+    second.wait(timeout=15)
+except subprocess.TimeoutExpired:
+    # It ran instead of ending: its whole session goes, by its own id.
+    os.killpg(second.pid, signal.SIGKILL)
+    second.wait()
+check("L1: a second run while one goes on: it ends at once (exit 5), the summary and the log as they were",
+      (second.returncode, open(summary_file).read() == summary_before, open(log).read().count("==== frame-selftest ")),
+      (5, True, log_before))
 with open(os.path.join(live, "lightning", "online"), "w") as handle:
     handle.write("0\n")
 with open(os.path.join(live, "battery", "status"), "w") as handle:

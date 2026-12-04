@@ -54,6 +54,7 @@ tests: FRAME_SELFTEST_CLOCK (the time of day, HH:MM), FRAME_SELFTEST_EVERY
 """
 import datetime
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -231,8 +232,9 @@ def read(path):
 
 def on_mains(folder):
     """(True or False, what was read). On mains: a supply of type USB or
-    Mains online; else a battery whose status is not Discharging. Nothing
-    readable counts as not on mains."""
+    Mains online; else a battery that says so (Charging, Full, Not charging).
+    Anything else, Unknown, Discharging or nothing readable, counts as not on
+    mains: the tablet boots tethered and must never run empty."""
     try:
         names = sorted(os.listdir(folder))
     except OSError:
@@ -251,7 +253,7 @@ def on_mains(folder):
     for name in batteries:
         status = read(os.path.join(folder, name, "status"))
         seen.append("%s %s" % (name, status if status is not None else "unreadable"))
-        if status is not None and status != "" and status != "Discharging":
+        if status in ("Charging", "Full", "Not charging"):
             return True, "; ".join(seen)
     return False, "; ".join(seen) or "no power supply"
 
@@ -401,6 +403,16 @@ def main():
         sys.exit(__doc__)
     by_hand = args == ["--now"]
     env = dict(os.environ)
+    # One run at a time: one by hand and the timer's share the logs, the test
+    # folders and the summary. A second one ends at once and writes nothing.
+    lock_dir = os.path.join(env.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "picture-frame")
+    os.makedirs(lock_dir, exist_ok=True)
+    lock = open(os.path.join(lock_dir, "selftest.lock"), "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("self-test: another run is going on; this one ends without a run", flush=True)
+        return 5
     app = env.setdefault("FRAME_APP", os.path.join(HOME, ".local", "share", "picture-frame"))
     env.setdefault("FRAME_R7", os.path.join(TESTS_HOME, "r7", "tablet"))
     test_dir = env.setdefault("FRAME_TEST_DIR", os.path.join(HOME, ".cache", "frame-tests"))

@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204175858.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Selbsttest: strenger beim Strom, nie doppelt",
+    "intro": "",
+    "items": [
+      {
+        "label": "Selbsttest",
+        "text": "Ein unklarer Akkustand gilt nicht mehr als Strom; ein zweiter Test zur selben Zeit startet nicht."
+      }
+    ]
+  },
+  {
     "version": "261204174240.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
