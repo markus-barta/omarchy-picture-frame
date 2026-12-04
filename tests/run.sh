@@ -6,7 +6,7 @@
 # done" and exit 0, see frame-env.sh), crashes, runs out of time or prints
 # fewer ok lines than it has checks.
 #
-#   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python, or all
+#   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python pictures, or all
 #
 # FRAME_APP       the app under test (default: tablet/ of this checkout)
 # FRAME_PHOTOS    the photos, only read (default: the frame's folder on the tablet;
@@ -14,6 +14,9 @@
 # FRAME_TEST_DIR  the tests' own folders (default: ~/.cache/frame-tests)
 # FRAME_R7        release 7's app for keep-chain-test.sh (default: taken from
 #                 its tag with git archive)
+# FRAME_BEFORE    the app to draw the "before" pictures of sheet-pictures.sh
+#                 with (default: taken with git archive from where this
+#                 checkout left origin/main)
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
 export FRAME_APP=${FRAME_APP:-$repo/tablet}
@@ -33,6 +36,7 @@ wallclock 240  4    wallclock-test.sh @app
 quick     90   4    number-test.sh @app
 quick     90   6    choices-test.sh @app
 quick     180  19   settings-test.sh @app
+quick     200  19   sheet-test.sh @app
 quick     420  3    keep-chain-test.sh @app @r7
 quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
@@ -43,6 +47,7 @@ python    180  136  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   8    faces-summary-test.py @app/frame-faces.py
+pictures  300  6    sheet-pictures.sh @app @before
 PLAN
 }
 groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')
@@ -72,9 +77,17 @@ release7() {
     mkdir -p "$to" && git -C "$repo" archive "$R7_TAG" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
 }
 
+# the app before this checkout's changes, for the pictures
+before() {
+    if [ -n "${FRAME_BEFORE:-}" ]; then echo "$FRAME_BEFORE"; return; fi
+    local to="$FRAME_TEST_DIR/before-$$" base
+    base=$(git -C "$repo" merge-base origin/main HEAD 2> /dev/null) || return
+    mkdir -p "$to" && git -C "$repo" archive "$base" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
+}
+
 run_one() {  # group, seconds, ok lines wanted, test, arguments
     local group=$1 limit=$2 want=$3 name=$4; shift 4
-    local args=() arg r7
+    local args=() arg r7 was
     for arg in "$@"; do
         case $arg in
         @app*) arg=$FRAME_APP${arg#@app} ;;
@@ -85,6 +98,13 @@ run_one() {  # group, seconds, ok lines wanted, test, arguments
                 summary+=("FAIL  $group  $name: release 7's app not found"); failed=$((failed + 1)); return
             fi
             arg=$r7 ;;
+        @before)
+            was=$(before)
+            if [ -z "$was" ] || [ ! -f "$was/Main.qml" ]; then
+                echo "FAIL $name: the app before the changes not found (no origin/main; set FRAME_BEFORE)"
+                summary+=("FAIL  $group  $name: the app before the changes not found"); failed=$((failed + 1)); return
+            fi
+            arg=$was ;;
         esac
         args+=("$arg")
     done

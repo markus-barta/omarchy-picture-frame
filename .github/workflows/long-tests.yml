@@ -6,6 +6,10 @@
 #
 # Not run here: tests/smoke-test.sh, which starts the new build on a copy of
 # the frame's own settings file and so needs the tablet.
+#
+# The group "pictures" draws the settings sheets with the app before this
+# commit's changes (from where it left main) and with this one, at both
+# rotations; they are kept as the artifact "sheet-pictures" on every run.
 name: long tests
 
 on:
@@ -32,10 +36,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [night, night2, battery, barline, wallclock, quick, python]
+        group: [night, night2, battery, barline, wallclock, quick, python, pictures]
     env:
       FRAME_PHOTOS: /home/frame/photos
       FRAME_R7: /home/frame/r7/tablet
+      FRAME_BEFORE: /home/frame/before/tablet
       FRAME_TEST_DIR: /home/frame/frame-tests
     steps:
       - name: Qt, Python and git
@@ -55,20 +60,29 @@ jobs:
       - name: A user for the tests
         run: useradd --create-home --uid 1001 frame
 
-      - name: Stand-in photos and release 7's app
+      - name: Stand-in photos, release 7's app and the app before this commit
         run: |
           runuser -u frame -- python3 tests/make-photos.py "$FRAME_PHOTOS"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          mkdir -p /home/frame/r7
+          mkdir -p /home/frame/r7 /home/frame/before
           git archive v261203065627.0.0 tablet | tar -x -C /home/frame/r7
-          chown -R frame /home/frame/r7
-          ls "$FRAME_R7/Main.qml"
+          git archive "$(git merge-base origin/main HEAD)" tablet | tar -x -C /home/frame/before
+          chown -R frame /home/frame/r7 /home/frame/before
+          ls "$FRAME_R7/Main.qml" "$FRAME_BEFORE/Main.qml"
 
       - name: Tests (${{ matrix.group }})
         run: |
           runuser -u frame -- env HOME=/home/frame FRAME_PHOTOS="$FRAME_PHOTOS" FRAME_R7="$FRAME_R7" \
-            FRAME_TEST_DIR="$FRAME_TEST_DIR" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            FRAME_BEFORE="$FRAME_BEFORE" FRAME_TEST_DIR="$FRAME_TEST_DIR" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
             bash tests/run.sh ${{ matrix.group }}
+
+      - name: Keep the pictures of the sheets
+        if: always() && matrix.group == 'pictures'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sheet-pictures
+          path: /home/frame/frame-tests/pictures
+          retention-days: 14
 
       - name: Keep the test folders
         if: failure()

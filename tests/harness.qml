@@ -6,6 +6,18 @@
 // qml6 harness.qml -- app=<folder with Main.qml> out=<folder> size=1024x768
 //     steps=photo,bar,settings,album photos=<folder> battery=<dir> backlight=<dir>
 //     [remote=<dir>] [state=<dir>] [names=A,B] [limit=<seconds>] [shots=0] [stop=<file>]
+//     [more=<file>]
+//
+// A step is a panel to open ("photo" closes them) or one of these:
+//   tag:Name  who:Name  next  night:21-7  call:fn[:text]  scroll:end|<px>   (see next())
+//   do:<name>:<fn>[:<arg>]   calls fn of the item whose objectName is name,
+//                            as a tap on it would; arg is read as JSON if it
+//                            can be ("4", "-1", "0.2"), else as a word
+//   look:<name>              logs "harness: look <name> <JSON>": that item's
+//                            `look` (what it shows), or "none"; no picture
+//   wait:<seconds>           waits; no picture
+// more=<file>: further steps, one a line, that the test appends while the
+// app runs (with stop=, the app waits for them after its steps).
 //
 // It ends in one of these ways, and says which:
 //   "harness: done", exit 0       after its steps; with stop=, only once the
@@ -32,6 +44,7 @@ Item {
     property int at: 0
     property bool ended: false
     property bool holding: false
+    property int moreTaken: 0       // the lines of the more= file taken as steps
 
     function arg(name) {
         const args = Qt.application.arguments
@@ -55,6 +68,7 @@ Item {
         if (arg("limit") !== "")
             giveUp.interval = Number(arg("limit")) * 1000
         stopWatch.running = arg("stop") !== ""
+        moreWatch.running = arg("more") !== ""
         settle.start()
     }
     function end(code, why) {
@@ -67,6 +81,7 @@ Item {
 
     Timer { id: settle; interval: 3500; onTriggered: root.next() }
     Timer { id: wait; interval: 1600; onTriggered: root.grab() }
+    Timer { id: pause; onTriggered: { root.at += 1; root.next() } }
     Timer { id: giveUp; interval: 60000; running: true; onTriggered: root.end(3, "timeout") }
     // stop=<file>: the test ends the run by writing "stop" into the file.
     Timer {
@@ -90,6 +105,54 @@ Item {
         }
     }
 
+    function readText(path) {
+        try {
+            const request = new XMLHttpRequest()
+            request.open("GET", "file://" + path, false)
+            request.send()
+            return request.responseText || ""
+        } catch (error) {
+            return ""
+        }
+    }
+    // more=<file>: steps the test adds while the app runs.
+    Timer {
+        id: moreWatch
+        interval: 200
+        repeat: true
+        onTriggered: {
+            const lines = root.readText(root.arg("more")).split("\n").filter((line) => line.trim() !== "")
+            if (lines.length <= root.moreTaken)
+                return
+            root.steps = root.steps.concat(lines.slice(root.moreTaken).map((line) => line.trim()))
+            root.moreTaken = lines.length
+            if (root.holding) {
+                root.holding = false
+                root.next()
+            }
+        }
+    }
+    // The item of the app with that objectName, or null.
+    function named(name, item) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        for (const child of item.children) {
+            const found = named(name, child)
+            if (found)
+                return found
+        }
+        return null
+    }
+    function word(text) {
+        try {
+            return JSON.parse(text)
+        } catch (error) {
+            return text
+        }
+    }
+
     function next() {
         if (ended)
             return
@@ -103,6 +166,18 @@ Item {
             return
         }
         const what = steps[at]
+        if (what.startsWith("look:")) {
+            const name = what.substring(5), item = named(name, win.contentItem)
+            console.log("harness: look " + name + " " + (item && item.look !== undefined ? JSON.stringify(item.look) : "none"))
+            at += 1
+            Qt.callLater(next)
+            return
+        }
+        if (what.startsWith("wait:")) {
+            pause.interval = Number(what.substring(5)) * 1000
+            pause.start()
+            return
+        }
         // "tag:Name" sets or takes off a name on the photo on screen, with the bar open.
         if (what.startsWith("tag:")) {
             win.open("bar")
@@ -120,6 +195,14 @@ Item {
             // would; "call:name:text" with that text as its argument.
             const call = what.substring(5).split(":")
             win[call[0]](...call.slice(1))
+        } else if (what.startsWith("do:")) {
+            const parts = what.split(":"), item = named(parts[1], win.contentItem)
+            if (!item || typeof item[parts[2]] !== "function")
+                console.log("harness: do " + parts[1] + "." + parts[2] + ": no such item or function")
+            else if (parts.length > 3)
+                item[parts[2]](word(parts.slice(3).join(":")))
+            else
+                item[parts[2]]()
         } else if (what.startsWith("scroll:")) {
             // "scroll:end" or "scroll:<px>" moves every list on screen that has more than fits.
             for (const list of lists(win.contentItem, [])) {
@@ -146,7 +229,7 @@ Item {
             root.next()
             return
         }
-        const name = arg("out") + "/" + arg("size") + "-" + at + "-" + steps[at].replace(/:/g, "-") + ".png"
+        const name = arg("out") + "/" + arg("size") + "-" + at + "-" + steps[at].replace(/[:"]/g, "-") + ".png"
         console.log("harness: state at " + steps[at] + ": osd=" + win.osd + " at=" + win.brightnessAt.toFixed(3)
             + " raw written=" + win.brightnessRaw + " veil=" + win.veil.toFixed(3)
             + (win.choiceLine !== undefined ? " | " + win.choiceLine + " | in the show: " + win.order.length

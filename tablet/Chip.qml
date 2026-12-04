@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A button with a word on it. Plain, it is a quiet outline; "selected" marks
 // the one of a few that is in force; "primary" is the one coloured button of
-// a panel, the way out of it.
+// a panel, the way out of it. A chip selected is set in the accent colour,
+// as the frame's server shows a checked chip.
 import QtQuick
 
 Rectangle {
@@ -15,7 +16,7 @@ Rectangle {
     implicitWidth: text.implicitWidth + (primary ? 40 : 30); implicitHeight: 42
     radius: height / 2
     color: primary ? (press.pressed ? "#0970D8" : "#0A84FF")
-        : selected ? Qt.rgba(1, 1, 1, 0.26)
+        : selected ? (press.pressed ? "#0970D8" : "#0A84FF")
         : Qt.rgba(1, 1, 1, press.pressed ? 0.22 : 0.09)
     border { width: 1; color: primary || selected ? "transparent" : Qt.rgba(1, 1, 1, 0.12) }
 

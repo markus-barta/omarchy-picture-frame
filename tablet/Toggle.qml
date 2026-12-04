@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// On or off.
+// On or off: in the accent colour when on, as the frame's server shows a switch.
 import QtQuick
 
 Item {
@@ -13,7 +13,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: toggle.on ? "#30D158" : Qt.rgba(1, 1, 1, 0.16)
+        color: toggle.on ? "#0A84FF" : Qt.rgba(1, 1, 1, 0.16)
         Behavior on color { ColorAnimation { duration: 140 } }
     }
     Rectangle {
