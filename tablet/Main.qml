@@ -56,6 +56,7 @@ Window {
         property real nightBlackAt: -1        // the brightness before the night turned the backlight off; -1: it is not off
         property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
         property string hidden: "[]"      // file names left out, as a JSON list
+        property string hiddenScope: ""   // of those, the ones left out on all devices, as a JSON list; "" until first kept
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
         property string who: ""           // only the photos with this name are shown; empty: all
@@ -183,6 +184,13 @@ Window {
     readonly property string overlay: overlayStyles.indexOf(prefs.overlayStyle) >= 0 ? prefs.overlayStyle : "fade"
     readonly property color overlayInk: overlay === "plate" ? "#1C1C1E" : "#FFFFFF"
     property string undoUrl: ""     // the photo just left out, while it can be taken back
+    // Left out on all devices (the house's frames), by file name -> true; the
+    // others are left out on this frame only.
+    property var hiddenAll: ({})
+    // After leaving a photo out: where, while the choice runs ("" ) and
+    // once made ("device" or "all"); this device by itself after 5 s.
+    property string hideScopeAsked: ""
+    property real hideScopeLeft: 1    // the 5 s running down, 1 to 0
     property int batteryPercent: -1 // -1: not known
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
     property string batteryLeft: ""     // "noch ca. 5 h" while on battery
@@ -466,6 +474,16 @@ Window {
         } catch (error) {
             hidden = ({})
         }
+        // Left out on all devices. Before there was a choice, every photo left
+        // out counts as left out everywhere; kept so at the next change.
+        try {
+            const all = {}
+            for (const name of (prefs.hiddenScope === "" ? Object.keys(hidden) : JSON.parse(prefs.hiddenScope)))
+                if (hidden[name] === true) all[name] = true
+            hiddenAll = all
+        } catch (error) {
+            hiddenAll = ({})
+        }
     }
 
     function nameOf(url) { return url.substring(url.lastIndexOf("/") + 1) }
@@ -605,22 +623,44 @@ Window {
         }
     }
 
-    function saveHidden() { prefs.hidden = JSON.stringify(Object.keys(hidden)) }
+    function saveHidden() {
+        prefs.hidden = JSON.stringify(Object.keys(hidden))
+        prefs.hiddenScope = JSON.stringify(Object.keys(hiddenAll).filter((name) => hidden[name] === true))
+    }
     function hideCurrent() {
         if (!order.length)
             return
         const set = Object.assign({}, hidden)
         set[nameOf(currentUrl)] = true
         undoUrl = currentUrl
-        undoTimer.restart()
+        // Where it is left out: chosen in the panel, this device by itself after 5 s.
+        hideScopeAsked = ""
+        undoTimer.stop()
+        scopeRun.restart()
         hidden = set
         saveHidden()
         direction = 1
         arrange()
     }
+    function chooseHideScope(scope) {
+        if (undoUrl === "")
+            return
+        scopeRun.stop()
+        hideScopeAsked = scope
+        const all = Object.assign({}, hiddenAll)
+        if (scope === "all")
+            all[nameOf(undoUrl)] = true
+        else
+            delete all[nameOf(undoUrl)]
+        hiddenAll = all
+        saveHidden()
+        undoTimer.interval = 2400   // the choice stays in view a moment, with the undo
+        undoTimer.restart()
+    }
     // Takes the last leaving-out back and shows that photo again.
     function undoHide() {
         const url = undoUrl
+        scopeRun.stop()
         undoUrl = ""
         if (url === "" || hidden[nameOf(url)] !== true)
             return
@@ -632,6 +672,11 @@ Window {
         const set = Object.assign({}, hidden)
         delete set[nameOf(url)]
         hidden = set
+        if (hiddenAll[nameOf(url)] === true) {
+            const all = Object.assign({}, hiddenAll)
+            delete all[nameOf(url)]
+            hiddenAll = all
+        }
         saveHidden()
         arrange()
         if (hiddenPage > 0 && hiddenPage * 12 >= hiddenList.length)
@@ -2012,7 +2057,12 @@ Window {
     Timer { id: syncPoll; interval: 3000; repeat: true; onTriggered: win.readSync() }
     // The sync's last result now and then also with nothing open, for the mark of a failed sync.
     Timer { interval: 300000; repeat: true; running: true; triggeredOnStart: true; onTriggered: win.readSync() }
-    Timer { id: undoTimer; interval: 7000; onTriggered: win.undoUrl = "" }
+    Timer { id: undoTimer; interval: 2400; onTriggered: win.undoUrl = "" }
+    NumberAnimation {
+        id: scopeRun
+        target: win; property: "hideScopeLeft"; from: 1; to: 0; duration: 5000
+        onFinished: if (win.hideScopeAsked === "" && win.undoUrl !== "") win.chooseHideScope("device")
+    }
     Timer {
         id: captionSwap
         interval: 460
@@ -2368,26 +2418,95 @@ Window {
             }
         }
 
-        // Just left a photo out: a few seconds to take that back.
+        // Just left a photo out: where (this frame, or every frame in the
+        // house), with this frame chosen by itself after 5 s, and a few
+        // seconds to take it back.
         Rectangle {
+            id: hidePanel
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: win.osd === "bar" ? bar.height + 46 : 34 }
-            width: undoRow.width + 14; height: 54; radius: 27
-            color: Qt.rgba(0.07, 0.07, 0.08, 0.82)
+            width: Math.min(stage.width - 40, 560); height: hideColumn.height + 28; radius: 24
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.86)
             border { width: 1; color: Qt.rgba(1, 1, 1, 0.12) }
             opacity: win.undoUrl !== "" && (win.osd === "" || win.osd === "bar") ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             MouseArea { anchors.fill: parent }
-            Row {
-                id: undoRow
-                anchors.centerIn: parent
+            Column {
+                id: hideColumn
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
                 spacing: 12
-                Text {
-                    height: 42; leftPadding: 16; verticalAlignment: Text.AlignVCenter
-                    text: "Foto ausgeblendet"
-                    color: Qt.rgba(1, 1, 1, 0.86); font.family: "Adwaita Sans"; font.pixelSize: 15
+                Item {
+                    width: parent.width; height: 42
+                    Glyph {
+                        id: hideMark
+                        kind: "eye-off"; size: 22
+                        anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
+                    }
+                    Text {
+                        anchors { left: hideMark.right; leftMargin: 10; right: hideUndo.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                        elide: Text.ElideRight
+                        // The words of the e-ink frame's question, so both frames say the same.
+                        text: win.hideScopeAsked === "all" ? "Ausgeblendet: auf allen Geräten"
+                            : win.hideScopeAsked === "device" ? "Ausgeblendet: nur auf diesem Gerät" : "Foto ausgeblendet – wo?"
+                        color: Qt.rgba(1, 1, 1, 0.9); font.family: "Adwaita Sans"; font.pixelSize: 16; font.weight: Font.DemiBold
+                    }
+                    Chip {
+                        id: hideUndo
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        label: "Rückgängig"
+                        onTapped: win.undoHide()
+                    }
                 }
-                Chip { label: "Rückgängig"; onTapped: win.undoHide() }
+                // The two places, large and apart; this device is chosen
+                // unless the other is tapped, its bar runs down the 5 s.
+                Row {
+                    visible: win.hideScopeAsked === ""
+                    width: parent.width; spacing: 10
+                    Repeater {
+                        model: [["device", "tablet", "Nur auf diesem Gerät", "nur dieses iPad"], ["all", "monitor-smartphone", "Auf allen Geräten", "alle Rahmen im Haus"]]
+                        Rectangle {
+                            id: scopeTile
+                            readonly property bool preset: modelData[0] === "device"
+                            width: (parent.width - 10) / 2; height: 108; radius: 16
+                            color: preset ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.05)
+                            border { width: preset ? 2 : 1; color: preset ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(1, 1, 1, 0.22) }
+                            clip: true
+                            Column {
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: -6    // clear of the run-down at the bottom
+                                spacing: 7
+                                Glyph { kind: modelData[1]; size: 30; anchors.horizontalCenter: parent.horizontalCenter }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData[2]
+                                    color: Qt.rgba(1, 1, 1, scopeTile.preset ? 0.96 : 0.8)
+                                    font.family: "Adwaita Sans"; font.pixelSize: 15; font.weight: scopeTile.preset ? Font.DemiBold : Font.Normal
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData[3]
+                                    color: Qt.rgba(1, 1, 1, 0.55)
+                                    font.family: "Adwaita Sans"; font.pixelSize: 12
+                                }
+                            }
+                            // The 5 s until this device is taken.
+                            Rectangle {
+                                visible: scopeTile.preset
+                                anchors { left: parent.left; bottom: parent.bottom; leftMargin: 14; bottomMargin: 7 }
+                                width: (parent.width - 28) * win.hideScopeLeft; height: 3; radius: 1.5
+                                color: Qt.rgba(1, 1, 1, 0.7)
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: win.chooseHideScope(modelData[0]) }
+                        }
+                    }
+                }
+                Text {
+                    visible: win.hideScopeAsked === ""
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter
+                    text: "In " + Math.max(1, Math.ceil(win.hideScopeLeft * 5)) + " s: nur auf diesem Gerät"
+                    color: Qt.rgba(1, 1, 1, 0.55); font.family: "Adwaita Sans"; font.pixelSize: 13
+                }
             }
         }
 
