@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204070938.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T07:09:38Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Bitte laden: dimmed, also after a restart",
+  "headline_de": "Bitte laden: gedimmt, auch nach einem Neustart",
+  "items": [
+    {
+      "pill_en": "Battery",
+      "pill_de": "Akku",
+      "benefit_en": "When the frame starts with the battery nearly empty, the screen is dimmed at once and the chosen brightness is kept.",
+      "benefit_de": "Startet der Rahmen bei fast leerem Akku, wird der Bildschirm gleich gedimmt, und die gewählte Helligkeit bleibt erhalten.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "On the photo",
+      "pill_de": "Auf dem Foto",
+      "benefit_en": "With \"soft\" the marks at the top right keep their shadow; on \"white\" the battery warning is dark red.",
+      "benefit_de": "Bei „Weich“ behalten die Zeichen oben rechts ihren Schatten; auf „Weiß“ ist die Akkuwarnung dunkelrot.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

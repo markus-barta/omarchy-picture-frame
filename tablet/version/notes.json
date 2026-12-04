@@ -1,5 +1,23 @@
 [
   {
+    "version": "261204070938.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Bitte laden: gedimmt, auch nach einem Neustart",
+    "intro": "",
+    "items": [
+      {
+        "label": "Akku",
+        "text": "Startet der Rahmen bei fast leerem Akku, wird der Bildschirm gleich gedimmt, und die gewählte Helligkeit bleibt erhalten."
+      },
+      {
+        "label": "Auf dem Foto",
+        "text": "Bei „Weich“ behalten die Zeichen oben rechts ihren Schatten; auf „Weiß“ ist die Akkuwarnung dunkelrot."
+      }
+    ]
+  },
+  {
     "version": "261204065420.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
