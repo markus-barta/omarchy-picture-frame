@@ -188,11 +188,14 @@ elif phase == "undo":
     # server's lists come with the photo left out on all devices (another
     # frame did so); then the undo. The inbox file is ready before the steps reach it.
     photo = until(lambda: (state().get("photo") or {}).get("id"), 20)
+    # What is still queued from U1 (on this same photo) the server has had for
+    # long: a show-again still queued would rightly go over the lists.
+    hand(hide_done=[entry.get("id") for entry in state().get("hide_queue") or []])
     learned["seq"] += 1
     with open(R + "/undo-inbox.json", "w") as handle:
         json.dump({"form": 3, "for": "", "seq": learned["seq"], "commands": [], "pair": "", "away": 0,
                    "hidden": {"rev": 5, "all": [photo], "device": []}}, handle)
-    got = until(lambda: queue() if len(queue()) >= 4 else None, 30) or queue()
+    got = until(lambda: queue() if len(queue()) >= 2 else None, 30) or queue()
     out = until(lambda: photo + ".jpg" in (kept("hidden") or []) and photo + ".jpg" in (kept("hiddenScope") or []))
     say(got[-2:] == [(photo, "device", True), (photo, "device", False)] and out,
         "F2: an undo after the photo was left out on all devices meanwhile asks to show it again on this device only; it stays out",
