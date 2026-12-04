@@ -1,0 +1,16 @@
+[Unit]
+Description=The picture frame's own long tests, on this tablet (frame-selftest.py)
+# Never on battery: the tablet starts tethered and must not run empty.
+ConditionACPower=true
+# Only where install.sh put the tests.
+ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
+
+[Service]
+Type=oneshot
+# The summary: ~/.local/state/picture-frame/selftest.json; the whole output:
+# ~/.cache/frame-tests/nightly-YYYYMMDD.log. It ends as the tests end.
+ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-selftest.py
+# Behind the frame and everything else.
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=60min

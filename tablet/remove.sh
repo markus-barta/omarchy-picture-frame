@@ -9,10 +9,12 @@ unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 autostart="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/autostart"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
-systemctl --user stop picture-frame.service picture-frame-sync.service picture-frame-faces.service 2>/dev/null || true
-systemctl --user disable --now picture-frame-sync.timer picture-frame-sync.path picture-frame-remote.service 2>/dev/null || true
+systemctl --user stop picture-frame.service picture-frame-sync.service picture-frame-faces.service \
+    picture-frame-selftest.service 2>/dev/null || true
+systemctl --user disable --now picture-frame-sync.timer picture-frame-sync.path picture-frame-remote.service \
+    picture-frame-selftest.timer 2>/dev/null || true
 for unit in picture-frame.service picture-frame-sync.service picture-frame-sync.timer picture-frame-sync.path picture-frame-faces.service \
-    picture-frame-remote.service; do
+    picture-frame-remote.service picture-frame-selftest.service picture-frame-selftest.timer; do
     [ ! -e "$unit_dir/$unit" ] || mv "$unit_dir/$unit" "$unit_dir/$unit.removed"
 done
 systemctl --user daemon-reload
@@ -27,4 +29,6 @@ stamp=$(date +%Y%m%d-%H%M%S)
 [ ! -d "$app" ] || mv "$app" "$app.removed-$stamp"
 faces="$HOME/.local/share/picture-frame-faces"
 [ ! -d "$faces" ] || mv "$faces" "$faces.removed-$stamp"
-echo "removed: units, autostart line and launcher; app folder moved aside"
+tests="$HOME/.local/share/picture-frame-tests"
+[ ! -d "$tests" ] || mv "$tests" "$tests.removed-$stamp"
+echo "removed: units, autostart line and launcher; app and tests folders moved aside"

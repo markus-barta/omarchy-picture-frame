@@ -10,6 +10,13 @@
 # 24 characters of each. They are kept only on the tablet; without the option
 # the names already there stay, and "--names none" takes them away.
 #
+# The frame's own long tests go along (tests/, and release 7's app from its
+# tag for the test that settings survive a new version), to
+# ~/.local/share/picture-frame-tests; the tablet runs them at night, on mains
+# power (picture-frame-selftest.timer). Each copy replaces the one before
+# whole; that one is kept as tests.before (r7.before), and the one before it
+# goes to the trash.
+#
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python
 # environment of its own there (about 170 MB); without it nothing is downloaded.
@@ -62,3 +69,15 @@ COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --e
 # The album link, the names and the server's address go as three lines on
 # stdin, not on a command line.
 printf '%s\n%s\n%s\n' "$album" "$names" "$remote" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""
+
+# The tests and release 7's app, for the self-test at night: frame-selftest.py
+# on the tablet takes each tar and puts it in place whole.
+place() { remote "python3 \"\$HOME/.local/share/picture-frame/frame-selftest.py\" --place $1"; }
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --exclude '.DS_Store' -C "$here/tests" -cf - . | place tests
+r7_tag=$(sed -n 's/^R7_TAG=//p' "$here/tests/run.sh")
+if git -C "$here" rev-parse -q --verify "refs/tags/$r7_tag" > /dev/null; then
+    git -C "$here" archive "$r7_tag" tablet | place r7
+else
+    echo "install.sh: tag $r7_tag is not in this checkout (git fetch --tags): release 7's app not copied," \
+        "so the self-test's keep-chain test will fail" >&2
+fi

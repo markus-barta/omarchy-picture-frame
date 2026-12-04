@@ -93,9 +93,11 @@ elif address:
     print("remote: server named; the frame asks to be let in, its code stands at the foot of its settings")
 REMOTE
 
-chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/setup.sh" "$app/remove.sh"
+chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/frame-selftest.py" \
+    "$app/setup.sh" "$app/remove.sh"
 cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer \
     "$app"/units/picture-frame-sync.path "$app"/units/picture-frame-faces.service "$app"/units/picture-frame-remote.service \
+    "$app"/units/picture-frame-selftest.service "$app"/units/picture-frame-selftest.timer \
     "$unit_dir/"
 
 # Optional: finding faces needs OpenCV, kept in a Python environment of its
@@ -133,6 +135,9 @@ fi
 
 systemctl --user daemon-reload
 systemctl --user enable --now picture-frame-sync.timer picture-frame-sync.path
+# The frame's own long tests at 01:30, on mains power only (frame-selftest.py;
+# install.sh puts the tests beside the app after this script).
+systemctl --user enable --now picture-frame-selftest.timer
 systemctl --user start --no-block picture-frame-sync.service
 ! faces_ready || systemctl --user start --no-block picture-frame-faces.service
 # The client that fetches settings and commands: it starts with the session,

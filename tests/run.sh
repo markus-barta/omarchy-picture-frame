@@ -14,6 +14,8 @@
 # FRAME_TEST_DIR  the tests' own folders (default: ~/.cache/frame-tests)
 # FRAME_R7        release 7's app for keep-chain-test.sh (default: taken from
 #                 its tag with git archive)
+# FRAME_ONLY      only the test of that name in the groups asked for (e.g.
+#                 number-test.sh), as the self-test's dry run does
 # FRAME_BEFORE    the revision whose app draws the "before" pictures of
 #                 sheet-pictures.sh (default: the last release tag before
 #                 HEAD); its tablet/ is taken with git archive
@@ -43,10 +45,12 @@ quick     90   1    redate-app-test.sh @app
 quick     90   5    photolayer-test.sh @app
 quick     90   3    hide-scope-test.sh @app
 quick     360  18   hide-sync-test.sh @app
+quick     180  4    selftest-dry-test.sh @app
 python    180  144  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
+python    60   17   selftest-test.py @app/frame-selftest.py
 pictures  300  6    sheet-pictures.sh @app @before
 PLAN
 }
@@ -146,6 +150,7 @@ run_one() {  # group, seconds, ok lines wanted, test, arguments
 for group in "${wanted[@]}"; do
     while read -r g limit want name rest; do
         [ "$g" = "$group" ] || continue
+        [ -z "${FRAME_ONLY:-}" ] || [ "$name" = "$FRAME_ONLY" ] || continue
         # shellcheck disable=SC2086
         run_one "$g" "$limit" "$want" "$name" $rest
     done < <(plan)

@@ -1,0 +1,11 @@
+[Unit]
+Description=The picture frame's own long tests every night at 01:30
+
+[Timer]
+OnCalendar=*-*-* 01:30
+# A night missed (the tablet off or asleep) is not made up in the morning,
+# when the frame is lit and in use.
+Persistent=false
+
+[Install]
+WantedBy=timers.target
