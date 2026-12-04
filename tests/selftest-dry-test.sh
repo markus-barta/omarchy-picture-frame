@@ -3,13 +3,16 @@
 # The nightly self-test end to end, as a dry run: frame-selftest.py runs
 # run.sh for one quick test (number-test.sh) against the app, with a test
 # folder and a state folder of its own, and writes its log and its summary.
+# Started as by hand (--now: at any hour), with a stand-in power folder that
+# says the cable is in (GitHub's runners have no power supplies to read).
 # usage: selftest-dry-test.sh <app folder>     (folders: see frame-env.sh)
 app=$(cd "${1:?usage: selftest-dry-test.sh <app folder>}" && pwd) || exit 1
 . "$(dirname "$0")/frame-env.sh"
 R=$T/selftestdry-$$
-mkdir -p "$R/cache" "$R/state"
+mkdir -p "$R/cache" "$R/state" "$R/power/lightning"
+echo USB > "$R/power/lightning/type"; echo 1 > "$R/power/lightning/online"
 FRAME_SELFTEST_DRY=1 FRAME_APP=$app FRAME_SELFTEST_TESTS=$here FRAME_TEST_DIR=$R/cache XDG_STATE_HOME=$R/state \
-    FRAME_PHOTOS=$P FRAME_ONLY= timeout 150 python3 "$app/frame-selftest.py" > "$R/out.txt" 2>&1
+    FRAME_PHOTOS=$P FRAME_ONLY= FRAME_SELFTEST_POWER=$R/power timeout 150 python3 "$app/frame-selftest.py" --now > "$R/out.txt" 2>&1
 code=$?
 python3 - "$R/state/picture-frame/selftest.json" "$R/cache" "$app" "$code" <<'PY'
 import glob, json, os, sys, time
@@ -23,8 +26,8 @@ log = os.path.join(cache, "nightly-%s.log" % time.strftime("%Y%m%d"))
 text = open(log).read() if os.path.exists(log) else ""
 groups = s.get("groups") or [{}]
 checks = [
-    ("D1: the dry run ended with exit 0, its summary says so, marked dry, with the app's release",
-     code == 0 and s.get("exit") == 0 and s.get("dry") is True and s.get("release") == release),
+    ("D1: the dry run ended with exit 0, its summary says so, marked dry, not stopped, with the app's release",
+     code == 0 and s.get("exit") == 0 and s.get("dry") is True and s.get("stopped") is None and s.get("release") == release),
     ("D2: one test ran, number-test.sh in the group quick, all four checks ok",
      len(s.get("groups", [])) == 1 and {k: groups[0].get(k) for k in ("group", "test", "ok", "fail", "result")}
      == {"group": "quick", "test": "number-test.sh @app", "ok": 4, "fail": 0, "result": "ok"}

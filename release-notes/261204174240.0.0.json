@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204174240.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T17:42:40Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Self-test: only on power, only at night, with a space limit",
+  "headline_de": "Selbsttest: nur am Strom, nur nachts, mit Platzgrenze",
+  "items": [
+    {
+      "pill_en": "Self-test",
+      "pill_de": "Selbsttest",
+      "benefit_en": "If the cable is pulled during the test it stops; it starts only between 1 and 4; with little space it is skipped; the install checks the test files before replacing them.",
+      "benefit_de": "Wird das Kabel während des Tests gezogen, bricht er ab; er startet nur zwischen 1 und 4 Uhr; bei wenig Platz fällt er aus; die Installation prüft die Testdateien, bevor sie sie ersetzt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

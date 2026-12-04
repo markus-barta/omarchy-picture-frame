@@ -2,16 +2,38 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The frame's own long tests, at night on the tablet (picture-frame-selftest.timer).
 
-  frame-selftest.py               runs tests/run.sh night night2 battery barline
-                                  wallclock quick against the installed app
-  frame-selftest.py --place NAME  install.sh: a tar on stdin becomes
-                                  ~/.local/share/picture-frame-tests/NAME
+  frame-selftest.py             runs tests/run.sh night night2 battery barline
+                                wallclock quick against the installed app, if
+                                it is between 01:00 and 04:00
+  frame-selftest.py --now       the same at any hour (started by hand:
+                                picture-frame-selftest-now.service)
+  frame-selftest.py --place NAME SHA256
+                                install.sh: a tar on stdin, checked (that sha256,
+                                whole, what NAME needs: NEEDED), becomes
+                                ~/.local/share/picture-frame-tests/NAME; install.sh
+                                checks it the same way before sending
+                                (tools/archive-check.sh)
+
+Before a run, in this order (each a summary with "stopped", and no tests):
+  - the hour: a run that is not --now starts only from 01:00 to 04:00 (a
+    timer that elapsed during a sleep fires at the wake): "window", exit 0;
+  - mains power, read from /sys/class/power_supply: a supply of type USB or
+    Mains online, else a battery whose status is not Discharging; what cannot
+    be read counts as no power: "power", exit 3;
+  - room: ~/.cache/frame-tests, ~/.local/share/picture-frame-tests and the
+    trash together over 1.5 GB, or less than 2 GB free: "storage", exit 4
+    (nothing is deleted for room; the trash is its owner's to empty).
+During a run the power is read every 20 s. Without it, or stopped from
+outside, every process of the run (run.sh's session: its tests, harnesses
+and apps) gets SIGTERM, and SIGKILL 10 s later: "power" (exit 3) or
+"signal" (128 + its number).
 
 A run writes run.sh's whole output to ~/.cache/frame-tests/nightly-YYYYMMDD.log
 (a second run on the same day goes on in the same file; the last seven files
 are kept), and a summary to ~/.local/state/picture-frame/selftest.json, put in
 place whole:
-  {"form": 1, "started", "ended", "release", "exit", "dry", "log",
+  {"form": 1, "started", "ended", "release", "exit", "dry", "log", "stopped",
+   "power", "storage": {"cache", "tests", "trash", "total", "free"},
    "groups": [{"group", "test", "ok", "fail", "seconds", "result"}],
    "failed": ["F4: ...", ...]}
 from run.sh's summary table and the FAIL lines of its tests. It ends with
@@ -24,9 +46,14 @@ folders of its own.
 FRAME_SELFTEST_DRY=1 runs one quick test only (FRAME_ONLY, by default
 number-test.sh), to see the whole of this run end to end. Where things are
 can be set: FRAME_APP, FRAME_R7, FRAME_TEST_DIR, FRAME_PHOTOS (as for run.sh),
-FRAME_SELFTEST_TESTS (the folder with run.sh), XDG_STATE_HOME.
+FRAME_SELFTEST_TESTS (the folder with run.sh), XDG_STATE_HOME, XDG_DATA_HOME
+(the trash), FRAME_SELFTEST_POWER (the power supplies' folder). For the
+tests: FRAME_SELFTEST_CLOCK (the time of day, HH:MM), FRAME_SELFTEST_EVERY
+(seconds between power readings), FRAME_SELFTEST_CAP and FRAME_SELFTEST_FREE
+(bytes).
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -34,6 +61,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 HOME = os.path.expanduser("~")
@@ -48,6 +76,13 @@ FOLDER_DAYS = 3
 LOGS_KEPT = 7
 LINE_MAX = 300      # a FAIL line in the summary is cut there
 FAILED_MAX = 60     # and there are no more of them than this
+WINDOW = (1 * 60, 4 * 60)       # a scheduled run starts from 01:00 to before 04:00 (minutes of the day)
+POWER_EVERY = 20                # seconds between two readings of the power during a run
+GRACE = 10                      # seconds from SIGTERM to SIGKILL
+CAP = 1.5e9                     # bytes the tests, their copies and the trash may take together
+FREE = 2e9                      # bytes that must stay free
+# What a copy must hold (--place here; install.sh names the same to tools/archive-check.sh).
+NEEDED = {"tests": ["run.sh", "frame-env.sh", "harness.qml"], "r7": ["tablet/Main.qml"]}
 
 # run.sh's table: "ok    quick  number-test.sh @app: 4 ok, 13 s",
 # "FAIL  quick  sheet-test.sh @app: 21 ok, 1 FAIL, 21 of 22 ok, 82 s",
@@ -171,20 +206,179 @@ def tidy(test_dir):
     return gone, kept
 
 
-def place(name, source):
-    """A tar on stdin as TESTS_HOME/<name>, whole: the copy before is kept as
-    <name>.before, the one before that goes to the trash (or, without a trash,
-    aside with the time in its name)."""
-    if not re.match(r"^[a-z0-9]+$", name):
-        sys.exit("frame-selftest: --place takes a plain name, like tests or r7")
+# ---- before a run: the hour, the power, the room ----
+
+def minute_of_day(env):
+    clock = env.get("FRAME_SELFTEST_CLOCK", "")
+    match = re.match(r"^(\d\d):(\d\d)$", clock)
+    if match:
+        return int(match.group(1)) * 60 + int(match.group(2))
+    here = time.localtime()
+    return here.tm_hour * 60 + here.tm_min
+
+
+def in_window(minute):
+    return WINDOW[0] <= minute < WINDOW[1]
+
+
+def read(path):
+    try:
+        with open(path, encoding="ascii", errors="replace") as handle:
+            return handle.read().strip()
+    except OSError:
+        return None
+
+
+def on_mains(folder):
+    """(True or False, what was read). On mains: a supply of type USB or
+    Mains online; else a battery whose status is not Discharging. Nothing
+    readable counts as not on mains."""
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return False, "%s cannot be read" % folder
+    seen = []
+    batteries = []
+    for name in names:
+        kind = read(os.path.join(folder, name, "type"))
+        if kind in ("USB", "Mains", "USB_C", "USB_PD", "USB_DCP", "USB_CDP", "USB_ACA"):
+            online = read(os.path.join(folder, name, "online"))
+            seen.append("%s online %s" % (name, online if online is not None else "unreadable"))
+            if online == "1":
+                return True, "; ".join(seen)
+        elif kind == "Battery":
+            batteries.append(name)
+    for name in batteries:
+        status = read(os.path.join(folder, name, "status"))
+        seen.append("%s %s" % (name, status if status is not None else "unreadable"))
+        if status is not None and status != "" and status != "Discharging":
+            return True, "; ".join(seen)
+    return False, "; ".join(seen) or "no power supply"
+
+
+def size_of(path):
+    """Bytes on disk below a path (as du counts them), links not followed."""
+    total = 0
+    for root, folders, files in os.walk(path, onerror=lambda error: None):
+        for name in folders + files:
+            try:
+                info = os.lstat(os.path.join(root, name))
+            except OSError:
+                continue
+            total += info.st_blocks * 512 if hasattr(info, "st_blocks") else info.st_size
+    return total
+
+
+def storage(test_dir, trash_dir):
+    sizes = {"cache": size_of(test_dir), "tests": size_of(TESTS_HOME), "trash": size_of(trash_dir)}
+    sizes["total"] = sizes["cache"] + sizes["tests"] + sizes["trash"]
+    try:
+        info = os.statvfs(test_dir)
+        sizes["free"] = info.f_bavail * info.f_frsize
+    except OSError:
+        sizes["free"] = 0
+    return sizes
+
+
+# ---- during a run: every process of it ----
+
+def session_members(session):
+    """The processes of run.sh's session that still run: its tests, their
+    harnesses and apps, also those in process groups of their own (timeout
+    makes one) and those whose parent ended. None where /proc cannot be read."""
+    found = []
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % entry) as handle:
+                stat = handle.read()
+            fields = stat[stat.rindex(")") + 2:].split()
+        except (OSError, ValueError):
+            continue
+        if len(fields) > 3 and fields[3] == str(session) and fields[0] != "Z" and int(entry) != os.getpid():
+            found.append(int(entry))
+    return found
+
+
+def signal_all(session, number):
+    for pid in session_members(session) or []:
+        try:
+            os.kill(pid, number)
+        except OSError:
+            pass
+    try:
+        os.killpg(session, number)
+    except OSError:
+        pass
+
+
+def stop_run(process, grace=GRACE):
+    """SIGTERM to every process of the run, SIGKILL to those left after the grace."""
+    session = process.pid
+    signal_all(session, signal.SIGTERM)
+    deadline = time.time() + grace
+    while time.time() < deadline:
+        left = session_members(session)
+        # Without /proc nothing tells what is left: the whole grace, then SIGKILL.
+        if left is not None and not left and process.poll() is not None:
+            return
+        time.sleep(0.2)
+    signal_all(session, signal.SIGKILL)
+
+
+# ---- install.sh's copies ----
+
+def check_archive(name, path):
+    """The sha256 of a tar that is whole (read to its end) and holds what NAME
+    needs; exits with the reason otherwise."""
+    if name not in NEEDED:
+        sys.exit("frame-selftest: no such copy: %r (tests or r7)" % name)
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    try:
+        with tarfile.open(path, mode="r:") as tar:
+            names = set()
+            for member in tar:              # read to the end: a cut inside a member fails here
+                names.add(os.path.normpath(member.name))
+                if member.isfile():
+                    tar.extractfile(member).read()
+    except (tarfile.TarError, OSError, EOFError) as error:
+        sys.exit("frame-selftest: %s is not a whole tar: %s" % (path, error))
+    missing = [needed for needed in NEEDED[name] if os.path.normpath(needed) not in names]
+    if missing:
+        sys.exit("frame-selftest: %s lacks %s" % (path, ", ".join(missing)))
+    return digest.hexdigest()
+
+
+def place(name, sha256, source):
+    """A tar on stdin as TESTS_HOME/<name>, whole and checked: the sha256
+    install.sh sent, a whole tar, what <name> needs. Only then the copy before
+    is kept as <name>.before, and the one before that goes to the trash (or,
+    without a trash, aside with the time in its name). On any mismatch the
+    installed copy stays as it is."""
+    if name not in NEEDED or not re.match(r"^[0-9a-f]{64}$", sha256 or ""):
+        sys.exit("frame-selftest: --place takes tests or r7, and the archive's sha256")
     os.makedirs(TESTS_HOME, exist_ok=True)
     final = os.path.join(TESTS_HOME, name)
-    new, before = final + ".new", final + ".before"
+    new, before, incoming = final + ".new", final + ".before", final + ".incoming.tar"
+    with open(incoming, "wb") as handle:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            handle.write(block)
+    got = check_archive(name, incoming)
+    if got != sha256:
+        sys.exit("frame-selftest: %s arrived with sha256 %s, not %s: the copy in place stays" % (name, got, sha256))
     for old in (new, before):
         if os.path.lexists(old) and not trash(old):
             os.rename(old, "%s.%s" % (old, time.strftime("%Y%m%d%H%M%S")))
     os.mkdir(new)
-    with tarfile.open(fileobj=source, mode="r|") as tar:
+    with tarfile.open(incoming, mode="r:") as tar:
         if hasattr(tarfile, "data_filter"):
             tar.extractall(new, filter="data")
         else:
@@ -192,13 +386,20 @@ def place(name, source):
     if os.path.lexists(final):
         os.rename(final, before)
     os.rename(new, final)
-    print("self-test: %s placed in %s" % (name, final))
+    os.replace(incoming, final + ".tar")        # the archive of the copy in place, for a look
+    print("self-test: %s placed in %s (sha256 %s)" % (name, final, sha256[:12]))
 
+
+# ---- a run ----
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--place":
-        place(sys.argv[2], sys.stdin.buffer)
+    args = sys.argv[1:]
+    if len(args) == 3 and args[0] == "--place":
+        place(args[1], args[2], sys.stdin.buffer)
         return 0
+    if args not in ([], ["--now"]):
+        sys.exit(__doc__)
+    by_hand = args == ["--now"]
     env = dict(os.environ)
     app = env.setdefault("FRAME_APP", os.path.join(HOME, ".local", "share", "picture-frame"))
     env.setdefault("FRAME_R7", os.path.join(TESTS_HOME, "r7", "tablet"))
@@ -206,6 +407,11 @@ def main():
     env.setdefault("FRAME_PHOTOS", os.path.join(HOME, "Pictures", "frame"))
     tests = env.get("FRAME_SELFTEST_TESTS") or os.path.join(TESTS_HOME, "tests")
     state = os.path.join(env.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "picture-frame")
+    trash_dir = os.path.join(env.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "Trash")
+    power_dir = env.get("FRAME_SELFTEST_POWER") or "/sys/class/power_supply"
+    every = float(env.get("FRAME_SELFTEST_EVERY") or POWER_EVERY)
+    cap = float(env.get("FRAME_SELFTEST_CAP") or CAP)
+    free_least = float(env.get("FRAME_SELFTEST_FREE") or FREE)
     dry = env.get("FRAME_SELFTEST_DRY") == "1"
     groups = ["quick"] if dry else NIGHT_GROUPS
     if dry:
@@ -216,42 +422,89 @@ def main():
     log_path = os.path.join(test_dir, "nightly-%s.log" % time.strftime("%Y%m%d"))
     release = release_of(app)
     lines = []
-    stopped = []
+    stopped = None
+    code = 0
+    power = ""
+    sizes = None
     with open(log_path, "a", encoding="utf-8", errors="replace") as log:
-        log.write("==== frame-selftest %s: release %s, groups %s%s\n" % (
-            started, release or "?", " ".join(groups), " (dry run: %s)" % env["FRAME_ONLY"] if dry else ""))
+        def say(text):
+            lines.append(text + "\n")
+            log.write(text + "\n")
+            log.flush()
+        log.write("==== frame-selftest %s: release %s, groups %s%s%s\n" % (
+            started, release or "?", " ".join(groups), " (dry run: %s)" % env["FRAME_ONLY"] if dry else "",
+            " (by hand)" if by_hand else ""))
         log.flush()
+        minute = minute_of_day(env)
+        mains, power = on_mains(power_dir)
         run_sh = os.path.join(tests, "run.sh")
-        if not os.path.isfile(run_sh):
-            lines = ["FAIL no tests at %s (install.sh copies them there)\n" % tests]
-            log.writelines(lines)
-            code = 2
+        if not by_hand and not in_window(minute):
+            stopped = "window"
+            log.write("skipped: %02d:%02d is outside 01:00 to 04:00 (by hand: --now)\n" % divmod(minute, 60))
+        elif not mains:
+            stopped, code = "power", 3
+            say("FAIL not started: no mains power (%s)" % power)
         else:
+            sizes = storage(test_dir, trash_dir)
+            if sizes["total"] > cap or sizes["free"] < free_least:
+                stopped, code = "storage", 4
+                say("FAIL not started: the tests, their copies and the trash take %.2f GB (at most %.2f), %.2f GB free "
+                    "(at least %.2f)" % (sizes["total"] / 1e9, cap / 1e9, sizes["free"] / 1e9, free_least / 1e9))
+            elif not os.path.isfile(run_sh):
+                code = 2
+                say("FAIL no tests at %s (install.sh copies them there)" % tests)
+        if stopped is None and code == 0:
             process = subprocess.Popen(["bash", run_sh] + groups, cwd=tests, env=env, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                                       start_new_session=True)
+            why = []
+            through = threading.Event()
 
-            def stop(number, _frame):
-                # Stopped from outside (systemd's time is up): what ran is still told.
-                stopped.append(number)
-                process.terminate()
-            signal.signal(signal.SIGTERM, stop)
+            def stop(reason):
+                if not why:
+                    why.append(reason)
+                    threading.Thread(target=stop_run, args=(process,), daemon=True).start()
+
+            def watch():
+                # The power, every few seconds until the run is through.
+                while not through.wait(every):
+                    fine, seen = on_mains(power_dir)
+                    if not fine:
+                        why_power.append(seen)
+                        stop("power")
+                        return
+            why_power = []
+            signal.signal(signal.SIGTERM, lambda number, _frame: stop("signal %d" % number))
+            watcher = threading.Thread(target=watch, daemon=True)
+            watcher.start()
             for line in process.stdout:
                 log.write(line)
                 lines.append(line)
             code = process.wait()
+            through.set()
             if code < 0:
                 code = 128 - code       # ended by a signal: as a shell tells it
-            if stopped:
-                lines.append("FAIL stopped from outside (signal %d) before the tests were through\n" % stopped[0])
-                log.write(lines[-1])
-                code = 128 + stopped[0]
+            if why and why[0] == "power":
+                stopped, code = "power", 3
+                say("FAIL stopped: mains power gone (%s); every process of the run was ended" % why_power[0])
+            elif why:
+                number = int(why[0].split()[1])
+                stopped, code = "signal", 128 + number
+                say("FAIL stopped from outside (signal %d) before the tests were through" % number)
+            # Whatever a test left behind in the run's session goes too.
+            if session_members(process.pid):
+                stop_run(process)
     found, failed = summarize(lines)
     summary = {"form": 1, "started": started, "ended": now(), "release": release, "exit": code, "dry": dry,
-               "log": log_path, "groups": found, "failed": failed}
+               "log": log_path, "stopped": stopped, "power": power, "storage": sizes, "groups": found, "failed": failed}
     write_whole(os.path.join(state, "selftest.json"), json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
-    gone, kept = tidy(test_dir)
-    print("self-test: exit %d, %d of %d tests ok, %d FAIL lines; log %s" % (
-        code, sum(1 for entry in found if entry["result"] == "ok"), len(found), len(failed), log_path))
+    if stopped is None and code != 2:
+        gone, kept = tidy(test_dir)
+    else:
+        gone, kept = [], []
+    print("self-test: exit %d%s, %d of %d tests ok, %d FAIL lines; log %s" % (
+        code, ", stopped: %s" % stopped if stopped else "", sum(1 for entry in found if entry["result"] == "ok"),
+        len(found), len(failed), log_path))
     if gone or kept:
         print("self-test: to the trash %s%s" % (" ".join(gone) or "nothing",
                                                  "; could not: " + " ".join(kept) if kept else ""))

@@ -13,9 +13,9 @@
 # The frame's own long tests go along (tests/, and release 7's app from its
 # tag for the test that settings survive a new version), to
 # ~/.local/share/picture-frame-tests; the tablet runs them at night, on mains
-# power (picture-frame-selftest.timer). Each copy replaces the one before
-# whole; that one is kept as tests.before (r7.before), and the one before it
-# goes to the trash.
+# power (picture-frame-selftest.timer). Each copy is checked on both sides
+# (sha256, the files it needs) and replaces the one before whole; that one is
+# kept as tests.before (r7.before), and the one before it goes to the trash.
 #
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python
@@ -70,14 +70,28 @@ COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --e
 # stdin, not on a command line.
 printf '%s\n%s\n%s\n' "$album" "$names" "$remote" | remote "FRAME_FACES=$faces sh \"\$HOME/.local/share/picture-frame/setup.sh\""
 
-# The tests and release 7's app, for the self-test at night: frame-selftest.py
-# on the tablet takes each tar and puts it in place whole.
-place() { remote "python3 \"\$HOME/.local/share/picture-frame/frame-selftest.py\" --place $1"; }
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --exclude '.DS_Store' -C "$here/tests" -cf - . | place tests
+# The tests and release 7's app, for the self-test at night. Each is packed
+# into a file here first and checked: the packer ended well, tar -tf reads it
+# back, the files the self-test needs are in it; its sha256 goes along.
+# frame-selftest.py --place on the tablet checks the sha256 and the files
+# again before it puts the copy in place. On any mismatch the tablet's copies
+# stay as they are and this script ends with 3: the frame itself is installed
+# by then.
+selftest_failed() {
+    echo "install.sh: the frame is installed, but the self-test's copies were not replaced: $*" >&2
+    exit 3
+}
+work=$(mktemp -d "${TMPDIR:-/tmp}/frame-install.XXXXXX")
+trap 'rm -f "$work/tests.tar" "$work/r7.tar"; rmdir "$work" 2> /dev/null || true' EXIT
 r7_tag=$(sed -n 's/^R7_TAG=//p' "$here/tests/run.sh")
-if git -C "$here" rev-parse -q --verify "refs/tags/$r7_tag" > /dev/null; then
-    git -C "$here" archive "$r7_tag" tablet | place r7
-else
-    echo "install.sh: tag $r7_tag is not in this checkout (git fetch --tags): release 7's app not copied," \
-        "so the self-test's keep-chain test will fail" >&2
-fi
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --exclude '__pycache__' --exclude '.DS_Store' \
+    -C "$here/tests" -cf "$work/tests.tar" . || selftest_failed "tests/ could not be packed"
+git -C "$here" archive -o "$work/r7.tar" "$r7_tag" tablet ||
+    selftest_failed "release 7's app (tag $r7_tag) could not be packed; git fetch --tags"
+tests_sum=$("$here/tools/archive-check.sh" "$work/tests.tar" run.sh frame-env.sh harness.qml) ||
+    selftest_failed "the packed tests are not whole"
+r7_sum=$("$here/tools/archive-check.sh" "$work/r7.tar" tablet/Main.qml) ||
+    selftest_failed "release 7's packed app is not whole"
+place() { remote "python3 \"\$HOME/.local/share/picture-frame/frame-selftest.py\" --place $1 $2"; }
+place tests "$tests_sum" < "$work/tests.tar" || selftest_failed "the tablet did not take the tests (see above)"
+place r7 "$r7_sum" < "$work/r7.tar" || selftest_failed "the tablet did not take release 7's app (see above)"

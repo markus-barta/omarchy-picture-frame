@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204174240.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Selbsttest: nur am Strom, nur nachts, mit Platzgrenze",
+    "intro": "",
+    "items": [
+      {
+        "label": "Selbsttest",
+        "text": "Wird das Kabel während des Tests gezogen, bricht er ab; er startet nur zwischen 1 und 4 Uhr; bei wenig Platz fällt er aus; die Installation prüft die Testdateien, bevor sie sie ersetzt."
+      }
+    ]
+  },
+  {
     "version": "261204171220.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",

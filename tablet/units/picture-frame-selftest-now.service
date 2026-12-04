@@ -1,0 +1,12 @@
+[Unit]
+Description=The picture frame's own long tests, started by hand: at any hour, still only on mains power
+ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
+
+[Service]
+Type=oneshot
+# --now: not only from 01:00 to 04:00. The power is checked all the same,
+# before the start and every 20 s during the run (see frame-selftest.py).
+ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-selftest.py --now
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=60min

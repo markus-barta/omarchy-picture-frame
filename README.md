@@ -216,7 +216,7 @@ tablet; no photo leaves it.
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
 | `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches commands from a server and reports how the frame stands, see "Remote control" |
-| `frame-selftest.py`, `picture-frame-selftest.timer` | The frame's own long tests every night at 01:30, on mains power only, see "Nightly self-test" |
+| `frame-selftest.py`, `picture-frame-selftest.timer` | The frame's own long tests every night at 01:30, on mains power only, see "Nightly self-test"; `picture-frame-selftest-now.service` starts them by hand |
 
 On the tablet:
 
@@ -412,23 +412,40 @@ The tablet also runs the long tests itself, every night at 01:30, for the
 timing of its own hardware: `tests/run.sh night night2 battery barline
 wallclock quick` against the installed app and the frame's own photos (only
 read). `install.sh` puts the tests and release 7's app in
-`~/.local/share/picture-frame-tests`; `picture-frame-selftest.timer` starts
-`frame-selftest.py`, behind everything else and only on mains power (the
-tablet must not run empty). A night that was missed is not made up in the
-morning. Each test runs the app with settings, state, battery and backlight
-folders of its own, so the frame on screen is not touched.
+`~/.local/share/picture-frame-tests`, each packed and checked on the Mac
+(`tools/archive-check.sh`) and checked again on the tablet (its sha256 and the
+files it needs) before it replaces the copy there. `picture-frame-selftest.timer`
+starts `frame-selftest.py`, behind everything else. Each test runs the app with
+settings, state, battery and backlight folders of its own, so the frame on
+screen is not touched.
+
+It runs only:
+
+- from 01:00 to 04:00: a night missed is not made up in the morning, also not
+  when the tablet slept through 01:30 and the timer fires at the wake;
+- on mains power, read from `/sys/class/power_supply`: the cable's supply
+  online, else a battery that is not discharging; what cannot be read counts as
+  no power. The power is read again every 20 s, and without it every process
+  of the run is stopped (SIGTERM, SIGKILL 10 s later): the tablet must not run
+  empty;
+- while the tests' folders, their copies and the trash take 1.5 GB or less
+  together, and 2 GB or more stay free. Nothing is deleted to make room: the
+  trash is its owner's to empty.
 
 The summary goes to `~/.local/state/picture-frame/selftest.json`: when, which
-release, the exit code, a line per test (ok, FAIL, checks, seconds) and the
-FAIL lines. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
+release, the exit code, a line per test (ok, FAIL, checks, seconds), the FAIL
+lines, what the power read and the sizes, and `stopped` when it did not run or
+was stopped: `window` (exit 0), `power` (exit 3), `storage` (exit 4) or
+`signal`. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
 where the last seven logs are kept and the tests' own folders older than three
-days go to the trash. To run it by hand:
+days go to the trash. To run it by hand, at any hour (with `--now`; still only
+on mains power and with room):
 
 ```sh
-systemctl --user start picture-frame-selftest.service
+systemctl --user start picture-frame-selftest-now.service
 ```
 
-`FRAME_SELFTEST_DRY=1 python3 ~/.local/share/picture-frame/frame-selftest.py`
+`FRAME_SELFTEST_DRY=1 python3 ~/.local/share/picture-frame/frame-selftest.py --now`
 runs one quick test only, to see the whole run work.
 
 ## Credits
