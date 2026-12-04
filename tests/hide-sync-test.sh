@@ -228,9 +228,11 @@ elif phase == "png":
     say(ok, "F4: a photo id in the lists whose file is a PNG is left out", "show %s of 11, hidden %s" % (of(), kept("hidden")))
     png(album + "/" + g2 + ".png", (200, 120, 60))
     png(album + "/" + g3 + ".png", (60, 200, 120))
-    ok = shows(11, 20)
-    ok = until(lambda: sorted(kept("hidden") or []) == [g1 + ".png", g2 + ".png"]) and ok
-    say(ok, "F4: one that comes later as a PNG is left out too, and kept by its file name",
+    # The album read anew shows in the settings (the PNG's file name); the
+    # state follows within a second. Until then the show still counts 11.
+    seen = until(lambda: sorted(kept("hidden") or []) == [g1 + ".png", g2 + ".png"], 20)
+    time.sleep(2.5)
+    say(seen and of() == 11, "F4: one that comes later as a PNG is left out too, and kept by its file name",
         "show %s of 11 (13 files), hidden %s" % (of(), kept("hidden")))
 json.dump(learned, open(learned_path, "w"))
 PY
