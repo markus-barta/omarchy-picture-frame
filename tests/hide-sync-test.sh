@@ -11,8 +11,8 @@
 # first (U2). The queue keeps every request (F3); the album's files are
 # matched by id, whatever their ending and whenever they come (F4).
 # Without lists from a server, a request taken back before it was seen
-# leaves nothing behind (B1), and one the server has taken stays in force
-# (B2). The
+# leaves nothing behind (G1), and one the server has taken stays in force
+# (G2). The
 # test plays the client through the hand-over files. Own settings, state,
 # stand-in backlight; the photos are only read (F4 has an album of its own:
 # links to some of them, and PNGs it writes).
@@ -246,16 +246,16 @@ elif phase == "png":
     say(seen and counted, "F4: one that comes later as a PNG is left out too, and kept by its file name",
         "show %s of 11 (13 files), hidden %s" % (of(), kept("hidden")))
 elif phase == "nolists":
-    # B1: no lists from a server ever, one photo left out before on this
+    # G1: no lists from a server ever, one photo left out before on this
     # device; a photo left out, its place chosen, and taken back at once
     # (no client could see it): nothing of it stays, after the run as well
     c = learned["c"]
     left = kept("hidden")
     say(left == [c] and kept("hideQueue") == [] and kept("hiddenServer") in (None, ""),
-        "B1: without lists from a server, a leaving-out taken back before it was seen leaves nothing: only the earlier one stays out",
+        "G1: without lists from a server, a leaving-out taken back before it was seen leaves nothing: only the earlier one stays out",
         "hidden %s, queue %s" % (left, kept("hideQueue")))
 elif phase == "nolists-ack":
-    # B2: still no lists; a photo left out on this device, and the server
+    # G2: still no lists; a photo left out on this device, and the server
     # takes the request (hide_done, no lists): it stays out, kept as such
     c = learned["c"]
     fresh = until(lambda: [entry for entry in state().get("hide_queue") or [] if entry.get("on") is True], 40) or [{}]
@@ -265,7 +265,7 @@ elif phase == "nolists-ack":
     settled = until(lambda: kept("hideQueue") == [] and sorted(kept("hidden") or []) == sorted([c, photo + ".jpg"]))
     base = kept("hiddenBase") or {}
     say(counted and settled and photo in (base.get("device") or []) and stem(c) in (base.get("device") or []),
-        "B2: without lists, a request the server has taken keeps its photo out, and what is left out here keeps it",
+        "G2: without lists, a request the server has taken keeps its photo out, and what is left out here keeps it",
         "show %s of %s, hidden %s, kept here %s" % (of(), total, kept("hidden"), base))
 json.dump(learned, open(learned_path, "w"))
 PY
@@ -318,7 +318,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
 PNG
 printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\nbrightnessScale=2\nhiddenScope="[]"\n' > "$R/config-png/picture-frame/frame.conf"
 held_run png "photo,photo" "$R/config-png" "$R/remote-png" "$R/album"
-# B1, B2: settings of their own, with no lists from a server: one photo left
+# G1, G2: settings of their own, with no lists from a server: one photo left
 # out before, on this device
 mkdir -p "$R/config-nolists/picture-frame" "$R/remote-nolists"
 python3 - "$R/config-nolists/picture-frame/frame.conf" "$R/learned.json" "$P" <<'NOLISTS'
