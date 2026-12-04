@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204154015.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T15:40:15Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Leaving out: four edge cases fixed",
+  "headline_de": "Ausblenden: vier Randfälle behoben",
+  "items": [
+    {
+      "pill_en": "Leave out",
+      "pill_de": "Ausblenden",
+      "benefit_en": "What is shown again elsewhere no longer stays out here by mistake; undo takes back only what was left out here; no request is lost any more; PNG photos are recognised too.",
+      "benefit_de": "Was anderswo wieder eingeblendet wird, bleibt hier nicht versehentlich weg; Rückgängig nimmt nur zurück, was hier ausgeblendet wurde; keine Anfrage geht mehr verloren; auch PNG-Fotos werden erkannt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
