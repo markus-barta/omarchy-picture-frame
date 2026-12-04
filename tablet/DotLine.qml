@@ -36,13 +36,15 @@ Item {
         return limit >= least_ ? Math.min(most_, limit) : Math.max(least_, Math.min(most_, room > 0 ? room : most_))
     }
     readonly property real slot: span / Math.max(1, count)
-    readonly property int presetAt: {
+    // Which preset a value is, or -1.
+    function presetOf(v) {
         for (let i = 0; i < options.length; i++) {
-            if (options[i][0] === value)
+            if (options[i][0] === v)
                 return i
         }
         return -1
     }
+    readonly property int presetAt: presetOf(value)
     // "Eigene" tapped: it stays picked (the stepper open) until a preset is.
     property bool held: false
     readonly property int pickedAt: custom && (held || presetAt < 0) ? options.length : presetAt
@@ -81,8 +83,10 @@ Item {
     // As a tap on the stepper's − (-1) or + (+1).
     function stepBy(way) { numbers.stepBy(way, 1) }
 
-    // A value changed from elsewhere (not by the line) closes a held "Eigene".
-    onValueChanged: if (!own && presetAt >= 0) held = false
+    // A value changed from elsewhere (not by the line) to a preset closes a
+    // held "Eigene". The new value is looked up here: presetAt may not have
+    // followed it yet when this runs.
+    onValueChanged: if (!own && presetOf(value) >= 0) held = false
     // The sheet closed: next time the line shows what is in force.
     onVisibleChanged: if (!visible) held = false
 
