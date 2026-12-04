@@ -64,11 +64,11 @@ def turn(client, fetched=()):
     client.turn()
 
 
-def answer_report(client, answer):
-    """talk() sends the report that is waiting and hands back how it went; None: it failed."""
+def answer_report(client, answer, asked=None):
+    """talk() sends the report that is waiting (just now, or at `asked`) and hands back how it went; None: it failed."""
     with client.lock:
         view, client.outgoing = client.outgoing, None
-        client.heard.append((answer, view, fr.clock()))
+        client.heard.append((answer, view, fr.clock() if asked is None else asked))
     return view
 
 
@@ -805,11 +805,11 @@ def answer_hide(client):
     return entry
 
 
-def lists_come(client, rev, arrived=None, everywhere=(), here=()):
-    """The long poll brings the server's lists, arrived just now or at `arrived`."""
+def lists_come(client, rev, asked=None, everywhere=(), here=()):
+    """The long poll brings the server's lists, for a question asked just now or at `asked`."""
     with client.lock:
         client.hidden_heard.append(({"rev": rev, "all": list(everywhere), "device": list(here)},
-                                    fr.clock() if arrived is None else arrived))
+                                    fr.clock() if asked is None else asked))
 
 
 def kept_done(folder):
@@ -853,18 +853,18 @@ turn(client)
 check("H2: the oldest request is handed to talk(), one at a time", (client.hide_out, client.hide_busy), (h1, "h1"))
 turn(client)
 check("H2: no second one while the first is on its way", client.hide_out, h1)
-before11 = fr.clock() - 1                                               # lists that arrived before h1 was answered
+before11 = fr.clock() - 1                                               # a question asked before h1 was answered
 answer_hide(client)
 turn(client)
 check("D1: a hide taken is written down at once, not sent again, but not told before lists from after it come",
       (inbox(client.folder)["hide_done"], kept_done(client.folder), (client.hide_out or {}).get("id")), ([], ["h1"], "h2"))
-lists_come(client, 1, arrived=before11)
+lists_come(client, 1, asked=before11)
 turn(client)
-check("D2: lists that arrived before the hide was answered do not tell it (they are taken all the same)",
+check("D2: lists for a question asked before the hide was answered do not tell it (they are taken all the same)",
       (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]), ([], 1))
 lists_come(client, 2)
 turn(client)
-check("D3: lists that arrived after it tell it, and the same inbox carries them",
+check("D3: lists for a question asked after it tell it, and the same inbox carries them",
       (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]), (["h1"], 2))
 client.wire = HideWire(ConnectionRefusedError(errno.ECONNREFUSED, "refused"))
 answer_hide(client)
@@ -877,19 +877,23 @@ turn(client)
 check("H4: nor one the server could not take now (503)", (client.hides_done, (client.hide_out or {}).get("id")), (["h1"], "h2"))
 client.wire = HideWire({"ok": True})
 answer_hide(client)
-lists_come(client, 3)                                                   # in the same turn, arrived after it
+lists_come(client, 3)                                                   # in the same turn, for a question asked after it
 turn(client)
-check("H4: taken at the next try; lists after it in the same turn tell it at once",
+check("H4: taken at the next try; lists from after it in the same turn tell it at once",
       (inbox(client.folder)["hide_done"], client.wire.sent), (["h1", "h2"], [(G1, "all", False)]))
 client.wire = HideWire(fr.Refusal(400, "bad_request"))
 answer_hide(client)
 turn(client)
 check("H5: one the server refuses with 400 is dropped: not sent again", (client.hides_done, client.hide_out, client.hide_busy),
       (["h1", "h2", "h3"], None, None))
-answer_report(client, {"hidden": {"rev": 4, "all": [], "device": []}})   # the report waiting since the start: its answer arrives now
+answer_report(client, {"hidden": {"rev": 4, "all": [], "device": []}}, asked=before11)   # the report sent at the start, answered now
 turn(client)
-check("D4: lists in a report's answer that arrived after it tell it as well", (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"]),
-      (["h1", "h2", "h3"], 4))
+check("D4: lists in the answer to a report sent before it do not tell it; a report goes up at once all the same, unchanged",
+      (inbox(client.folder)["hide_done"], inbox(client.folder)["hidden"]["rev"], client.outgoing is not None and client.outgoing == client.told),
+      (["h1", "h2"], 4, True))
+answer_report(client, {"hidden": {"rev": 4, "all": [], "device": []}})   # that report, sent after it: the same revision
+turn(client)
+check("D4: lists in its answer tell it, even under the same revision", inbox(client.folder)["hide_done"], ["h1", "h2", "h3"])
 seq_before = inbox(client.folder)["seq"]
 app_says(client, folder, hide_queue=[h3])                               # the slideshow has dropped h1 and h2
 turn(client)
@@ -906,6 +910,38 @@ other11 = fr.Client(HideWire(), folder, "server-b")                       # anot
 other11.look()
 other11.turn()
 check("H7: another server has taken none of them", (other11.hides_done, (other11.hide_out or {}).get("id")), ([], "h3"))
+
+class PollBeforeHide:
+    """A wire whose question for commands is out before the hide request is
+    sent, and is answered only after the server took it: with lists it made before."""
+
+    def __init__(self):
+        self.out, self.go, self.count = threading.Event(), threading.Event(), 0
+
+    def commands(self):
+        self.count += 1
+        if self.count > 1:
+            time.sleep(3600)
+        self.out.set()
+        self.go.wait(10)
+        return stamped({"commands": [], "hidden": {"rev": 30, "all": [], "device": []}})
+
+    def hide(self, photo, scope, on):
+        return {"ok": True}
+
+
+client, folder = fresh()
+client.wire = PollBeforeHide()
+app_says(client, folder, hide_queue=[h1])
+threading.Thread(target=client.listen, daemon=True).start()
+client.wire.out.wait(5)                                                 # the question is out
+turn(client)
+answer_hide(client)                                                     # the server takes h1
+client.wire.go.set()                                                    # the answer to the question, made before, comes in now
+time.sleep(0.5)
+turn(client)
+check("D6: lists of a long poll asked before the hide was taken and arriving after it do not tell it (they are taken)",
+      (inbox(folder)["hide_done"], inbox(folder)["hidden"]["rev"]), ([], 30))
 
 client, folder = fresh()                                                # a server that sends no lists
 client.wire = HideWire()
