@@ -26,6 +26,7 @@ Item {
     property var ladder: [1]
     signal picked(var choice)       // a preset
     signal entered(int number)      // a number of the stepper's
+    signal opened()                 // "Eigene" tapped (its stepper opens at `number`)
 
     readonly property color accent: "#0A84FF"
     readonly property int count: options.length + (custom ? 1 : 0)
@@ -35,13 +36,15 @@ Item {
         return limit >= least_ ? Math.min(most_, limit) : Math.max(least_, Math.min(most_, room > 0 ? room : most_))
     }
     readonly property real slot: span / Math.max(1, count)
-    readonly property int presetAt: {
+    // Which preset a value is, or -1.
+    function presetOf(v) {
         for (let i = 0; i < options.length; i++) {
-            if (options[i][0] === value)
+            if (options[i][0] === v)
                 return i
         }
         return -1
     }
+    readonly property int presetAt: presetOf(value)
     // "Eigene" tapped: it stays picked (the stepper open) until a preset is.
     property bool held: false
     readonly property int pickedAt: custom && (held || presetAt < 0) ? options.length : presetAt
@@ -55,28 +58,35 @@ Item {
 
     function labelOf(i) { return i < options.length ? options[i][1] : "Eigene" }
     // As a tap on dot i, or on "Eigene" ("custom" or the last index).
+    // "Eigene" stays picked whatever the value becomes through opened().
     function tap(i) {
         if (i === "custom" || i === options.length) {
-            if (custom)
-                held = true
+            if (!custom)
+                return
+            held = true
+            own = true
+            opened()
+            own = false
             return
         }
         held = false
         picked(options[i][0])
     }
     // A number for "Eigene", as the stepper gives it: kept within least and most.
-    property bool entering: false
+    property bool own: false        // the value changes as the line itself asked
     function enter(n) {
         held = true
-        entering = true
+        own = true
         entered(Math.max(least, Math.min(most, Math.round(n))))
-        entering = false
+        own = false
     }
     // As a tap on the stepper's − (-1) or + (+1).
     function stepBy(way) { numbers.stepBy(way, 1) }
 
-    // A value changed from elsewhere (not by the stepper) closes a held "Eigene".
-    onValueChanged: if (!entering && presetAt >= 0) held = false
+    // A value changed from elsewhere (not by the line) to a preset closes a
+    // held "Eigene". The new value is looked up here: presetAt may not have
+    // followed it yet when this runs.
+    onValueChanged: if (!own && presetOf(value) >= 0) held = false
     // The sheet closed: next time the line shows what is in force.
     onVisibleChanged: if (!visible) held = false
 

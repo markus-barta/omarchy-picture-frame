@@ -2993,6 +2993,9 @@ Window {
                             ladder: [1, 5, 30, 300, 1800]
                             onPicked: (choice) => { if (choice === 0) win.setAuto(false); else win.setSeconds(choice) }
                             onEntered: (n) => win.setSeconds(n)
+                            // "Eigene" while the show stands still: it goes on at the time in
+                            // force, as the extra choice for that time did before the dots.
+                            onOpened: if (!prefs.auto) win.setSeconds(prefs.seconds)
                         }
                     }
                     SettingRow {

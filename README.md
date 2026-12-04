@@ -38,7 +38,7 @@ other value, the night on a band from noon to noon, sliders and switches):
 
 | Group | Setting | Choices |
 | --- | --- | --- |
-| Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min; "Eigene" (custom) any time from 5 s to 24 hours with − and + (held, they go faster) |
+| Wiedergabe (playback) | Wechsel (change) | Off, or every 5 s to 15 min; "Eigene" (custom) any time from 5 s to 24 hours with − and + (held, they go faster). Tapped while it is off, Eigene starts the show again at the time set. |
 | | Reihenfolge (order) | Random, or by date |
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
 | | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong (up to 1.25, 1.6 or 2.3 times). "Mehr" opens its own sheet, see below. |
@@ -387,7 +387,7 @@ from the environment; the defaults are the tablet's:
 | `FRAME_TEST_DIR` | A folder per test run: settings, state, logs, pictures | `~/.cache/frame-tests` |
 | `FRAME_HARNESS` | The folder with `harness.qml` | `tests/` |
 | `FRAME_R7` | Release 7's app, for the test that settings survive a new version | taken from tag `v261203065627.0.0` |
-| `FRAME_BEFORE` | The app before the changes, for the "before" pictures of the group `pictures` | taken from where the checkout left `origin/main` |
+| `FRAME_BEFORE` | The revision whose app draws the "before" pictures of the group `pictures` | the last release tag before `HEAD` |
 
 On the tablet, copy `tests/` there and run the scripts with the staged app
 folder as first argument, e.g. `tests/night-test.sh <app folder>`.
@@ -396,10 +396,12 @@ GitHub Actions (`.github/workflows/long-tests.yml`) runs every group in an
 Arch Linux container on each push to main, daily, and by hand, with 60
 stand-in photos from `make-photos.py`: plain colours and gradients, named and
 dated like an album's. On a failure the test folders are kept as artifacts.
-The group `pictures` draws the settings sheets with the app before the
-changes and with the changed one, at both rotations, and keeps them on every
-run as the artifact `sheet-pictures`
-(`before-rot0-settings.png`, `after-rot0-settings.png`, …).
+The group `pictures`, only in a run started by hand, draws the settings
+sheets with the app of an earlier revision (the input `before`, by default the
+last release tag before the commit) and with the commit's own, at both
+rotations, and keeps them as the artifact `sheet-pictures`
+(`before-rot0-settings.png`, `after-rot0-settings.png`, …). It fails when the
+two apps are the same files, as the pictures would then show no change.
 `tests/smoke-test.sh` is not run there: it starts the new build on a copy of
 the frame's own settings file, so it needs the tablet.
 

@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # The settings sheet's controls in the look of the server's frame settings:
 # the interval, the wake and the slow zoom's time as dots on a line with
-# "Eigene" (custom) at the end, the night as a switch with a band from noon
-# to noon above its hours, the night's brightness as a slider. The test taps
+# "Eigene" (custom) at the end (while the show stands still, the interval's
+# Eigene sets it going at the time in force), the night as a switch with a
+# band from noon to noon above its hours, the night's brightness as a
+# slider. The test taps
 # them as a finger would (through the harness's do: steps, which call what a
 # tap calls), reads what they show (look:) and what the frame tells
 # (state.json); values from outside come through the inbox, as from the
@@ -91,46 +93,57 @@ sleep 3
 mark=$(looks); step look:paceLine look:wakeLine look:rideLine
 check "K7: values from outside that are none of the presets (75 s, 15 min, 25 s) show as Eigene picked, with their values" \
       'st["interval"] == 75 and st["night_wake"] == 15 and st["motion_time"] == 25 and s.get("ignored") == [] and lk["paceLine"]["picked"] == 9 and lk["paceLine"]["custom"] is True and lk["paceLine"]["shows"] == "1 min 15 s" and lk["wakeLine"]["picked"] == 4 and lk["wakeLine"]["shows"] == "15 min" and lk["rideLine"]["picked"] == 5 and lk["rideLine"]["shows"] == "25 s"'
+# Paused with a time that is none of the presets: "Eigene" goes on at that time,
+# as the extra choice for it did before the dots.
+mark=$(looks); step do:paceLine:tap:0 look:paceLine
+check "K8: the dot \"Aus\": the show stands still at 75 s, Aus picked" \
+      's["playing"] is False and st["interval"] == 75 and lk["paceLine"]["picked"] == 0 and lk["paceLine"]["stepper"] is False'
+mark=$(looks); step do:paceLine:tap:custom look:paceLine
+check "K9: \"Eigene\" while it stands still: the show goes on at 75 s, Eigene picked at 1 min 15 s" \
+      's["playing"] is True and st["interval"] == 75 and lk["paceLine"]["picked"] == 9 and lk["paceLine"]["custom"] is True and lk["paceLine"]["shows"] == "1 min 15 s"'
 set_ k2 '{"interval":20}'
 sleep 3
 mark=$(looks); step look:paceLine
-check "K8: a preset from outside (20 s) shows as its dot" 'st["interval"] == 20 and lk["paceLine"]["picked"] == 3 and lk["paceLine"]["custom"] is False'
+check "K10: a preset from outside (20 s) shows as its dot" 'st["interval"] == 20 and lk["paceLine"]["picked"] == 3 and lk["paceLine"]["custom"] is False'
+mark=$(looks); step do:paceLine:tap:0 do:paceLine:tap:custom look:paceLine
+check "K11: Aus, then \"Eigene\" at the preset 20 s: the show goes on at 20 s, and Eigene stays picked with its stepper at 20 s" \
+      's["playing"] is True and st["interval"] == 20 and lk["paceLine"]["picked"] == 9 and lk["paceLine"]["stepper"] is True and lk["paceLine"]["shows"] == "20 s"'
 
 # ---- the wake and the slow zoom's time ----
 mark=$(looks); step do:wakeLine:tap:3 look:wakeLine
-check "K9: the wake's dot \"Früh\": the wake lasts until the morning" 'st["night_wake"] == "morning" and lk["wakeLine"]["picked"] == 3 and lk["wakeLine"]["custom"] is False'
+check "K12: the wake's dot \"Früh\": the wake lasts until the morning" 'st["night_wake"] == "morning" and lk["wakeLine"]["picked"] == 3 and lk["wakeLine"]["custom"] is False'
 mark=$(looks); step motion do:rideLine:tap:3 look:rideLine settings
-check "K10: the slow zoom's dot \"Halb\": half of the time a photo is shown" 'st["motion_time"] == "half" and lk["rideLine"]["picked"] == 3 and lk["rideLine"]["custom"] is False'
+check "K13: the slow zoom's dot \"Halb\": half of the time a photo is shown" 'st["motion_time"] == "half" and lk["rideLine"]["picked"] == 3 and lk["rideLine"]["custom"] is False'
 
 # ---- the night: a switch, a band from noon to noon, the hours ----
 mark=$(looks); step look:nightBand look:nightTimes
-check "K11: the night off: the band is dim and shows 23-7, the night the switch turns on (start 0.4583, end 0.7917)" \
+check "K14: the night off: the band is dim and shows 23-7, the night the switch turns on (start 0.4583, end 0.7917)" \
       'st["night"] is None and lk["nightBand"] == {"start": 0.4583, "end": 0.7917, "parts": [[0.4583, 0.7917]], "on": False} and lk["nightTimes"]["value"] == "23-7"'
 mark=$(looks); step do:nightSwitch:flipped:true look:nightBand
-check "K12: the switch on: the night is 23:00 to 07:00, lit on the band" \
+check "K15: the switch on: the night is 23:00 to 07:00, lit on the band" \
       'st["night"] == {"start": "23:00", "end": "07:00"} and lk["nightBand"]["on"] is True'
 mark=$(looks); step do:nightTimes:tap:1 look:nightBand look:nightTimes
-check "K13: the hours 22–7 tapped: the night is 22:00 to 07:00, lit from 0.4167 to 0.7917 of the band" \
+check "K16: the hours 22–7 tapped: the night is 22:00 to 07:00, lit from 0.4167 to 0.7917 of the band" \
       'st["night"] == {"start": "22:00", "end": "07:00"} and kept("night") == "22-7" and lk["nightBand"] == {"start": 0.4167, "end": 0.7917, "parts": [[0.4167, 0.7917]], "on": True} and lk["nightTimes"]["value"] == "22-7"'
 set_ k3 '{"night":{"start":"23:00","end":"12:00"}}'
 sleep 3
 mark=$(looks); step look:nightBand look:nightTimes
-check "K14: a night ending at 12:00 (from outside) ends at the band's right end: lit from 0.4583 to 1, and its hours show as a choice" \
+check "K17: a night ending at 12:00 (from outside) ends at the band's right end: lit from 0.4583 to 1, and its hours show as a choice" \
       'st["night"] == {"start": "23:00", "end": "12:00"} and lk["nightBand"] == {"start": 0.4583, "end": 1, "parts": [[0.4583, 1]], "on": True} and lk["nightTimes"]["value"] == "23-12" and lk["nightTimes"]["picked"] >= 0'
 set_ k4 '{"night":{"start":"10:00","end":"14:00"}}'
 sleep 3
 mark=$(looks); step look:nightBand
-check "K15: a night over noon (10:00 to 14:00) is lit in two pieces, at both ends of the band" \
+check "K18: a night over noon (10:00 to 14:00) is lit in two pieces, at both ends of the band" \
       'st["night"] == {"start": "10:00", "end": "14:00"} and lk["nightBand"]["parts"] == [[0.9167, 1], [0, 0.0833]]'
 mark=$(looks); step do:nightSwitch:flipped:false look:nightBand
-check "K16: the switch off: no night; the band is dim and keeps showing 10:00 to 14:00" \
+check "K19: the switch off: no night; the band is dim and keeps showing 10:00 to 14:00" \
       'st["night"] is None and kept("night") == "off" and lk["nightBand"]["on"] is False and lk["nightBand"]["start"] == 0.9167'
 mark=$(looks); step do:nightSwitch:flipped:true
-check "K17: the switch on again: the night it showed, 10:00 to 14:00" 'st["night"] == {"start": "10:00", "end": "14:00"}'
+check "K20: the switch on again: the night it showed, 10:00 to 14:00" 'st["night"] == {"start": "10:00", "end": "14:00"}'
 
 # ---- the night's brightness: a slider with its value ----
 mark=$(looks); step do:nightLevel:enter:0.23 look:nightLevel
-check "K18: the slider at 0.23: the night's brightness is 0.23, shown as 23 %" \
+check "K21: the slider at 0.23: the night's brightness is 0.23, shown as 23 %" \
       'st["night_brightness"] == 0.23 and lk["nightLevel"]["shows"] == "23 %"'
 
 # Pictures of the sheet with Eigene open and the night on, for a look.
@@ -140,6 +153,6 @@ app_stop "the checks are through"
 app_wait
 # The new controls must run without QML errors.
 errors=$(grep -E 'TypeError|ReferenceError|Binding loop|Unable to assign|is not a function|Cannot read' $R/run.log | grep -c -E 'DotLine|NightBand|ValueSlider|Segmented|Stepper|SettingRow|Toggle|Main\.qml')
-if [ "$errors" = 0 ]; then echo "ok   K19: no QML errors from the sheet's controls"; else echo "FAIL K19: $errors QML errors from the sheet's controls"; fi
+if [ "$errors" = 0 ]; then echo "ok   K22: no QML errors from the sheet's controls"; else echo "FAIL K22: $errors QML errors from the sheet's controls"; fi
 grep -E 'TypeError|ReferenceError|Binding loop|Unable to assign|is not a function|Cannot read|harness: do ' $R/run.log | sort | uniq -c | head -8
 echo "test folder: $R"
