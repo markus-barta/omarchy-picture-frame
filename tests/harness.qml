@@ -16,6 +16,8 @@
 //   look:<name>              logs "harness: look <name> <JSON>": that item's
 //                            `look` (what it shows), or "none"; no picture
 //   wait:<seconds>           waits; no picture
+//   inbox:<file>             that file handed in as the client's inbox and
+//                            taken at once, the next step straight after
 // more=<file>: further steps, one a line, that the test appends while the
 // app runs (with stop=, the app waits for them after its steps).
 //
@@ -190,6 +192,20 @@ Item {
         } else if (what.startsWith("night:")) {
             // "night:21-7" sets the night hours as the settings sheet would.
             win.setNight(what.substring(6))
+        } else if (what.startsWith("inbox:")) {
+            // "inbox:<file>" hands that file in as the client's inbox, and the
+            // frame takes it at once, as with its own look once a second; the
+            // next step follows straight away (for a test that needs it
+            // between two steps less than their usual wait apart).
+            const text = readText(what.substring(6))
+            const put = new XMLHttpRequest()
+            put.open("PUT", "file://" + arg("remote") + "/inbox.json", false)
+            put.send(text)
+            win.remoteLook(text)
+            console.log("harness: inbox handed in: " + text.length + " characters")
+            at += 1
+            next()
+            return
         } else if (what.startsWith("call:")) {
             // "call:name" calls one of the frame's own functions, as a button
             // would; "call:name:text" with that text as its argument.

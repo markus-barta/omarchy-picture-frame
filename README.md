@@ -275,15 +275,25 @@ file for its owner only. Naming the server again starts a new pairing.
   arrive, and is not made up for later.
 - **Photos left out.** Each photo left out at the frame, or shown again, is a
   request to the server, with where (this frame, or all): the frame keeps
-  the requests, oldest first, until the server has taken them, so none is
-  lost while the server is away, and sends them in order. The server keeps
-  the lists of the photos left out on all frames and on each one, and sends
-  them back with every answer to a report, under a revision. At a new
-  revision the frame takes them, a request the server has not taken yet
-  going over them: a photo shown again at the server comes back on the
-  frame, at the latest with the next report (when the photo changes, or
-  every five minutes). Photos left out before there was a choice count as
-  left out on all frames and are sent once.
+  every request, oldest first, until the server has taken it, so none is
+  lost while the server is away, however many there are, and sends them in
+  order. The server keeps the lists of the photos left out on all frames
+  and on each one, and sends them back with every answer to a report and
+  to the long poll, under a revision; it wakes the long poll when they
+  change, so a photo shown again at the server comes back on the frame
+  within moments. The frame keeps the newest lists it has, by photo id, and
+  works out what it leaves out from them and the requests the server has
+  not taken yet, as the server will apply them, each time either changes.
+  A request counts as taken only together with lists that came after it,
+  so the frame never drops one while it still holds lists from before it
+  (with a server that sends no lists, after a minute). A photo is matched
+  by its id, the file name without the ending, so a photo that comes as a
+  PNG, or only later, is left out all the same. Taking a leaving-out back
+  asks the server to show the photo again where that leaving-out put it,
+  not wherever else it is left out meanwhile. Photos left out before there
+  was a choice count as left out on all frames and are sent once, every one
+  of them. The photos left out are also kept in the settings in the form
+  of the earlier releases, so that going back to one keeps them.
 - **What leaves the tablet**: the file name of the photo on screen and the day
   it was taken, the place in the show, playing or paused, when the next
   photo comes, how the screen is lit and what holds the frame still (a dark

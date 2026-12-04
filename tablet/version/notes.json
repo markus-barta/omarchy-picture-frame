@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204154015.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Ausblenden: vier Randfälle behoben",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ausblenden",
+        "text": "Was anderswo wieder eingeblendet wird, bleibt hier nicht versehentlich weg; Rückgängig nimmt nur zurück, was hier ausgeblendet wurde; keine Anfrage geht mehr verloren; auch PNG-Fotos werden erkannt."
+      }
+    ]
+  },
+  {
     "version": "261204145617.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
