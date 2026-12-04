@@ -82,7 +82,7 @@ app_hold hold $R/run.log 150 app=$app out=$R/out size=1024x768 steps=photo more=
 mark=$(looks); step bar press:quitButton wait:0.6 look:quitButton
 check "Q1: pressed on the bar's end button: a ring fills around it, centred on its icon within 0.5 px; the frame goes on" \
       'lk["quitButton"]["holding"] and lk["quitButton"]["ring"] and max(map(abs, lk["quitButton"]["ringOff"])) <= 0.5 and not quit'
-mark=$(looks); step release:quitButton look:quitButton look:barNote
+mark=$(looks); step release:quitButton look:quitButton look:barNote shot:bar-hint
 check "Q2: let go after about 0.6 s: the line under the bar says \"Zum Beenden halten\"; the frame goes on" \
       'lk["quitButton"]["hinting"] and not lk["quitButton"]["holding"] and lk["barNote"]["text"] == "Zum Beenden halten" and not quit'
 mark=$(looks); step wait:2.4 look:quitButton look:barNote
@@ -98,7 +98,7 @@ step bar press:quitButton wait:0.6 shot:bar-ring release:quitButton wait:2.4
 mark=$(looks); step hidden press:leftOut0 wait:0.6 look:leftOut0
 check "T1: pressed on a left-out photo: a ring fills on it, centred within 0.5 px; both stay left out" \
       'lk["leftOut0"]["holding"] and lk["leftOut0"]["ring"] and max(map(abs, lk["leftOut0"]["ringOff"])) <= 0.5 and len(hidden()) == 2'
-mark=$(looks); step release:leftOut0 look:leftOut0 wait:2.4 look:t2
+mark=$(looks); step release:leftOut0 look:leftOut0 shot:tile-hint wait:2.2 look:t2
 check "T2: let go after about 0.6 s: it says \"Zum Zeigen halten\"; 3 s after the press both are still left out" \
       'lk["leftOut0"]["hinting"] and "t2" in lk and len(hidden()) == 2 and not quit'
 mark=$(looks); step press:leftOut0 wait:0.8 slide:leftOut0 wait:1.8 release:leftOut0 wait:0.4 look:t3
