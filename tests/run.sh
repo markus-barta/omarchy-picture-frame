@@ -14,9 +14,9 @@
 # FRAME_TEST_DIR  the tests' own folders (default: ~/.cache/frame-tests)
 # FRAME_R7        release 7's app for keep-chain-test.sh (default: taken from
 #                 its tag with git archive)
-# FRAME_BEFORE    the app to draw the "before" pictures of sheet-pictures.sh
-#                 with (default: taken with git archive from where this
-#                 checkout left origin/main)
+# FRAME_BEFORE    the revision whose app draws the "before" pictures of
+#                 sheet-pictures.sh (default: the last release tag before
+#                 HEAD); its tablet/ is taken with git archive
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
 export FRAME_APP=${FRAME_APP:-$repo/tablet}
@@ -36,7 +36,7 @@ wallclock 240  4    wallclock-test.sh @app
 quick     90   4    number-test.sh @app
 quick     90   6    choices-test.sh @app
 quick     180  19   settings-test.sh @app
-quick     200  19   sheet-test.sh @app
+quick     200  22   sheet-test.sh @app
 quick     420  3    keep-chain-test.sh @app @r7
 quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
@@ -77,17 +77,22 @@ release7() {
     mkdir -p "$to" && git -C "$repo" archive "$R7_TAG" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
 }
 
-# the app before this checkout's changes, for the pictures
-before() {
+# The revision to compare with in the pictures: FRAME_BEFORE, else the last
+# release tag before HEAD (one on HEAD itself does not count).
+before_rev() {
     if [ -n "${FRAME_BEFORE:-}" ]; then echo "$FRAME_BEFORE"; return; fi
-    local to="$FRAME_TEST_DIR/before-$$" base
-    base=$(git -C "$repo" merge-base origin/main HEAD 2> /dev/null) || return
-    mkdir -p "$to" && git -C "$repo" archive "$base" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
+    git -C "$repo" tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname 2> /dev/null | head -1
+}
+# That revision's app, taken out with git archive; nothing if there is none.
+before_app() {
+    local to="$FRAME_TEST_DIR/before-$$"
+    git -C "$repo" rev-parse -q --verify "$1^{commit}" > /dev/null || return
+    mkdir -p "$to" && git -C "$repo" archive "$1" tablet < /dev/null | tar -x -C "$to" && echo "$to/tablet"
 }
 
 run_one() {  # group, seconds, ok lines wanted, test, arguments
     local group=$1 limit=$2 want=$3 name=$4; shift 4
-    local args=() arg r7 was
+    local args=() arg r7 rev was
     for arg in "$@"; do
         case $arg in
         @app*) arg=$FRAME_APP${arg#@app} ;;
@@ -99,11 +104,14 @@ run_one() {  # group, seconds, ok lines wanted, test, arguments
             fi
             arg=$r7 ;;
         @before)
-            was=$(before)
+            rev=$(before_rev)
+            was=
+            [ -n "$rev" ] && was=$(before_app "$rev")
             if [ -z "$was" ] || [ ! -f "$was/Main.qml" ]; then
-                echo "FAIL $name: the app before the changes not found (no origin/main; set FRAME_BEFORE)"
-                summary+=("FAIL  $group  $name: the app before the changes not found"); failed=$((failed + 1)); return
+                echo "FAIL $name: no app before the changes at revision '${rev:-none}' (no release tag before HEAD, or not a revision with tablet/; set FRAME_BEFORE)"
+                summary+=("FAIL  $group  $name: no app before the changes at '${rev:-none}'"); failed=$((failed + 1)); return
             fi
+            echo "     the app before: $rev ($(git -C "$repo" rev-parse --short "$rev^{commit}"))"
             arg=$was ;;
         esac
         args+=("$arg")

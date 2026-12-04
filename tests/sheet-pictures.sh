@@ -5,9 +5,26 @@
 # before a change and one after, at both rotations, to be looked at side by
 # side. A third run of each shows custom values and the night off.
 # They land in $FRAME_TEST_DIR/pictures as <before|after>-rot<0|90>[-custom]-<sheet>.png.
+# Two apps that are the same files are refused: the pictures would show no change.
 # usage: sheet-pictures.sh <app folder> <app folder before>     (folders: see frame-env.sh)
 after=$(cd "${1:?usage: sheet-pictures.sh <app folder> <app folder before>}" && pwd) || exit 1
 before=$(cd "${2:?usage: sheet-pictures.sh <app folder> <app folder before>}" && pwd) || exit 1
+same=$(python3 - "$before" "$after" <<'PY'
+import filecmp, os, sys
+def same(a, b):
+    c = filecmp.dircmp(a, b, ignore=["__pycache__"])
+    if c.left_only or c.right_only or c.funny_files:
+        return False
+    _, mismatch, errors = filecmp.cmpfiles(a, b, c.common_files, shallow=False)
+    return not mismatch and not errors and all(same(os.path.join(a, d), os.path.join(b, d)) for d in c.common_dirs)
+print("same" if same(sys.argv[1], sys.argv[2]) else "differ")
+PY
+)
+if [ "$same" != differ ]; then
+    echo "FAIL P0: the app before ($before) and the app under test ($after) are the same tablet/ files${same:+ ($same)}:"
+    echo "     the pictures would show no change. Compare with an earlier revision (FRAME_BEFORE)."
+    exit 1
+fi
 . "$(dirname "$0")/frame-env.sh"
 R=$T/pictures-$$
 out=$T/pictures
