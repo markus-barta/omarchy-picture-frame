@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204142702.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T14:27:02Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Leave photos out: here only or on all devices",
+  "headline_de": "Fotos ausblenden: nur hier oder auf allen Geräten",
+  "items": [
+    {
+      "pill_en": "Leave out",
+      "pill_de": "Ausblenden",
+      "benefit_en": "After leaving a photo out, the frame asks where: on this device only (by itself after 5 s) or on all devices in the house.",
+      "benefit_de": "Nach dem Ausblenden fragt der Rahmen, wo: nur auf diesem Gerät (nach 5 s von selbst) oder auf allen Geräten im Haus.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Bring back",
+      "pill_de": "Zurückholen",
+      "benefit_en": "What is shown again on the web page comes back here at once too.",
+      "benefit_de": "Was auf der Webseite wieder eingeblendet wird, kommt auch hier gleich zurück.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
