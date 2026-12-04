@@ -261,8 +261,13 @@ elif phase == "nolists-ack":
     fresh = until(lambda: [entry for entry in state().get("hide_queue") or [] if entry.get("on") is True], 40) or [{}]
     photo = fresh[0].get("photo")
     hand(hide_done=[fresh[0].get("id")])
-    counted = of() == total - 2
+    # The count follows once the show is arranged anew and the state written
+    # (on the tablet not always at once).
+    counted = until(lambda: of() == total - 2, 10)
     settled = until(lambda: kept("hideQueue") == [] and sorted(kept("hidden") or []) == sorted([c, photo + ".jpg"]))
+    # The kept baseline is a setting of its own, written as the others are:
+    # waited for as well (on the tablet it came a moment later).
+    until(lambda: photo in ((kept("hiddenBase") or {}).get("device") or []))
     base = kept("hiddenBase") or {}
     say(counted and settled and photo in (base.get("device") or []) and stem(c) in (base.get("device") or []),
         "G2: without lists, a request the server has taken keeps its photo out, and what is left out here keeps it",
