@@ -7,9 +7,11 @@
 # Not run here: tests/smoke-test.sh, which starts the new build on a copy of
 # the frame's own settings file and so needs the tablet.
 #
-# The group "pictures" draws the settings sheets with the app before this
-# commit's changes (from where it left main) and with this one, at both
-# rotations; they are kept as the artifact "sheet-pictures" on every run.
+# The group "pictures", only in a run started by hand, draws the settings
+# sheets with the app of an earlier revision (the input "before"; default:
+# the last release tag before this commit) and with this one, at both
+# rotations, and keeps them as the artifact "sheet-pictures". It fails when
+# the two apps are the same files.
 name: long tests
 
 on:
@@ -18,6 +20,11 @@ on:
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
+    inputs:
+      before:
+        description: "Revision to draw the before pictures with (default: the last release tag before this commit)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -36,11 +43,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [night, night2, battery, barline, wallclock, quick, python, pictures]
+        # The pictures compare two revisions: asked for by hand, not on every push.
+        group: ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '["night", "night2", "battery", "barline", "wallclock", "quick", "python", "pictures"]'
+          || '["night", "night2", "battery", "barline", "wallclock", "quick", "python"]') }}
     env:
       FRAME_PHOTOS: /home/frame/photos
       FRAME_R7: /home/frame/r7/tablet
-      FRAME_BEFORE: /home/frame/before/tablet
+      FRAME_BEFORE: ${{ inputs.before }}
       FRAME_TEST_DIR: /home/frame/frame-tests
     steps:
       - name: Qt, Python and git
@@ -60,15 +70,17 @@ jobs:
       - name: A user for the tests
         run: useradd --create-home --uid 1001 frame
 
-      - name: Stand-in photos, release 7's app and the app before this commit
+      # The test user reads the checkout with git too (run.sh takes the app
+      # of the pictures' earlier revision from it).
+      - name: Stand-in photos and release 7's app
         run: |
           runuser -u frame -- python3 tests/make-photos.py "$FRAME_PHOTOS"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          mkdir -p /home/frame/r7 /home/frame/before
+          runuser -u frame -- env HOME=/home/frame git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p /home/frame/r7
           git archive v261203065627.0.0 tablet | tar -x -C /home/frame/r7
-          git archive "$(git merge-base origin/main HEAD)" tablet | tar -x -C /home/frame/before
-          chown -R frame /home/frame/r7 /home/frame/before
-          ls "$FRAME_R7/Main.qml" "$FRAME_BEFORE/Main.qml"
+          chown -R frame /home/frame/r7
+          ls "$FRAME_R7/Main.qml"
 
       - name: Tests (${{ matrix.group }})
         run: |

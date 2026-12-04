@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204160921.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T16:09:21Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Change: Eigene resumes the show",
+  "headline_de": "Wechsel: Eigene setzt die Schau fort",
+  "items": [
+    {
+      "pill_en": "Settings",
+      "pill_de": "Einstellungen",
+      "benefit_en": "When the show stands still, \"Eigene\" resumes it at the custom value; a value chosen from outside shows as its dot again.",
+      "benefit_de": "Steht die Schau, setzt „Eigene“ sie mit dem eigenen Wert fort; ein von außen gewählter Wert zeigt sich wieder als sein Punkt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
