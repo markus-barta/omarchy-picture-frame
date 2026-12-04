@@ -16,6 +16,14 @@ Item {
     // [] if none are known.
     property var face: []
     readonly property bool hasFace: face.length >= 6
+    // From the newest face finder, ten more: the same for the surest face
+    // alone. Where the box around all faces does not fit on the stage (a tall
+    // photo filling a wide stage, faces far apart, or a pattern taken for a
+    // face far from the real one), the surest face is what stays in view.
+    readonly property bool allFit: face.length < 20
+        || ((face[4] - face[2]) * photo.width <= width + 0.5 && (face[5] - face[3]) * photo.height <= height + 0.5)
+    readonly property int faceAt: allFit ? 0 : 10
+    readonly property alias picture: photo     // where the photo lies (for the tests)
     // What a transition moves:
     property real shift: 0          // sideways, in pixels
     property real zoom: 1
@@ -50,7 +58,7 @@ Item {
         let far = Math.max(1, reach)
         let fromX = 0.5, fromY = 0.5, toY = 0.5
         if (target === "eyes" && hasFace) {
-            fromX = across(face[0]); fromY = down(face[1]); toY = 0.44
+            fromX = across(face[faceAt]); fromY = down(face[faceAt + 1]); toY = 0.44
         } else if (target !== "center") {
             fromX = within(anchorX); fromY = within(anchorY)
             // Asked for the eyes where none are known: a random point, and half as far.
@@ -60,7 +68,7 @@ Item {
         const about = (zoom, from, to) => zoom <= 1.001 ? from : within(from + (from - to) / (zoom - 1))
         let zoom = far
         if (keepFaces && hasFace) {
-            const core = face.length >= 10 ? 6 : 2
+            const core = face.length >= 10 ? faceAt + 6 : 2
             const left = across(face[core]), top = down(face[core + 1])
             const right = across(face[core + 2]), bottom = down(face[core + 3])
             const fits = (zoom) => {
@@ -125,7 +133,8 @@ Item {
     Image {
         id: photo
         // Placed by hand. Fitted, it is centred. Filling, the part that shows
-        // is the one around the faces; where none are known, a photo that is
+        // is the one around the faces (around the surest face, where not all
+        // of them fit, see allFit); where none are known, a photo that is
         // too tall loses more at the bottom than at the top, where heads
         // usually are.
         readonly property real shape: implicitHeight > 0 ? implicitWidth / implicitHeight : 1
@@ -140,8 +149,8 @@ Item {
         }
         width: byWidth ? cell.width : cell.height * shape
         height: byWidth ? cell.width / shape : cell.height
-        x: placed(cell.width, width, cell.hasFace ? (cell.face[2] + cell.face[4]) / 2 : 0.5, 0.5)
-        y: placed(cell.height, height, cell.hasFace ? (cell.face[3] + cell.face[5]) / 2 : 0.5, 0.3)
+        x: placed(cell.width, width, cell.hasFace ? (cell.face[cell.faceAt + 2] + cell.face[cell.faceAt + 4]) / 2 : 0.5, 0.5)
+        y: placed(cell.height, height, cell.hasFace ? (cell.face[cell.faceAt + 3] + cell.face[cell.faceAt + 5]) / 2 : 0.5, 0.3)
         source: cell.source
         sourceSize: Qt.size(cell.bound, cell.bound)
         fillMode: Image.Stretch
