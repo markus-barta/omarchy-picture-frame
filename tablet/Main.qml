@@ -3369,7 +3369,7 @@ Window {
                         id: lastRow
                         first: true
                         icon: "calendar-range"; label: "Zuletzt"
-                        note: "Nach Aufnahmedatum"
+                        note: "Bis heute"     // short: the choices stand beside it
                         Segmented {
                             limit: lastRow.room
                             options: [["all", "Alle"], ["d30", "30 Tage"], ["d90", "90 Tage"], ["m12", "12 Monate"], ["m24", "2 Jahre"]]
