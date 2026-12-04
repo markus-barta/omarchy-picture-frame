@@ -54,6 +54,7 @@ Window {
         property bool nightLonger: false      // on Saturday and Sunday mornings the night lasts an hour longer
         property real nightManualUntil: 0     // "night now": dark until this moment (ms of the wall clock); 0: not
         property real nightBlackAt: -1        // the brightness before the night turned the backlight off; -1: it is not off
+        property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
         property string hidden: "[]"      // file names left out, as a JSON list
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
@@ -154,7 +155,9 @@ Window {
                 wanted = ""
             }
             stopDrift()
+            applyBrightness()       // low, while the notice shows (writeBrightness)
         } else if (!nightDark) {
+            applyBrightness()       // the brightness asked for again
             // As when a night ends: the photo held back first, then the show.
             if (nightPending !== "") {
                 const url = nightPending
@@ -1035,6 +1038,15 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
+                if (prefs.nightBlackAt < 0 && prefs.lowBatteryAt >= 0) {
+                    // "Bitte laden" kept the backlight low: what was asked for
+                    // is what stood before. Written anew: low again while the
+                    // battery holds, else as asked.
+                    brightnessAt = prefs.lowBatteryAt
+                    applyBrightness()
+                    checkNight()
+                    return
+                }
                 if (prefs.nightBlackAt >= 0) {
                     // The night turned the backlight off: what was asked for is
                     // what stood before. Back on if the night is over meanwhile.
@@ -1327,9 +1339,19 @@ Window {
     function writeBrightness() {
         if (nightDark)
             return      // the backlight stays off until the night is over
+        let raw = brightnessRaw
+        if (batteryCritical) {
+            // "Bitte laden" stays readable on a low backlight, and the last
+            // minutes last longer. The brightness asked for is kept, so that
+            // a start meanwhile does not take the low light for it.
+            raw = Math.min(raw, rawAt(0.12))
+            prefs.lowBatteryAt = brightnessAt
+        } else if (prefs.lowBatteryAt >= 0) {
+            prefs.lowBatteryAt = -1
+        }
         const request = new XMLHttpRequest()
         request.open("PUT", "file://" + backlightDir + "/brightness")
-        request.send(String(brightnessRaw))
+        request.send(String(raw))
     }
 
     // The sync runs as its own service; a request file starts it, and its
