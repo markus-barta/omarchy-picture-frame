@@ -50,9 +50,14 @@ while time.time() < end:
     last = index
     time.sleep(0.1)
 # next_at is in whole seconds (half a second either way) and the state file
-# is written once a second: a change is seen up to 2 s after its next_at, and
-# never more than the rounding before it.
-ok = len(seen) >= 3 and all(-0.6 <= late <= 2.0 for late in seen)
+# is written once a second; the place moves once the new photo is read and
+# up, so a change is seen after its next_at by that and by reading the photo.
+# On the tablet the first change after a start reads its photo cold, beside
+# the frame that runs there: up to 2.7 s were seen (2026-12-04, load about 2).
+# What this guards against is a change before its time (a timer that runs
+# ahead fired 10 to 20 % early): never more than the rounding early, and not
+# so late that a wait clearly longer than asked would pass.
+ok = len(seen) >= 3 and all(-0.6 <= late <= 3.5 for late in seen)
 print("%s W1: %d changes, each this long after its announced next_at: %s" % (
     "ok  " if ok else "FAIL", len(seen), ", ".join("%.1f s" % late for late in seen)))
 PY
