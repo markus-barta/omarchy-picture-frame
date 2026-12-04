@@ -98,6 +98,7 @@ chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/f
 cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer \
     "$app"/units/picture-frame-sync.path "$app"/units/picture-frame-faces.service "$app"/units/picture-frame-remote.service \
     "$app"/units/picture-frame-selftest.service "$app"/units/picture-frame-selftest.timer \
+    "$app"/units/picture-frame-selftest-now.service \
     "$unit_dir/"
 
 # Optional: finding faces needs OpenCV, kept in a Python environment of its

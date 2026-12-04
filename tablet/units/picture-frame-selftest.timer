@@ -3,8 +3,9 @@ Description=The picture frame's own long tests every night at 01:30
 
 [Timer]
 OnCalendar=*-*-* 01:30
-# A night missed (the tablet off or asleep) is not made up in the morning,
-# when the frame is lit and in use.
+# A night missed (the tablet off) is not made up in the morning, when the
+# frame is lit and in use. After a sleep the timer still fires at the wake;
+# frame-selftest.py then runs only if it is before 04:00.
 Persistent=false
 
 [Install]

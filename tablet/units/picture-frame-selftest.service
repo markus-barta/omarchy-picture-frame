@@ -1,6 +1,8 @@
 [Unit]
 Description=The picture frame's own long tests, on this tablet (frame-selftest.py)
-# Never on battery: the tablet starts tethered and must not run empty.
+# Never on battery: the tablet starts tethered and must not run empty. This
+# condition is only a first look; frame-selftest.py reads the power itself
+# before the start and every 20 s during the run, and stops it without.
 ConditionACPower=true
 # Only where install.sh put the tests.
 ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
@@ -8,7 +10,9 @@ ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
 [Service]
 Type=oneshot
 # The summary: ~/.local/state/picture-frame/selftest.json; the whole output:
-# ~/.cache/frame-tests/nightly-YYYYMMDD.log. It ends as the tests end.
+# ~/.cache/frame-tests/nightly-YYYYMMDD.log. It ends as the tests end. Started
+# by the timer it runs only from 01:00 to 04:00 (a timer that elapsed during
+# a sleep fires at the wake); by hand: picture-frame-selftest-now.service.
 ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-selftest.py
 # Behind the frame and everything else.
 Nice=15

@@ -4,12 +4,18 @@
 output (the table, the FAIL lines, a test that timed out or did not start),
 and whole runs against a stand-in run.sh: the exit code passed on, the
 summary file, the log, the environment run.sh gets, the dry run, what goes to
-the trash (gio trash, into a trash of the test's own) and what stays, and
-install.sh's --place. All in folders of its own; HOME is one of them. Off
+the trash (gio trash, into a trash of the test's own) and what stays; the
+hours a timer's run may start in (a stand-in clock); the power, before the
+start and during a run (a stand-in power folder, flipped while a stand-in
+run.sh sleeps with children in process groups of their own, one deaf to
+SIGTERM); the room (small stand-in limits); and the copies install.sh sends
+(archive-check.sh and --place, with archives cut short). All in folders of
+its own; HOME is one of them. The power during a run needs Linux (/proc). Off
 Linux, gio's trash is the system's own (macOS: ~/.Trash, whatever
 XDG_DATA_HOME says), so there a stand-in gio moves into the test's trash.
 
 usage: selftest-test.py <frame-selftest.py>"""
+import hashlib
 import importlib.util
 import io
 import json
@@ -101,10 +107,28 @@ with open(os.path.join(tests, "canned.txt"), "w") as handle:
     handle.write(CANNED)
 with open(os.path.join(tests, "run.sh"), "w") as handle:
     handle.write('#!/bin/bash\nprintf "%s|%s|%s|%s|%s|%s\\n" "$*" "$FRAME_APP" "$FRAME_R7" "$FRAME_TEST_DIR" "$FRAME_PHOTOS" '
-                 '"${FRAME_ONLY:-}" > "$(dirname "$0")/asked.txt"\ncat "$(dirname "$0")/canned.txt"\nexit "${CANNED_EXIT:-1}"\n')
+                 '"${FRAME_ONLY:-}" > "$(dirname "$0")/asked.txt"\necho started >> "$(dirname "$0")/starts.txt"\n'
+                 'cat "$(dirname "$0")/canned.txt"\nexit "${CANNED_EXIT:-1}"\n')
+
+
+def power_folder(name, online, status):
+    """A stand-in for /sys/class/power_supply: the cable's supply and the battery."""
+    folder = os.path.join(base, name)
+    for supply, kind, field, value in (("lightning", "USB", "online", online), ("battery", "Battery", "status", status)):
+        os.makedirs(os.path.join(folder, supply), exist_ok=True)
+        with open(os.path.join(folder, supply, "type"), "w") as handle:
+            handle.write(kind + "\n")
+        if value is not None:
+            with open(os.path.join(folder, supply, field), "w") as handle:
+                handle.write(value + "\n")
+    return folder
+
+
+on_cable = power_folder("power-cable", "1", "Charging")
 env = {key: value for key, value in os.environ.items() if not key.startswith(("FRAME_", "XDG_"))}
 env.update(HOME=home, FRAME_APP=app, FRAME_TEST_DIR=cache, FRAME_SELFTEST_TESTS=tests, XDG_STATE_HOME=state,
-           XDG_DATA_HOME=os.path.join(home, ".local", "share"))
+           XDG_DATA_HOME=os.path.join(home, ".local", "share"), FRAME_SELFTEST_POWER=on_cable,
+           FRAME_SELFTEST_CLOCK="02:00", FRAME_SELFTEST_FREE="1")
 if not sys.platform.startswith("linux"):
     stand_in = os.path.join(base, "bin")
     os.makedirs(stand_in)
@@ -182,26 +206,220 @@ check("S14: no tests there: exit 2, told as a FAIL line", (done.returncode, summ
 env["FRAME_SELFTEST_TESTS"] = tests
 
 
-# ---- install.sh's --place ----
-def tar_of(name, text):
-    data = io.BytesIO()
-    with tarfile.open(fileobj=data, mode="w") as tar:
-        body = text.encode()
-        info = tarfile.TarInfo("./" + name)
-        info.size = len(body)
-        tar.addfile(info, io.BytesIO(body))
-    return data.getvalue()
+def starts():
+    path = os.path.join(tests, "starts.txt")
+    return len(open(path).readlines()) if os.path.exists(path) else 0
 
+
+def skipped(extra=None):
+    """A run: (exit, stopped, whether run.sh started, the summary)."""
+    before = starts()
+    done = run(extra)
+    summary = json.load(open(summary_file))
+    return done.returncode, summary["stopped"], starts() > before, summary
+
+
+# ---- the hours a run of the timer may start in ----
+env["CANNED_EXIT"] = "0"
+for clock, want in (("00:59", (0, "window", False)), ("01:00", (0, None, True)), ("03:59", (0, None, True)),
+                    ("04:00", (0, "window", False)), ("07:30", (0, "window", False))):
+    env["FRAME_SELFTEST_CLOCK"] = clock
+    check("W1 %s: a run of the timer %s" % (clock, "starts" if want[2] else "is skipped, exit 0, stopped: window"),
+          skipped()[:3], want)
+check("W2: started by hand (--now) at 07:30 it runs", skipped(["--now"])[:3], (0, None, True))
+env["FRAME_SELFTEST_CLOCK"] = "02:00"
+
+# ---- the power before the start ----
+for name, folder, want in (
+        ("P1: off the cable and discharging: not started, exit 3, stopped: power",
+         power_folder("power-battery", "0", "Discharging"), (3, "power", False)),
+        ("P2: nothing readable counts as no power: not started", power_folder("power-unreadable", None, None),
+         (3, "power", False)),
+        ("P3: the cable's supply reads 0 but the battery is full: on mains, it runs",
+         power_folder("power-full", "0", "Full"), (0, None, True))):
+    env["FRAME_SELFTEST_POWER"] = folder
+    check(name, skipped()[:3], want)
+env["FRAME_SELFTEST_POWER"] = power_folder("power-battery", "0", "Discharging")
+got = skipped(["--now"])
+check("P4: --now never skips the power: not started, and the summary tells what was read",
+      (got[:3], got[3]["power"], got[3]["failed"][:1]),
+      ((3, "power", False), "lightning online 0; battery Discharging",
+       ["not started: no mains power (lightning online 0; battery Discharging)"]))
+env["FRAME_SELFTEST_POWER"] = on_cable
+
+# ---- the power during a run: every process of it ends ----
+sleepy = os.path.join(base, "sleepy")
+os.makedirs(sleepy)
+pids_file = os.path.join(base, "pids.txt")
+with open(os.path.join(sleepy, "run.sh"), "w") as handle:
+    handle.write("""#!/bin/bash
+echo "=== night: night-test.sh @app  (at most 330 s, 9 checks)"
+echo "ok   N1: started"
+timeout 300 sleep 300 &                     # a process group of its own, as run.sh's timeout makes
+echo $! >> "$PIDS"
+( trap '' TERM; sleep 300 ) &               # deaf to SIGTERM, and so is its sleep
+echo $! >> "$PIDS"
+( sleep 300 & echo $! >> "$PIDS" )          # its parent ends at once
+echo $$ >> "$PIDS"
+sleep 300
+""")
+live = power_folder("power-live", "1", "Charging")
+env.update(FRAME_SELFTEST_TESTS=sleepy, FRAME_SELFTEST_POWER=live, FRAME_SELFTEST_EVERY="1", PIDS=pids_file)
+process = subprocess.Popen([sys.executable, wrapper], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+end = time.time() + 20
+while time.time() < end and not (os.path.exists(pids_file) and len(open(pids_file).read().split()) >= 4):
+    time.sleep(0.2)
+pids = [int(pid) for pid in open(pids_file).read().split()] if os.path.exists(pids_file) else []
+session = pids[-1] if pids else -1
+with open(os.path.join(live, "lightning", "online"), "w") as handle:
+    handle.write("0\n")
+with open(os.path.join(live, "battery", "status"), "w") as handle:
+    handle.write("Discharging\n")
+pulled = time.time()
+try:
+    process.wait(timeout=60)
+except subprocess.TimeoutExpired:
+    process.kill()
+    process.wait()
+took = time.time() - pulled
+
+
+def alive(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as handle:
+            return handle.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def in_session(sid):
+    found = []
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if entry.isdigit() and alive(int(entry)):
+            try:
+                with open("/proc/%s/stat" % entry) as handle:
+                    fields = handle.read().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            if fields[3] == str(sid):
+                found.append(int(entry))
+    return found
+
+
+summary = json.load(open(summary_file))
+if not os.path.isdir("/proc"):
+    print("FAIL P5, P6: need Linux: without /proc the processes of a run cannot be told")
+check("P5: the cable pulled during a run: stopped after the next reading, exit 3, stopped: power, told as a FAIL line",
+      (process.returncode, summary["stopped"], [line[:31] for line in summary["failed"]], took < 20),
+      (3, "power", ["stopped: mains power gone (ligh"], True))
+check("P6: every process of the run ended: run.sh, a timeout in its own group, an orphan, and one deaf to SIGTERM "
+      "(SIGKILL after 10 s)", (len(pids), [pid for pid in pids if alive(pid)], in_session(session), took >= 9.5,
+                               os.path.isdir("/proc")), (4, [], [], True, True))
+for pid in in_session(session):     # never leave them behind, whatever the checks said
+    os.kill(pid, 9)
+env.update(FRAME_SELFTEST_TESTS=tests, FRAME_SELFTEST_POWER=on_cable)
+del env["FRAME_SELFTEST_EVERY"], env["PIDS"]
+
+# ---- the room ----
+trash_dir = os.path.join(home, ".local", "share", "Trash")
+for folder in (os.path.join(trash_dir, "files"), cache, os.path.join(home, ".local", "share", "picture-frame-tests")):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "room-100k"), "wb") as handle:
+        handle.write(b"r" * 100000)
+env["FRAME_SELFTEST_CAP"] = "250000"
+got = skipped()
+sizes = got[3]["storage"] or {}
+check("C1: the tests' folder, their copies and the trash, 100 kB each, added up over a cap of 250 kB: "
+      "not started, exit 4, stopped: storage, the sizes told",
+      (got[:3], all(sizes.get(key, 0) >= 100000 for key in ("cache", "tests", "trash")),
+       sizes.get("total", 0) == sum(sizes.get(key, 0) for key in ("cache", "tests", "trash"))),
+      ((4, "storage", False), True, True))
+env["FRAME_SELFTEST_CAP"] = "100000000"
+env["FRAME_SELFTEST_FREE"] = "1e18"
+check("C2: less free room than asked for: not started, exit 4, stopped: storage", skipped()[:3], (4, "storage", False))
+env["FRAME_SELFTEST_FREE"] = "1"
+check("C3: within both: it runs", skipped()[:3], (0, None, True))
+del env["FRAME_SELFTEST_CAP"], env["CANNED_EXIT"]
+
+
+# ---- the copies install.sh sends ----
+def tests_tar(marker, cut=None):
+    """A tar of the tests: frame-env.sh, harness.qml, a marker, run.sh last.
+    cut "member": it ends inside run.sh; "boundary": it ends right before run.sh."""
+    data = io.BytesIO()
+    boundary = 0
+    with tarfile.open(fileobj=data, mode="w") as tar:
+        for name, body in (("frame-env.sh", b"# env\n"), ("harness.qml", b"// harness\n"),
+                           ("marker-%s.txt" % marker, marker.encode()), ("run.sh", b"#" * 2000)):
+            if name == "run.sh":
+                boundary = tar.offset
+            info = tarfile.TarInfo("./" + name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    whole = data.getvalue()
+    return whole if cut is None else whole[:boundary + 512 + 700] if cut == "member" else whole[:boundary]
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+checker = os.path.join(here, "..", "tools", "archive-check.sh")
+
+
+def archive_check(data, *needed):
+    path = os.path.join(base, "check.tar")
+    with open(path, "wb") as handle:
+        handle.write(data)
+    done = subprocess.run(["sh", checker, path] + list(needed), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+whole = tests_tar("one")
+check("I1: archive-check.sh on a whole tar: exit 0, its sha256",
+      archive_check(whole, "run.sh", "frame-env.sh", "harness.qml"), (0, sha(whole)))
+check("I2: archive-check.sh on a tar cut inside its last file: refused",
+      archive_check(tests_tar("one", "member"), "run.sh")[0] != 0, True)
+check("I3: archive-check.sh on a tar cut right before run.sh (whole as far as it goes): refused, run.sh missing",
+      archive_check(tests_tar("one", "boundary"), "run.sh", "frame-env.sh", "harness.qml"),
+      (1, "archive-check: %s lacks run.sh" % os.path.join(base, "check.tar")))
+install = open(os.path.join(here, "..", "install.sh")).read()
+named = {}
+for name in ("tests", "r7"):
+    found = re.search(r'archive-check\.sh" "\$work/%s\.tar" ([^)]*)\)' % name, install)
+    named[name] = sorted(found.group(1).split()) if found else None
+check("I4: install.sh asks archive-check.sh for what the tablet's --place needs",
+      named, {name: sorted(files) for name, files in selftest.NEEDED.items()})
 
 place_home = os.path.join(home, ".local", "share", "picture-frame-tests")
-for number in (1, 2, 3):
-    done = run(["--place", "tests"], tar_of("run%d.sh" % number, "copy %d" % number))
-check("S15: --place three times: the newest copy whole, the one before as tests.before, the first in the trash",
-      (sorted(os.listdir(os.path.join(place_home, "tests"))), sorted(os.listdir(os.path.join(place_home, "tests.before"))),
-       "tests.before" in os.listdir(trash), done.returncode), (["run3.sh"], ["run2.sh"], True, 0))
-done = run(["--place", "../x"], b"")
-check("S16: --place refuses a name that is not plain", (done.returncode != 0, os.path.exists(os.path.join(home, ".local", "share", "x"))),
-      (True, False))
+
+
+def placed():
+    folder = os.path.join(place_home, "tests")
+    return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+
+for marker in ("one", "two", "three"):
+    done = run(["--place", "tests", sha(tests_tar(marker))], tests_tar(marker))
+check("I5: --place three times: the newest copy whole, the one before as tests.before, the first in the trash",
+      (placed(), sorted(os.listdir(os.path.join(place_home, "tests.before"))),
+       "tests.before" in os.listdir(os.path.join(trash_dir, "files")), done.returncode),
+      (["frame-env.sh", "harness.qml", "marker-three.txt", "run.sh"],
+       ["frame-env.sh", "harness.qml", "marker-two.txt", "run.sh"], True, 0))
+before = placed()
+done = run(["--place", "tests", sha(tests_tar("four"))], tests_tar("four", "member"))
+check("I6: a tar cut on the way (its sha256 is not the one sent): refused, the copy in place stays",
+      (done.returncode != 0, placed()), (True, before))
+cut = tests_tar("four", "boundary")
+done = run(["--place", "tests", sha(cut)], cut)
+check("I7: a tar cut before run.sh, sent with its own sha256: refused for what it lacks, the copy in place stays",
+      (done.returncode != 0, "lacks run.sh" in done.stdout.decode(), placed()), (True, True, before))
+done = run(["--place", "tests", "0" * 64], tests_tar("four"))
+check("I8: a whole tar with another sha256: refused, the copy in place stays", (done.returncode != 0, placed()),
+      (True, before))
+done = run(["--place", "../x", sha(whole)], whole)
+check("I9: --place refuses a name that is not tests or r7",
+      (done.returncode != 0, os.path.exists(os.path.join(home, ".local", "share", "x"))), (True, False))
 
 # ---- the folders it may take: every one a test of the night makes ----
 plan = subprocess.run(["sed", "-n", "/^plan()/,/^PLAN$/p", os.path.join(here, "run.sh")], stdout=subprocess.PIPE,
