@@ -9,7 +9,10 @@
 # leaving-out back adds a request to show it again once the client may have
 # seen the first, with that request's place (U1, F2), and else drops the
 # first (U2). The queue keeps every request (F3); the album's files are
-# matched by id, whatever their ending and whenever they come (F4). The
+# matched by id, whatever their ending and whenever they come (F4).
+# Without lists from a server, a request taken back before it was seen
+# leaves nothing behind (G1), and one the server has taken stays in force
+# (G2). The
 # test plays the client through the hand-over files. Own settings, state,
 # stand-in backlight; the photos are only read (F4 has an album of its own:
 # links to some of them, and PNGs it writes).
@@ -242,6 +245,33 @@ elif phase == "png":
     counted = until(lambda: of() == 11, 10)
     say(seen and counted, "F4: one that comes later as a PNG is left out too, and kept by its file name",
         "show %s of 11 (13 files), hidden %s" % (of(), kept("hidden")))
+elif phase == "nolists":
+    # G1: no lists from a server ever, one photo left out before on this
+    # device; a photo left out, its place chosen, and taken back at once
+    # (no client could see it): nothing of it stays, after the run as well
+    c = learned["c"]
+    left = kept("hidden")
+    say(left == [c] and kept("hideQueue") == [] and kept("hiddenServer") in (None, ""),
+        "G1: without lists from a server, a leaving-out taken back before it was seen leaves nothing: only the earlier one stays out",
+        "hidden %s, queue %s" % (left, kept("hideQueue")))
+elif phase == "nolists-ack":
+    # G2: still no lists; a photo left out on this device, and the server
+    # takes the request (hide_done, no lists): it stays out, kept as such
+    c = learned["c"]
+    fresh = until(lambda: [entry for entry in state().get("hide_queue") or [] if entry.get("on") is True], 40) or [{}]
+    photo = fresh[0].get("photo")
+    hand(hide_done=[fresh[0].get("id")])
+    # The count follows once the show is arranged anew and the state written
+    # (on the tablet not always at once).
+    counted = until(lambda: of() == total - 2, 10)
+    settled = until(lambda: kept("hideQueue") == [] and sorted(kept("hidden") or []) == sorted([c, photo + ".jpg"]))
+    # The kept baseline is a setting of its own, written as the others are:
+    # waited for as well (on the tablet it came a moment later).
+    until(lambda: photo in ((kept("hiddenBase") or {}).get("device") or []))
+    base = kept("hiddenBase") or {}
+    say(counted and settled and photo in (base.get("device") or []) and stem(c) in (base.get("device") or []),
+        "G2: without lists, a request the server has taken keeps its photo out, and what is left out here keeps it",
+        "show %s of %s, hidden %s, kept here %s" % (of(), total, kept("hidden"), base))
 json.dump(learned, open(learned_path, "w"))
 PY
 }
@@ -293,4 +323,19 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
 PNG
 printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\nbrightnessScale=2\nhiddenScope="[]"\n' > "$R/config-png/picture-frame/frame.conf"
 held_run png "photo,photo" "$R/config-png" "$R/remote-png" "$R/album"
+# G1, G2: settings of their own, with no lists from a server: one photo left
+# out before, on this device
+mkdir -p "$R/config-nolists/picture-frame" "$R/remote-nolists"
+python3 - "$R/config-nolists/picture-frame/frame.conf" "$R/learned.json" "$P" <<'NOLISTS'
+import json, os, sys
+c = sorted(name for name in os.listdir(sys.argv[3]) if name.endswith(".jpg"))[4]
+open(sys.argv[1], "w").write('[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\nbrightnessScale=2\n'
+                             'hidden=[\\"%s\\"]\nhiddenScope=[]\n' % c)
+learned = json.load(open(sys.argv[2]))
+learned["c"] = c
+json.dump(learned, open(sys.argv[2], "w"))
+NOLISTS
+run nolists "photo,call:hideCurrent,call:chooseHideScope:device,call:undoHide" local "$R/config-nolists"
+client nolists "$R/config-nolists" "$R/remote-nolists"
+held_run nolists-ack "photo,call:hideCurrent,call:chooseHideScope:device" "$R/config-nolists" "$R/remote-nolists"
 echo "test folder: $R"

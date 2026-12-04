@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204162926.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Ausblenden: zwei Randfälle mehr",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ausblenden",
+        "text": "Ein sofort zurückgenommenes Ausblenden hinterlässt nichts, auch ohne Server; eine Anfrage gilt erst als erledigt, wenn die Listen danach sie zeigen."
+      }
+    ]
+  },
+  {
     "version": "261204160921.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",

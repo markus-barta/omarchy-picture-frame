@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204162926.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T16:29:26Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Leaving out: two more edge cases",
+  "headline_de": "Ausblenden: zwei Randfälle mehr",
+  "items": [
+    {
+      "pill_en": "Leave out",
+      "pill_de": "Ausblenden",
+      "benefit_en": "A leaving-out taken back at once leaves nothing, also without a server; a request counts as done only once lists asked for after it show it.",
+      "benefit_de": "Ein sofort zurückgenommenes Ausblenden hinterlässt nichts, auch ohne Server; eine Anfrage gilt erst als erledigt, wenn die Listen danach sie zeigen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
