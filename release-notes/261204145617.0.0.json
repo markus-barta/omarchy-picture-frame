@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204145617.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T14:56:17Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "The choice explains itself",
+  "headline_de": "Die Auswahl erklärt sich",
+  "items": [
+    {
+      "pill_en": "Choice",
+      "pill_de": "Auswahl",
+      "benefit_en": "A quiet line under each row says what it does: \"Dieser Monat\" is every December, \"Um diesen Tag\" a week around today, both from all years. The name filter is now called \"Person\".",
+      "benefit_de": "Unter jeder Zeile steht leise, was sie tut: „Dieser Monat“ ist jeder Dezember, „Um diesen Tag“ eine Woche um heute, beides aus allen Jahren. Der Namensfilter heißt jetzt „Person“.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

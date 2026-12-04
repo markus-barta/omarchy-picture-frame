@@ -3369,6 +3369,7 @@ Window {
                         id: lastRow
                         first: true
                         icon: "calendar-range"; label: "Zuletzt"
+                        note: "Bis heute"     // short: the choices stand beside it
                         Segmented {
                             limit: lastRow.room
                             options: [["all", "Alle"], ["d30", "30 Tage"], ["d90", "90 Tage"], ["m12", "12 Monate"], ["m24", "2 Jahre"]]
@@ -3379,6 +3380,9 @@ Window {
                     SettingRow {
                         id: calendarRow
                         icon: "calendar-days"; label: "Kalender"
+                        // What is not plain from the names: these two take every year.
+                        note: "Dieser Monat: jeder " + Qt.locale("de_DE").monthName(Number(win.today.substring(5, 7)) - 1, Locale.LongFormat)
+                            + " · Um diesen Tag: ± 1 Woche · aus allen Jahren"
                         Segmented {
                             limit: calendarRow.room
                             options: [["ytd", "Dieses Jahr"], ["lastyear", "Letztes Jahr"], ["thismonth", "Dieser Monat"], ["onthisday", "Um diesen Tag"]]
@@ -3389,6 +3393,7 @@ Window {
                     SettingRow {
                         id: yearsRow
                         icon: "calendar"; label: "Jahre"
+                        note: "Eines oder mehrere antippen"
                         Flow {
                             // As wide as the years need, at most the row: then they go on in a further line.
                             width: Math.min(yearsRow.room, win.albumYears.length * 64 + Math.max(0, win.albumYears.length - 1) * 6)
@@ -3414,7 +3419,8 @@ Window {
                     SettingRow {
                         id: whoRow
                         first: true
-                        icon: "tag"; label: "Fotos"
+                        icon: "tag"; label: "Person"
+                        note: "Fotos mit diesem Namen"
                         Flow {
                             id: whoFlow
                             readonly property var choices: [""].concat(win.names)
@@ -3458,7 +3464,8 @@ Window {
                     SettingRow {
                         first: true
                         icon: "eye-off"; label: "Ausgeblendet"
-                        note: win.hiddenList.length === 0 ? "Keine Fotos" : win.hiddenList.length === 1 ? "1 Foto" : win.hiddenList.length + " Fotos"
+                        note: win.hiddenList.length === 0 ? "Keine · das Auge in der Leiste blendet ein Foto aus"
+                            : win.hiddenList.length === 1 ? "1 Foto" : win.hiddenList.length + " Fotos"
                         Chip {
                             visible: win.hiddenList.length > 0
                             width: visible ? implicitWidth : 0

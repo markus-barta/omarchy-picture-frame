@@ -1,5 +1,19 @@
 [
   {
+    "version": "261204145617.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "fix",
+    "headline": "Die Auswahl erklärt sich",
+    "intro": "",
+    "items": [
+      {
+        "label": "Auswahl",
+        "text": "Unter jeder Zeile steht leise, was sie tut: „Dieser Monat“ ist jeder Dezember, „Um diesen Tag“ eine Woche um heute, beides aus allen Jahren. Der Namensfilter heißt jetzt „Person“."
+      }
+    ]
+  },
+  {
     "version": "261204144610.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
