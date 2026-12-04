@@ -9,12 +9,19 @@ Optional. It needs OpenCV (the cv2 module) and the YuNet face model next to
 this script; without them it says so and ends, and the frame works as before.
 
 Writes ~/.local/state/picture-frame/focus.json: for every photo its file name
-and either [] (no face found) or ten numbers, all as fractions of the photo's
-width and height: x, y, the point to ride to (the middle of the box around
-all eyes); left, top, right, bottom of the box around all faces; and left,
-top, right, bottom of the box around all eyes, noses and mouths with some
-room, the part that must stay in view. A photo that has such an entry is not
-looked at again; one with the six numbers of an earlier version is.
+and either [] (no face found) or twenty numbers, all as fractions of the
+photo's width and height: x, y, the point to ride to (the middle of the box
+around all eyes); left, top, right, bottom of the box around all faces;
+left, top, right, bottom of the box around all eyes, noses and mouths with
+some room, the part that must stay in view; and then the same ten for the
+surest face alone (its eyes, its box, its eyes, nose and mouth). Where not all
+faces fit on the screen, the slideshow keeps the surest one in view. A photo
+that has such an entry is not looked at again; one with the six or ten
+numbers of an earlier version is.
+
+The surest face is the one seen in the most of the four quarter turns (a
+real face is usually found in several; a pattern that looks like a face, a
+toy, a hand, a blanket, mostly in one), then the one with the best score.
 """
 import argparse
 import json
@@ -24,6 +31,7 @@ import time
 
 LONG_SIDE = 800         # faces are looked for on a copy scaled to this
 MIN_SCORE = 0.75
+SEEN_SCORE = 0.5        # a weaker find still counts as having seen a face there, in that turn
 MIN_SHARE = 0.15        # a face under this share of the largest one's area is a passer-by
 CORE_ROOM = 0.3         # room around eyes, nose and mouth, as a share of their box's longer side
 
@@ -81,7 +89,7 @@ def overlap(a, b):
 
 
 def look(cv2, detector, path):
-    """[] or the ten numbers for one photo; None if it cannot be read."""
+    """[] or the twenty numbers for one photo; None if it cannot be read."""
     image = cv2.imread(path, cv2.IMREAD_COLOR)
     if image is None:
         return None
@@ -94,14 +102,23 @@ def look(cv2, detector, path):
     # The detector only knows upright faces, and babies get photographed lying
     # down: look at the photo in all four quarter turns.
     rotations = (None, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_CLOCKWISE)
-    faces = []
+    faces, seen = [], []
     for turns, rotation in enumerate(rotations):
         turned = image if rotation is None else cv2.rotate(image, rotation)
         detector.setInputSize((turned.shape[1], turned.shape[0]))
         _, found = detector.detect(turned)
         for face in (found if found is not None else []):
+            if face[14] >= SEEN_SCORE:
+                seen.append((turns, turned_back(face, turns, width, height)[0]))
             if face[14] >= MIN_SCORE:
                 faces.append(turned_back(face, turns, width, height))
+    return summary(faces, seen, width, height)
+
+
+def summary(faces, seen, width, height):
+    """The twenty numbers (or []) for the faces found, each (box, eyes, score,
+    core) in pixels of a `width` x `height` copy; `seen`: every find of at
+    least SEEN_SCORE as (turn, box)."""
     faces.sort(key=lambda face: -face[2])
     kept = []
     for face in faces:
@@ -115,17 +132,24 @@ def look(cv2, detector, path):
 
     largest = max(area(face) for face in kept)
     kept = [face for face in kept if area(face) >= MIN_SHARE * largest]
-    eyes_x = [x for _, eyes, _, _ in kept for x, _ in eyes]
-    eyes_y = [y for _, eyes, _, _ in kept for _, y in eyes]
 
     def share(value, whole):
         return round(min(1.0, max(0.0, float(value) / whole)), 4)
 
-    return [share((min(eyes_x) + max(eyes_x)) / 2, width), share((min(eyes_y) + max(eyes_y)) / 2, height),
-            share(min(face[0][0] for face in kept), width), share(min(face[0][1] for face in kept), height),
-            share(max(face[0][2] for face in kept), width), share(max(face[0][3] for face in kept), height),
-            share(min(face[3][0] for face in kept), width), share(min(face[3][1] for face in kept), height),
-            share(max(face[3][2] for face in kept), width), share(max(face[3][3] for face in kept), height)]
+    def numbers(group):
+        eyes_x = [x for _, eyes, _, _ in group for x, _ in eyes]
+        eyes_y = [y for _, eyes, _, _ in group for _, y in eyes]
+        return [share((min(eyes_x) + max(eyes_x)) / 2, width), share((min(eyes_y) + max(eyes_y)) / 2, height),
+                share(min(face[0][0] for face in group), width), share(min(face[0][1] for face in group), height),
+                share(max(face[0][2] for face in group), width), share(max(face[0][3] for face in group), height),
+                share(min(face[3][0] for face in group), width), share(min(face[3][1] for face in group), height),
+                share(max(face[3][2] for face in group), width), share(max(face[3][3] for face in group), height)]
+
+    def turns_seen(face):
+        return len({turns for turns, box in seen if overlap(face[0], box) >= 0.3})
+
+    surest = max(kept, key=lambda face: (turns_seen(face), face[2]))
+    return numbers(kept) + numbers([surest])
 
 
 def main():
@@ -153,13 +177,16 @@ def main():
         known = {}
     names = sorted(name for name in os.listdir(folder) if name.lower().endswith((".jpg", ".jpeg", ".png")))
     # An entry of another length is from an earlier version: that photo is looked at again.
-    focus = {name: known[name] for name in names if name in known and len(known[name]) in (0, 10)}
+    focus = {name: known[name] for name in names if name in known and len(known[name]) in (0, 20)}
     todo = [name for name in names if name not in focus]
     if not todo and len(focus) == len(known):
         print("faces: nothing new among %d photos" % len(names), flush=True)
         return 0
 
-    detector = cv2.FaceDetectorYN.create(args.model, "", (LONG_SIDE, LONG_SIDE), MIN_SCORE, 0.3, 50)
+    # Finds from SEEN_SCORE up: the weaker ones only count the turns a face was
+    # seen in. Those of MIN_SCORE come out the same as with that as the floor,
+    # as only a find of a better score can put one aside.
+    detector = cv2.FaceDetectorYN.create(args.model, "", (LONG_SIDE, LONG_SIDE), SEEN_SCORE, 0.3, 50)
     started, with_faces = time.time(), 0
     for count, name in enumerate(todo, 1):
         try:

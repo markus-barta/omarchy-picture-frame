@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261204143318.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-04T14:33:18Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Faces stay in view",
+  "headline_de": "Gesichter bleiben im Bild",
+  "items": [
+    {
+      "pill_en": "Faces",
+      "pill_de": "Gesichter",
+      "benefit_en": "When the frame takes something for a face that is none, it no longer cuts off the real face: where not all fit, the surest one stays whole in view.",
+      "benefit_de": "Hält der Rahmen etwas für ein Gesicht, das keins ist, schneidet er das echte Gesicht nicht mehr ab: Passen nicht alle ins Bild, bleibt das sicherste ganz zu sehen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
