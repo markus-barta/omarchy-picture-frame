@@ -293,7 +293,9 @@ file for its owner only. Naming the server again starts a new pairing.
   slideshow looks at them once a second. Into `inbox.json` the client
   writes the commands, the pairing code, since when the server has not
   answered, the requests the server has taken (`hide_done`) and the
-  server's lists of the photos left out (`hidden`: `rev`, `all`, `device`);
+  server's lists of the photos left out (`hidden`: `rev`, `all`, `device`,
+  from the answers to the reports and to the long poll, which the server
+  wakes when they change; only a newer `rev` is taken);
   into `state.json` the slideshow writes how it stands and its requests
   (`hide_queue`: `id`, `photo`, `scope`, `on`). Fields one side does not
   know are passed over. Nothing from the server is used unchecked.

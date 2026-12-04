@@ -980,6 +980,26 @@ turn(client, fetched=fr.plain_commands([{"id": "n1", "name": "next"}]))
 check("L5: an answer without lists changes nothing, and the next inbox still carries the last ones",
       ([command["id"] for command in inbox(folder)["commands"]], inbox(folder)["hidden"]["rev"]), (["n1"], 2))
 
+client.told_at -= fr.SAY_AGAIN + 1
+turn(client)
+answer_report(client, {"hidden": {"rev": 1, "all": [G1, G3], "device": []}})
+turn(client)
+check("L6: an older revision arriving after a newer one (a report's answer crossed the long poll's) is not taken",
+      inbox(folder)["hidden"], {"rev": 2, "all": [], "device": [G2]})
+
+print("--- 11d. the long poll brings the lists too, also with no command ---")
+poll_folder = tempfile.mkdtemp(prefix="remote-unit-")
+poller = fr.Client(Answers({"commands": [], "hidden": {"rev": 7, "all": [G3], "device": [G1]}},
+                           {"commands": [{"id": "p9", "name": "next"}], "hidden": {"rev": 6, "all": [], "device": []}}),
+                   poll_folder, "server-a")
+app_says(poller, poll_folder)
+threading.Thread(target=poller.listen, daemon=True).start()
+time.sleep(1.5)
+turn(poller)
+check("L7: lists that woke the question with no command reach the inbox; an older revision after them does not, its command does",
+      (inbox(poll_folder).get("hidden"), [command["id"] for command in inbox(poll_folder)["commands"]]),
+      ({"rev": 7, "all": [G3], "device": [G1]}, ["p9"]))
+
 print()
 print("FAILED: %s" % ", ".join(failed) if failed else "all checks passed")
 sys.exit(1 if failed else 0)

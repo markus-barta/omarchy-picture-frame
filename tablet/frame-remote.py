@@ -308,7 +308,9 @@ class Wire:
                                        the frame made up; 202 while it waits,
                                        200 once it was accepted
       GET  <url>/commands?wait=30   -> { commands: [{ id, name, args }] }, held
-                                       until there is one or the time is up
+                                       until there is one or the time is up;
+                                       may carry hidden too, and comes at once
+                                       when those lists change
       POST <url>/state              <- how the frame stands; the answer may
                                        carry hidden: { rev, all, device }, the
                                        photos left out on all frames and on
@@ -522,6 +524,7 @@ class Client:
         self.wake = threading.Event()
         self.code = code            # the code to show while the server has not accepted this frame
         self.fetched = []           # commands the long poll brought
+        self.hidden_heard = []      # lists of the photos left out the long poll brought
         self.heard = []             # what talk() heard of a report: (the answer or None, what was told)
         self.outgoing = None        # the report to send next
         self.hide_out = None        # the hide request to send next
@@ -709,9 +712,16 @@ class Client:
         form = whole(answer.get("api"))
         if form is not None and form > 1:
             self.grumble("server", Trouble("the server speaks a newer form (api %d) than this client knows" % form))
-        # The photos left out, by a new revision: into the inbox (publish() sees the change).
-        hidden = plain_hidden(answer.get("hidden"))
-        if hidden is not None and (self.hidden is None or hidden["rev"] != self.hidden["rev"]):
+        self.take_hidden(answer.get("hidden"))
+
+    def take_hidden(self, given):
+        """The server's lists of the photos left out, from a report's answer or
+        the long poll's: into the inbox (publish() sees the change) when newer
+        than those it has. Only newer: the two answers can cross on the way, and
+        an older revision arriving after a newer one would bring back what was
+        just changed."""
+        hidden = plain_hidden(given)
+        if hidden is not None and (self.hidden is None or hidden["rev"] > self.hidden["rev"]):
             self.hidden = hidden
 
     def settle_hide(self, ident, outcome):
@@ -779,8 +789,11 @@ class Client:
             heard, self.heard = self.heard, []
             fetched, self.fetched = self.fetched, []
             hides_heard, self.hide_heard = self.hide_heard, []
+            hidden_heard, self.hidden_heard = self.hidden_heard, []
         for answer, told in heard:
             self.settle(answer, told)
+        for given in hidden_heard:
+            self.take_hidden(given)
         for ident, outcome in hides_heard:
             self.settle_hide(ident, outcome)
         self.expire()
@@ -924,6 +937,11 @@ class Client:
                 # answer came later than the question's deadline allows (it
                 # won a race with that deadline): what is still good comes again.
                 continue
+            if isinstance(answer, dict) and answer.get("hidden") is not None:
+                # The lists of the photos left out, also when they woke the
+                # question with no command: run() takes them in.
+                with self.lock:
+                    self.hidden_heard.append(answer.get("hidden"))
             fresh = plain_commands(answer.get("commands"))
             if fresh:
                 # The server hands out every command it has not heard of as
