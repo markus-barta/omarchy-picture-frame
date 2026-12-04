@@ -44,6 +44,7 @@ Settings:
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |
 | | Dezent (faint) | Shows the date at half strength |
+| | Auf dem Foto (on the photo) | How the date, the number and the marks at the top right sit on the photo, as on the e-ink frame: Verlauf (a dark fade at the bottom, the default), Weich (a soft outline), Kontur (a crisp outline), Grau (a grey band behind them) or Weiß (a white plate with dark letters). |
 | | Nummer (number) | Off, "#15" or "15/196": the photo's place in the whole album, small in the other corner. It is counted as the server counts it for the e-ink frame (by the day taken, then by the album's id for the photo), so a photo has the same number on both frames and keeps it whatever is shown and in which order. |
 | Nacht (night) | Nachtstunden (night hours) | Off, 21–6, 22–7, 23–7 or 23–8 |
 | | Nachts (at night) | Dimmed, or dark: the screen off, the show and the slow zoom standing still, the album sync resting. On battery the night is always dark. In the morning the black fades out over a minute and the show goes on. |
@@ -253,7 +254,7 @@ file for its owner only. Naming the server again starts a new pairing.
 - **Settings stay the frame's own.** The server keeps none for it: it shows
   what the frame reports, and a change made at the server comes as the
   command "set" with the settings to change: the interval, the order, fit or
-  fill, the date and its strength, the photo number, the transition, the slow
+  fill, the date and its strength, how the date, number and marks sit on the photo, the photo number, the transition, the slow
   zoom and its options, the time range of the photos (and the years picked),
   the night hours, their style, the wake and the weekend, the night's
   brightness, the brightness of the day, the orientation. The frame tells the

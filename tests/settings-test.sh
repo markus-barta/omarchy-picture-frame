@@ -75,6 +75,11 @@ send s15 set '{"range":"years","range_years":[]}'
 look "S16: the range \"years\" asked for with none picked is refused, and the range stays d30" 's.get("ignored") == ["range"] and st["range"] == "d30" and kept("range") == "d30"'
 send s16 set '{"night_brightness":0.371}'
 look "S17: a night brightness off its step of 0.01 is not taken" 's.get("ignored") == ["night_brightness"] and st["night_brightness"] == 0.37'
+send s17 set '{"overlay_style":"plate"}'
+look "S18: how the date, the number and the marks sit on the photo: plate taken and kept; the e-ink frame's raster is not offered here" \
+     's.get("ignored") == [] and st["overlay_style"] == "plate" and kept("overlayStyle") == "plate" and s["choices"]["overlay_style"] == ["fade", "soft", "outline", "tint", "plate"]'
+send s18 set '{"overlay_style":"raster"}'
+look "S19: raster is ignored, plate stays" 's.get("ignored") == ["overlay_style"] and st["overlay_style"] == "plate"'
 send s12 set '{"range":"all"}'
 send s13 sync
 look "S14: sync: the request for the sync service is written" \

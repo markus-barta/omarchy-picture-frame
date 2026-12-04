@@ -1,5 +1,23 @@
 [
   {
+    "version": "261204065420.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "4. Dezember 2026",
+    "kind": "feature",
+    "headline": "Datum und Nummer: fünf Darstellungen",
+    "intro": "",
+    "items": [
+      {
+        "label": "Auf dem Foto",
+        "text": "Wie Datum, Nummer und Zeichen auf dem Foto sitzen, lässt sich wählen, wie am E-Ink-Rahmen: Verlauf, Weich, Kontur, Grau oder Weiß."
+      },
+      {
+        "label": "Akku",
+        "text": "Bei „Bitte laden“ leuchtet der Bildschirm nur noch schwach; so reicht der Rest des Akkus länger."
+      }
+    ]
+  },
+  {
     "version": "261203185248.0.0",
     "scheme": "inspr-calver-3",
     "date": "3. Dezember 2026",
