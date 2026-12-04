@@ -216,6 +216,7 @@ tablet; no photo leaves it.
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
 | `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches commands from a server and reports how the frame stands, see "Remote control" |
+| `frame-selftest.py`, `picture-frame-selftest.timer` | The frame's own long tests every night at 01:30, on mains power only, see "Nightly self-test" |
 
 On the tablet:
 
@@ -329,7 +330,7 @@ sh ~/.local/share/picture-frame/remove.sh
 ```
 
 This stops the services, takes the autostart line and the launcher entry away
-and moves the app folder aside. Photos and settings stay.
+and moves the app folder and the tests aside. Photos and settings stay.
 
 ## Good to know
 
@@ -404,6 +405,31 @@ rotations, and keeps them as the artifact `sheet-pictures`
 two apps are the same files, as the pictures would then show no change.
 `tests/smoke-test.sh` is not run there: it starts the new build on a copy of
 the frame's own settings file, so it needs the tablet.
+
+### Nightly self-test
+
+The tablet also runs the long tests itself, every night at 01:30, for the
+timing of its own hardware: `tests/run.sh night night2 battery barline
+wallclock quick` against the installed app and the frame's own photos (only
+read). `install.sh` puts the tests and release 7's app in
+`~/.local/share/picture-frame-tests`; `picture-frame-selftest.timer` starts
+`frame-selftest.py`, behind everything else and only on mains power (the
+tablet must not run empty). A night that was missed is not made up in the
+morning. Each test runs the app with settings, state, battery and backlight
+folders of its own, so the frame on screen is not touched.
+
+The summary goes to `~/.local/state/picture-frame/selftest.json`: when, which
+release, the exit code, a line per test (ok, FAIL, checks, seconds) and the
+FAIL lines. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
+where the last seven logs are kept and the tests' own folders older than three
+days go to the trash. To run it by hand:
+
+```sh
+systemctl --user start picture-frame-selftest.service
+```
+
+`FRAME_SELFTEST_DRY=1 python3 ~/.local/share/picture-frame/frame-selftest.py`
+runs one quick test only, to see the whole run work.
 
 ## Credits
 
