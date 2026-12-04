@@ -37,9 +37,12 @@ def kept(key):
     found = re.search(r"^%s=(.*)$" % key, t, re.M)
     if not found:
         return None
+    # Qt's ini form: quoted only where the text needs it (a comma), but its
+    # quotes always escaped, as in [\"one.jpg\"]
     value = found.group(1)
     if value.startswith('"') and value.endswith('"'):
-        value = value[1:-1].replace('\\"', '"')
+        value = value[1:-1]
+    value = value.replace('\\"', '"')
     try:
         return json.loads(value)
     except ValueError:
