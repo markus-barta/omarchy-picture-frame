@@ -57,6 +57,11 @@ Window {
         property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
         property string hidden: "[]"      // file names left out, as a JSON list
         property string hiddenScope: ""   // of those, the ones left out on all devices, as a JSON list; "" until first kept
+        // Leaving out and showing again, for the server: [{ id, photo, scope, on }],
+        // oldest first, as JSON; each stays until the client says the server has it.
+        property string hideQueue: "[]"
+        property real hiddenRev: -1       // the revision of the server's lists of those left out last taken; -1: none
+        property string hideAsking: ""    // the photo just left out while its place is being chosen
         property string range: "all"      // the time the photos shown are from, see rangeTest()
         property string tags: "{}"        // the names set on photos: file name without ending -> list, as JSON
         property string who: ""           // only the photos with this name are shown; empty: all
@@ -191,6 +196,11 @@ Window {
     // once made ("device" or "all"); this device by itself after 5 s.
     property string hideScopeAsked: ""
     property real hideScopeLeft: 1    // the 5 s running down, 1 to 0
+    // The requests for the server (prefs.hideQueue), and those of them that
+    // went into a state.json written, so the client may have seen them.
+    property var hideQueued: []
+    property var hideTold: ({})
+    property int hideCount: 0       // makes each request's id its own within a run
     property int batteryPercent: -1 // -1: not known
     property string batteryState: ""    // charging, full, discharging or idle (on power, not charging)
     property string batteryLeft: ""     // "noch ca. 5 h" while on battery
@@ -454,7 +464,7 @@ Window {
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
     Component.onCompleted: {
-        Qt.callLater(() => prefs.starts += 1)   // the settings as loaded are what gets written (see starts)
+        Qt.callLater(afterLoad)     // the settings as loaded are what gets written (see starts)
         writeNightMark()        // a mark left by an earlier run is put right at once
         readBattery()
         readVersion()
@@ -483,6 +493,32 @@ Window {
             hiddenAll = all
         } catch (error) {
             hiddenAll = ({})
+        }
+        try {
+            const kept = JSON.parse(prefs.hideQueue)
+            hideQueued = Array.isArray(kept) ? kept.filter((entry) => entry && typeof entry.id === "string"
+                && isPhotoId(entry.photo) && (entry.scope === "device" || entry.scope === "all") && typeof entry.on === "boolean") : []
+        } catch (error) {
+            hideQueued = []
+        }
+    }
+    // Once the settings are loaded: no setting is written before (see starts).
+    function afterLoad() {
+        prefs.starts += 1
+        // The photos left out before there was a choice count as left out on
+        // all devices (see hiddenAll): the server hears so, once.
+        if (prefs.hiddenScope === "" && Object.keys(hidden).length) {
+            queueHides(Object.keys(hidden).map((name) => [name, "all", true]))
+            saveHidden()
+        }
+        // A photo left out just before the frame stopped, its place not chosen:
+        // this device, as after the 5 s.
+        const asking = prefs.hideAsking
+        if (asking !== "") {
+            const last = hideQueued.filter((entry) => entry.photo === stemOf(asking)).pop()
+            if (hidden[asking] === true && !(last && last.on))
+                queueHides([[asking, hiddenAll[asking] === true ? "all" : "device", true]])
+            prefs.hideAsking = ""
         }
     }
 
@@ -630,11 +666,15 @@ Window {
     function hideCurrent() {
         if (!order.length)
             return
+        // One left out just before, its place not chosen yet, keeps the one it would have had.
+        if (undoUrl !== "" && hideScopeAsked === "")
+            chooseHideScope("device")
         const set = Object.assign({}, hidden)
         set[nameOf(currentUrl)] = true
         undoUrl = currentUrl
         // Where it is left out: chosen in the panel, this device by itself after 5 s.
         hideScopeAsked = ""
+        prefs.hideAsking = nameOf(currentUrl)
         undoTimer.stop()
         scopeRun.restart()
         hidden = set
@@ -642,10 +682,17 @@ Window {
         direction = 1
         arrange()
     }
+    // Once, for the photo just left out: the server hears where with this.
     function chooseHideScope(scope) {
-        if (undoUrl === "")
+        if (undoUrl === "" || hideScopeAsked !== "")
             return
         scopeRun.stop()
+        if (hidden[nameOf(undoUrl)] !== true) {
+            // Shown again meanwhile, from the list of those left out: nothing to choose.
+            undoUrl = ""
+            prefs.hideAsking = ""
+            return
+        }
         hideScopeAsked = scope
         const all = Object.assign({}, hiddenAll)
         if (scope === "all")
@@ -654,21 +701,40 @@ Window {
             delete all[nameOf(undoUrl)]
         hiddenAll = all
         saveHidden()
+        queueHides([[nameOf(undoUrl), scope, true]])
+        prefs.hideAsking = ""
         undoTimer.interval = 2400   // the choice stays in view a moment, with the undo
         undoTimer.restart()
     }
-    // Takes the last leaving-out back and shows that photo again.
+    // Takes the last leaving-out back and shows that photo again. The server
+    // hears of it only if it may have heard of the leaving-out: once the
+    // place was chosen and its request went into a state.json written.
     function undoHide() {
         const url = undoUrl
+        const chosen = hideScopeAsked !== ""
         scopeRun.stop()
         undoUrl = ""
+        prefs.hideAsking = ""
         if (url === "" || hidden[nameOf(url)] !== true)
             return
-        unhide(url)
+        let quiet = !chosen
+        if (chosen) {
+            const photo = stemOf(url)
+            let last = -1
+            hideQueued.forEach((entry, index) => { if (entry.photo === photo && entry.on) last = index })
+            if (last >= 0 && hideTold[hideQueued[last].id] !== true) {
+                saveHideQueue(hideQueued.filter((entry, index) => index !== last))
+                quiet = true
+            }
+        }
+        unhide(url, quiet)
         const at = order.indexOf(url)
         if (at >= 0) { direction = -1; pos = at; show(url) }
     }
-    function unhide(url) {
+    // Shows a photo left out again; the server hears of it unless `quiet`.
+    function unhide(url, quiet) {
+        if (quiet !== true && hidden[nameOf(url)] === true)
+            queueHides([[nameOf(url), hiddenAll[nameOf(url)] === true ? "all" : "device", false]])
         const set = Object.assign({}, hidden)
         delete set[nameOf(url)]
         hidden = set
@@ -681,6 +747,90 @@ Window {
         arrange()
         if (hiddenPage > 0 && hiddenPage * 12 >= hiddenList.length)
             hiddenPage -= 1
+    }
+
+    // ---- leaving out, with the server ----
+    // What is left out here, or shown again, goes to the server as a request
+    // { id, photo, scope, on }: kept in prefs.hideQueue, oldest first, and
+    // listed in state.json (hide_queue) until the inbox says the server has
+    // it (hide_done). The server's own lists come back in the inbox (hidden)
+    // and are taken at each new revision; a request it does not have yet
+    // goes over them. A photo's id is its file name without the ending.
+    function isPhotoId(text) { return typeof text === "string" && /^[0-9A-Za-z-]{16,64}$/.test(text) }
+    // A list of [file name, "device" or "all", true to leave out or false to show again].
+    function queueHides(list) {
+        const added = []
+        for (const one of list) {
+            const photo = stemOf(one[0])
+            if (!isPhotoId(photo))
+                continue
+            hideCount += 1
+            added.push({ id: "h" + Date.now().toString(36) + "-" + hideCount.toString(36) + "-" + Math.floor(Math.random() * 46656).toString(36),
+                         photo: photo, scope: one[1] === "all" ? "all" : "device", on: one[2] === true })
+        }
+        if (added.length)
+            saveHideQueue(hideQueued.concat(added))
+    }
+    function saveHideQueue(list) {
+        hideQueued = list.slice(-256)     // a bound for a frame whose client never answers
+        prefs.hideQueue = JSON.stringify(hideQueued)
+    }
+    // The server's lists, at a new revision: left out here are those it
+    // lists on all devices or on this one, and those with a request it does
+    // not have yet; not those with a request to show them again. An id not
+    // in the album (yet) is kept as its file name.
+    function takeHidden(given) {
+        if (!given || typeof given !== "object" || !Number.isInteger(given.rev) || given.rev === prefs.hiddenRev
+                || !Array.isArray(given.all) || !Array.isArray(given.device))
+            return
+        const files = new Map()
+        for (const url of win.all)
+            files.set(stemOf(url), nameOf(url))
+        const fileOf = (photo) => files.has(photo) ? files.get(photo) : photo + ".jpg"
+        const set = {}, everywhere = {}
+        for (const photo of given.all.slice(0, 4096)) {
+            if (isPhotoId(photo)) {
+                set[fileOf(photo)] = true
+                everywhere[fileOf(photo)] = true
+            }
+        }
+        for (const photo of given.device.slice(0, 4096)) {
+            if (isPhotoId(photo))
+                set[fileOf(photo)] = true
+        }
+        for (const entry of hideQueued) {
+            const name = fileOf(entry.photo)
+            if (entry.on) {
+                set[name] = true
+                if (entry.scope === "all")
+                    everywhere[name] = true
+            } else {
+                delete set[name]
+                delete everywhere[name]
+            }
+        }
+        // The photo whose place is being chosen stays out.
+        if (undoUrl !== "" && hideScopeAsked === "")
+            set[nameOf(undoUrl)] = true
+        prefs.hiddenRev = given.rev
+        const same = (one, other) => JSON.stringify(Object.keys(one).sort()) === JSON.stringify(Object.keys(other).sort())
+        if (same(set, hidden) && same(everywhere, hiddenAll))
+            return
+        hidden = set
+        hiddenAll = everywhere
+        saveHidden()
+        arrange()
+        while (hiddenPage > 0 && hiddenPage * 12 >= hiddenList.length)
+            hiddenPage -= 1
+    }
+    // The requests the server has: they leave the queue.
+    function takeHideDone(ids) {
+        if (!Array.isArray(ids) || !ids.length)
+            return
+        const done = new Set(ids.slice(0, 256).filter((id) => typeof id === "string"))
+        const left = hideQueued.filter((entry) => !done.has(entry.id))
+        if (left.length !== hideQueued.length)
+            saveHideQueue(left)
     }
 
     // ---- changing the photo ----
@@ -1459,8 +1609,10 @@ Window {
     // the frame stands from another. Both lie in the folder the launcher
     // names as remote=<folder>; without it nothing of this runs.
     //   inbox.json  { form: 3, for, seq, commands: [{ id, name, args, by }],
-    //                 pair: "six digits" }
+    //                 pair: "six digits", away, hide_done: [ids],
+    //                 hidden: { rev, all: [photo ids], device: [photo ids] } }
     //   state.json  what remoteState() gives
+    // hide_done and hidden belong to the leaving out (see takeHidden).
     // The frame stays the owner of its settings: nothing outside keeps them
     // for it, and what it writes to state.json is how they are. The command
     // "set" asks for settings to be changed, as args { name: value }. Each
@@ -1811,6 +1963,11 @@ Window {
             remoteDone = []
             remoteIgnored = []
         }
+        // The server's lists of those left out, then the requests it has, in
+        // this order: lists from before a request was taken find it still in
+        // the queue. Also with the first inbox after a start: neither is a command.
+        takeHidden(inbox.hidden)
+        takeHideDone(inbox.hide_done)
         const done = remoteDone.slice()
         const commands = (Array.isArray(inbox.commands) ? inbox.commands : []).slice(0, 16)
         for (const command of commands) {
@@ -1889,7 +2046,9 @@ Window {
             position: shown !== "" && at < 0 ? null
                 : { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
             battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
-            release: versionNow
+            release: versionNow,
+            // Photos left out or shown again here that the server does not have yet, oldest first.
+            hide_queue: hideQueued.slice(0, 64)
         }
     }
     // Once a second: take what was handed in, then write the state if it
@@ -1913,6 +2072,12 @@ Window {
             return
         remoteWritten = state
         remoteWrittenAt = now
+        // From now on the client may have seen these requests (a request
+        // only moves up in the queue: all told before are among them).
+        const told = {}
+        for (const entry of hideQueued.slice(0, 64))
+            told[entry.id] = true
+        hideTold = told
         const request = new XMLHttpRequest()
         request.open("PUT", "file://" + remoteDir + "/state.json")
         request.send(state)

@@ -40,7 +40,7 @@ def fresh(folder=None, identity="server-a"):
     return fr.Client(NoWire(), folder, identity), folder
 
 
-def app_says(client, folder, settings=None, done=(), ignored=(), photo="p1", playing=True, server="server-a", held=None):
+def app_says(client, folder, settings=None, done=(), ignored=(), photo="p1", playing=True, server="server-a", held=None, hide_queue=None):
     """The slideshow writes how it stands; `server` is whom its done and ignored lists are for."""
     state = {"form": 3, "for": server, "seq": client.seq, "done": list(done), "ignored": list(ignored),
              "settings": settings or {"interval": 60}, "choices": {"interval": [30, 60]},
@@ -48,6 +48,8 @@ def app_says(client, folder, settings=None, done=(), ignored=(), photo="p1", pla
              "photo": {"id": photo, "taken": "2024-05-17", "shown_at": 1764712800}, "position": {"index": 1, "of": 9},
              "next_at": 1764712920, "screen": "dim", "night_until": 1764741600, "held": held,
              "battery": {"percent": 80, "state": "charging"}, "release": "1"}
+    if hide_queue is not None:
+        state["hide_queue"] = hide_queue
     with open(os.path.join(folder, "state.json"), "w") as handle:
         json.dump(state, handle)
     client.stamp = None
@@ -772,6 +774,210 @@ check("trouble of another kind is not the server's", json.load(open(os.path.join
 c10.fine("commands")
 c10.publish()
 check("answering again: away 0 at once", json.load(open(os.path.join(f10, "inbox.json")))["away"], 0)
+
+print("--- 11. photos left out: the slideshow's requests go up one at a time, the server's lists come down ---")
+G1, G2, G3 = "0D6F3C1E-8B5A-4E7B-9C2D-1A2B3C4D5E6F", "7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D", "C0FFEE00-1111-4222-8333-444455556666"
+
+
+class HideWire:
+    """A wire whose hide requests get these outcomes in turn: an answer, or an error to raise. It notes each request."""
+
+    def __init__(self, *outcomes):
+        self.outcomes, self.sent = list(outcomes), []
+
+    def hide(self, photo, scope, on):
+        self.sent.append((photo, scope, on))
+        outcome = self.outcomes.pop(0) if self.outcomes else {"ok": True}
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def answer_hide(client):
+    """talk() sends the hide request that is waiting, and hands back how it went; the request, or None if none waited."""
+    with client.lock:
+        entry, client.hide_out = client.hide_out, None
+    if entry is None:
+        return None
+    outcome, _ = client.send_hide(entry)
+    with client.lock:
+        client.hide_heard.append((entry["id"], outcome))
+    return entry
+
+
+def kept_done(folder):
+    return json.load(open(os.path.join(folder, "client.json"))).get("hides_done")
+
+
+h1 = {"id": "h1", "photo": G1, "scope": "all", "on": True}
+h2 = {"id": "h2", "photo": G1, "scope": "all", "on": False}
+h3 = {"id": "h3", "photo": G2, "scope": "device", "on": True}
+calls = []
+wire11 = fr.Wire("http://127.0.0.1:9/api/v2/clients/frame", "token")
+wire11.call = lambda method, path, body, patience=20.0, stamps=None: (calls.append((method, path, body)), (200, {"ok": True, "photo": body["photo"], "scope": body["scope"]}))[1]
+wire11.hide(G1, "all", True)
+wire11.hide(G2, "device", False)
+check("H1: a hide goes up as POST /hide, a show-again as POST /unhide, with the photo and where",
+      calls, [("POST", "/hide", {"photo": G1, "scope": "all"}), ("POST", "/unhide", {"photo": G2, "scope": "device"})])
+wire11.call = lambda method, path, body, patience=20.0, stamps=None: (200, {})
+try:
+    wire11.hide(G1, "all", True)
+    result = "taken"
+except Exception as error:
+    result = fr.reason(error)
+check("H1: an answer of 200 without ok: true is not taken as done", result, "the server does not say it has the request")
+outcomes11 = []
+for head, body11 in ((b"HTTP/1.1 200 OK", b'{"ok": true, "photo": "%s", "scope": "all"}' % G1.encode()),
+                     (b"HTTP/1.1 400 Bad Request", b'{"error": "no photo given", "code": "bad_request"}'),
+                     (b"HTTP/1.1 503 Service Unavailable", b'{"error": "later", "code": "unavailable"}'),
+                     (b"HTTP/1.1 404 Not Found", b'{"error": "no such route", "code": "not_found"}')):
+    port = served(lambda c, head=head, body11=body11: c.sendall(head + b"\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(body11) + body11))
+    probe = fr.Client(fr.Wire("http://127.0.0.1:%d/base" % port, "token"), tempfile.mkdtemp(prefix="remote-unit-"), "server-a")
+    outcomes11.append(probe.send_hide(h1)[0])
+probe = fr.Client(fr.Wire("http://127.0.0.1:9/base", "token"), tempfile.mkdtemp(prefix="remote-unit-"), "server-a")
+outcomes11.append(probe.send_hide(h1)[0])                               # nothing listens there
+check("H1: over the wire: 200 is done, 400 is dropped; 503, 404 and no server at all are tried again",
+      outcomes11, ["done", "drop", "again", "again", "again"])
+
+client, folder = fresh()
+client.wire = HideWire()
+app_says(client, folder, hide_queue=[h1, h2, h3])
+turn(client)
+check("H2: the oldest request is handed to talk(), one at a time", (client.hide_out, client.hide_busy), (h1, "h1"))
+turn(client)
+check("H2: no second one while the first is on its way", client.hide_out, h1)
+answer_hide(client)
+turn(client)
+check("H3: a hide sent and taken: the inbox tells the slideshow, written down first",
+      (inbox(client.folder)["hide_done"], kept_done(client.folder)), (["h1"], ["h1"]))
+check("H3: ... and the next request, the one that takes it back, goes next", (client.hide_out or {}).get("id"), "h2")
+client.wire = HideWire(ConnectionRefusedError(errno.ECONNREFUSED, "refused"))
+answer_hide(client)
+turn(client)
+check("H4: a request that met no server is not done and not lost: handed again",
+      (inbox(client.folder)["hide_done"], (client.hide_out or {}).get("id")), (["h1"], "h2"))
+client.wire = HideWire(fr.Refusal(503, "unavailable"))
+answer_hide(client)
+turn(client)
+check("H4: nor one the server could not take now (503)", (inbox(client.folder)["hide_done"], (client.hide_out or {}).get("id")), (["h1"], "h2"))
+client.wire = HideWire({"ok": True})
+answer_hide(client)
+turn(client)
+check("H4: taken at the next try", (inbox(client.folder)["hide_done"], client.wire.sent), (["h1", "h2"], [(G1, "all", False)]))
+client.wire = HideWire(fr.Refusal(400, "bad_request"))
+answer_hide(client)
+turn(client)
+check("H5: one the server refuses with 400 is dropped: done, and not sent again",
+      (inbox(client.folder)["hide_done"], client.hide_out, client.hide_busy), (["h1", "h2", "h3"], None, None))
+seq_before = inbox(client.folder)["seq"]
+app_says(client, folder, hide_queue=[h3])                               # the slideshow has dropped h1 and h2
+turn(client)
+check("H6: the inbox tells only what the slideshow still lists", (inbox(client.folder)["hide_done"], inbox(client.folder)["seq"] > seq_before), (["h3"], True))
+again11 = fr.Client(HideWire(), folder, "server-a")                       # the client starts again; the slideshow lists h3 still
+again11.look()
+again11.turn()
+check("H7: after a restart nothing taken is sent again, and the inbox says so at once",
+      (again11.hide_out, again11.hide_busy, inbox(folder)["hide_done"]), (None, None, ["h3"]))
+other11 = fr.Client(HideWire(), folder, "server-b")                       # another server: it has heard of none of them
+other11.look()
+other11.turn()
+check("H7: another server has taken none of them", (other11.hides_done, (other11.hide_out or {}).get("id")), ([], "h3"))
+check("H8: the memory of what was taken holds more than the slideshow lists at once", fr.HIDES_REMEMBERED >= fr.MOST_HIDES, True)
+fr.HIDES_REMEMBERED, was = 3, fr.HIDES_REMEMBERED
+client, folder = fresh()
+client.wire = HideWire()
+many11 = [{"id": "m%d" % n, "photo": G1, "scope": "device", "on": n % 2 == 0} for n in range(5)]
+left11 = list(many11)
+for _ in range(6):
+    app_says(client, folder, hide_queue=left11)
+    turn(client)
+    answer_hide(client)
+    left11 = [entry for entry in left11 if entry["id"] not in inbox(folder)["hide_done"]]     # the slideshow drops what the inbox says
+fr.HIDES_REMEMBERED = was
+check("H8: what is remembered is bounded, the newest kept; each request sent once, in order",
+      (client.hides_done, [on for _, _, on in client.wire.sent], [entry["id"] for entry in left11]),
+      (["m2", "m3", "m4"], [True, False, True, False, True], []))
+
+client, folder = fresh()
+
+
+class Talker:
+    """A wire for talk() in its own thread: reports answer at once, hide requests are noted."""
+
+    def __init__(self):
+        self.sent, self.reports = [], 0
+
+    def report(self, body):
+        self.reports += 1
+        return {}
+
+    def hide(self, photo, scope, on):
+        self.sent.append((photo, scope, on))
+        return {"ok": True}
+
+
+client.wire = Talker()
+app_says(client, folder, hide_queue=[h1, h2, h3])
+threading.Thread(target=client.talk, daemon=True).start()
+for _ in range(16):
+    turn(client)
+    time.sleep(0.3)
+check("H9: talk() sends the requests in order beside the reports, and all are told done",
+      (client.wire.sent, client.wire.reports >= 1, inbox(folder)["hide_done"]),
+      ([(G1, "all", True), (G1, "all", False), (G2, "device", True)], True, ["h1", "h2", "h3"]))
+
+print("--- 11b. what a hide request and the server's lists may be ---")
+bad_queue = [h1, {"id": "a b", "photo": G1, "scope": "all", "on": True}, {"id": "x1", "photo": "../../etc/passwd", "scope": "all", "on": True},
+             {"id": "x2", "photo": G1, "scope": "everywhere", "on": True}, {"id": "x3", "photo": G1, "scope": "all", "on": "yes"},
+             {"id": "x4", "photo": G1, "scope": ["all"], "on": True}, {"id": "x5", "photo": "short", "scope": "all", "on": True},
+             {"id": "x6", "photo": G1, "scope": "all", "on": 1}, "h9", None, dict(h1, scope="device"), h3]
+check("only plain requests are taken, each id once", fr.plain_hides(bad_queue), [h1, h3])
+check("a queue that is no list is none", (fr.plain_hides({"h1": h1}), fr.plain_hides(None)), ([], []))
+client, folder = fresh()
+client.wire = HideWire()
+app_says(client, folder, hide_queue=bad_queue)
+turn(client)
+check("a state with nonsense in its queue: only its plain requests are taken up",[entry["id"] for entry in client.app["hide_queue"]], ["h1", "h3"])
+check("the lists with plain photo ids are taken; other ids are left out of them, and each comes once",
+      fr.plain_hidden({"rev": 5, "all": [G1, "bad id!", 7, None, G1, {"x": 1}], "device": ["../x", G2], "more": 1}),
+      {"rev": 5, "all": [G1], "device": [G2]})
+check("no revision, a revision that is no whole number, lists that are none or too long: nothing is taken",
+      [fr.plain_hidden(value) for value in ({"all": [], "device": []}, {"rev": "3", "all": [], "device": []},
+                                             {"rev": True, "all": [], "device": []}, {"rev": 1.5, "all": [], "device": []},
+                                             {"rev": 3, "all": G1, "device": []}, {"rev": 3, "all": []},
+                                             {"rev": 3, "all": [G1] * (fr.MOST_HIDDEN + 1), "device": []}, [3], None)],
+      [None] * 9)
+
+print("--- 11c. the server's lists of the photos left out reach the inbox by revision ---")
+client, folder = fresh()
+app_says(client, folder)
+turn(client)
+answer_report(client, {"hidden": {"rev": 1, "all": [G1], "device": [G2]}})
+turn(client)
+first11 = inbox(folder)
+check("L1: a new revision goes into the inbox, beside what it had", (first11.get("hidden"), first11["form"], first11["for"], "commands" in first11),
+      ({"rev": 1, "all": [G1], "device": [G2]}, 3, "server-a", True))
+client.told_at -= fr.SAY_AGAIN + 1
+turn(client)
+answer_report(client, {"hidden": {"rev": 1, "all": [G1], "device": [G2]}})
+turn(client)
+check("L2: the same revision again: the inbox is not written anew", (inbox(folder)["seq"], inbox(folder)["hidden"]["rev"]), (first11["seq"], 1))
+client.told_at -= fr.SAY_AGAIN + 1
+turn(client)
+answer_report(client, {"hidden": {"rev": "2", "all": [], "device": []}})
+turn(client)
+check("L3: lists that are not plain are not taken: the inbox stays as it was", (inbox(folder)["seq"], inbox(folder)["hidden"]["rev"]), (first11["seq"], 1))
+client.told_at -= fr.SAY_AGAIN + 1
+turn(client)
+answer_report(client, {"hidden": {"rev": 2, "all": [], "device": [G2, "no good"]}})
+turn(client)
+check("L4: a newer revision replaces it, its plain ids only", inbox(folder)["hidden"], {"rev": 2, "all": [], "device": [G2]})
+client.told_at -= fr.SAY_AGAIN + 1
+turn(client)
+answer_report(client, {})
+turn(client, fetched=fr.plain_commands([{"id": "n1", "name": "next"}]))
+check("L5: an answer without lists changes nothing, and the next inbox still carries the last ones",
+      ([command["id"] for command in inbox(folder)["commands"]], inbox(folder)["hidden"]["rev"]), (["n1"], 2))
 
 print()
 print("FAILED: %s" % ", ".join(failed) if failed else "all checks passed")

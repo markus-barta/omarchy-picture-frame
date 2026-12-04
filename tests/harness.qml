@@ -116,8 +116,10 @@ Item {
             // "night:21-7" sets the night hours as the settings sheet would.
             win.setNight(what.substring(6))
         } else if (what.startsWith("call:")) {
-            // "call:name" calls one of the frame's own functions, as a button would.
-            win[what.substring(5)]()
+            // "call:name" calls one of the frame's own functions, as a button
+            // would; "call:name:text" with that text as its argument.
+            const call = what.substring(5).split(":")
+            win[call[0]](...call.slice(1))
         } else if (what.startsWith("scroll:")) {
             // "scroll:end" or "scroll:<px>" moves every list on screen that has more than fits.
             for (const list of lists(win.contentItem, [])) {
@@ -144,7 +146,7 @@ Item {
             root.next()
             return
         }
-        const name = arg("out") + "/" + arg("size") + "-" + at + "-" + steps[at].replace(":", "-") + ".png"
+        const name = arg("out") + "/" + arg("size") + "-" + at + "-" + steps[at].replace(/:/g, "-") + ".png"
         console.log("harness: state at " + steps[at] + ": osd=" + win.osd + " at=" + win.brightnessAt.toFixed(3)
             + " raw written=" + win.brightnessRaw + " veil=" + win.veil.toFixed(3)
             + (win.choiceLine !== undefined ? " | " + win.choiceLine + " | in the show: " + win.order.length
