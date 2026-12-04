@@ -18,6 +18,14 @@
 //   wait:<seconds>           waits; no picture
 //   inbox:<file>             that file handed in as the client's inbox and
 //                            taken at once, the next step straight after
+//   press:<name>             a finger down on the middle of that item, as a
+//                            real press (QtTest's TestEvent): what it does
+//                            then is the app's own; the next step straight after
+//   slide:<name>             that finger, still down, moved 40 px past the
+//                            item's right edge; the next step straight after
+//   release:<name>           the finger up where it went down; the next
+//                            step straight after
+//   shot:<label>             a picture now, without the wait before it
 // more=<file>: further steps, one a line, that the test appends while the
 // app runs (with stop=, the app waits for them after its steps).
 //
@@ -36,6 +44,7 @@
 // app too: photos, battery, backlight, remote, state and names are its own.
 import QtQuick
 import QtQuick.Window
+import QtTest
 
 Item {
     id: root
@@ -80,6 +89,9 @@ Item {
         console.log("harness: " + why)
         Qt.exit(code)
     }
+
+    TestEvent { id: pointer }
+    property point pressedAt: Qt.point(0, 0)
 
     Timer { id: settle; interval: 3500; onTriggered: root.next() }
     Timer { id: wait; interval: 1600; onTriggered: root.grab() }
@@ -173,6 +185,28 @@ Item {
             console.log("harness: look " + name + " " + (item && item.look !== undefined ? JSON.stringify(item.look) : "none"))
             at += 1
             Qt.callLater(next)
+            return
+        }
+        if (what.startsWith("press:") || what.startsWith("slide:") || what.startsWith("release:")) {
+            const kind = what.substring(0, what.indexOf(":")), name = what.substring(kind.length + 1)
+            const item = named(name, win.contentItem)
+            let sent = false
+            if (item && kind === "press") {
+                pressedAt = Qt.point(item.width / 2, item.height / 2)
+                sent = pointer.mousePress(item, pressedAt.x, pressedAt.y, Qt.LeftButton, Qt.NoModifier, -1)
+            } else if (item && kind === "slide") {
+                pressedAt = Qt.point(item.width + 40, item.height / 2)
+                sent = pointer.mouseMove(item, pressedAt.x, pressedAt.y, -1, Qt.LeftButton, Qt.NoModifier)
+            } else if (item) {
+                sent = pointer.mouseRelease(item, pressedAt.x, pressedAt.y, Qt.LeftButton, Qt.NoModifier, -1)
+            }
+            console.log("harness: " + kind + " " + name + " " + (item ? (sent ? "sent" : "NOT sent") : "no such item"))
+            at += 1
+            Qt.callLater(next)
+            return
+        }
+        if (what.startsWith("shot:")) {
+            grab()
             return
         }
         if (what.startsWith("wait:")) {

@@ -71,7 +71,7 @@ NIGHT_GROUPS = ["night", "night2", "battery", "barline", "wallclock", "quick"]
 # The folders the tests of those groups make in the test folder: <name>-<pid>,
 # or <name>-<pid>-<rotation>; r7-<pid> is run.sh's own copy of release 7.
 FOLDERS = ["night", "night2", "battery", "barline", "wall", "num", "choices", "settings", "sheet", "keep",
-           "fields", "redate", "photolayer", "hidescope", "hidesync", "selftestdry", "r7"]
+           "fields", "redate", "photolayer", "hidescope", "hidesync", "hold", "selftestdry", "r7"]
 FOLDER = re.compile(r"^(%s)-\d+(-\d+)?$" % "|".join(re.escape(name) for name in FOLDERS))
 FOLDER_DAYS = 3
 LOGS_KEPT = 7

@@ -18,7 +18,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. Leaving a photo out asks where: "Nur auf diesem Gerät" (this frame only, taken by itself after 5 s) or "Auf allen Geräten" (every frame in the house, through the server); "Rückgängig" takes it back for a few seconds more. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. Quit takes a hold of 2 s, so that a small hand can't end the frame with a tap: a ring fills around the button meanwhile, and a tap only shows "Zum Beenden halten" in the line under the bar; the same goes for "Bilderrahmen beenden" at the foot of the settings. Leaving a photo out asks where: "Nur auf diesem Gerät" (this frame only, taken by itself after 5 s) or "Auf allen Geräten" (every frame in the house, through the server); "Rückgängig" takes it back for a few seconds more. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
@@ -60,8 +60,9 @@ The choice sheet limits the photos to a time: the last 30 or 90 days, 12
 months or 2 years; this year or last year; this month or the days around
 today's date, both from any year; or the years you pick. A time without a
 photo in it shows all photos, and the sheet says so. The photos you left out
-are reached from there too; tap one to show it again, where it was left out
-(on this frame, or on all of them). With a server (see Remote control) the
+are reached from there too; hold one for 2 s to show it again, where it was
+left out (on this frame, or on all of them); a tap only says "Zum Zeigen
+halten". With a server (see Remote control) the
 frame tells it each photo left out or shown again, and takes the server's own
 lists: a photo left out on all devices at another frame is left out here
 too, and one shown again at the server comes back.
@@ -358,7 +359,8 @@ and moves the app folder and the tests aside. Photos and settings stay.
 The long tests in `tests/` start the frame without a screen: `harness.qml`
 runs `Main.qml` offscreen in `qml6` and steps through it (waits, the bar, a
 call of one of its functions, a tap on a control of the settings and a look at
-what it shows), while each test plays the outside world with
+what it shows, and real presses held as long as a test needs them, through
+QtTest's `TestEvent`), while each test plays the outside world with
 its own settings, a stand-in battery and backlight, and commands through the
 remote control's hand-over files. They wait on real time, up to about six
 minutes a test. Two Python tests check the remote client's and the sync's
@@ -377,7 +379,9 @@ must end with `harness: done` and exit 0, either after its steps or when the
 test ends it on purpose through the harness's `stop=` file, and says so. Any
 other end (a crash or signal, the harness's own time limit, a hang, an app
 that quits or does not load) prints `FAIL <test> (<run>): the app ended with
-<status> (<reason>)`, and the test ends with exit 1. It needs Linux (`/proc/uptime`), Qt 6 with `qml6` and `qt6-svg`, and Python 3;
+<status> (<reason>)`, and the test ends with exit 1. A run that the frame is
+meant to end itself (a hold on its quit) is waited for with `app_wait_quit`
+instead: exit 0 with `frame: quit` in its log, before the harness is done. It needs Linux (`/proc/uptime`), Qt 6 with `qml6`, `qt6-svg` and the QtTest module of `qt6-declarative`, and Python 3;
 `remote-client-test.py` also needs a user other than root. The folders come
 from the environment; the defaults are the tablet's:
 
