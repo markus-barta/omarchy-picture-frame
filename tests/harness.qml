@@ -13,8 +13,15 @@
 //   do:<name>:<fn>[:<arg>]   calls fn of the item whose objectName is name,
 //                            as a tap on it would; arg is read as JSON if it
 //                            can be ("4", "-1", "0.2"), else as a word
-//   look:<name>              logs "harness: look <name> <JSON>": that item's
-//                            `look` (what it shows), or "none"; no picture
+//   look:<name>[@<label>]    logs "harness: look <name>[@<label>] <JSON>":
+//                            that item's `look` (what it shows), or "none";
+//                            no picture; the label tells two looks apart
+//   see:<name>[@<label>]     logs "harness: look see:<name>[@<label>] <JSON>"
+//                            with what no look of the app's tells: whether
+//                            the item is on screen (`shown`: it and all its
+//                            parents visible) and how far the first hold ring
+//                            in it has filled (`progress`, 0 to 1, or null);
+//                            the label tells two sees of one item apart
 //   wait:<seconds>           waits; no picture
 //   inbox:<file>             that file handed in as the client's inbox and
 //                            taken at once, the next step straight after
@@ -159,6 +166,18 @@ Item {
         }
         return null
     }
+    // The first HoldRing at or under item: QML names an object of a type
+    // from a .qml file after that file ("HoldRing_QMLTYPE_12(0x…)").
+    function ringIn(item) {
+        if (String(item).startsWith("HoldRing"))
+            return item
+        for (const child of item.children) {
+            const found = ringIn(child)
+            if (found)
+                return found
+        }
+        return null
+    }
     function word(text) {
         try {
             return JSON.parse(text)
@@ -181,8 +200,18 @@ Item {
         }
         const what = steps[at]
         if (what.startsWith("look:")) {
-            const name = what.substring(5), item = named(name, win.contentItem)
+            const name = what.substring(5), item = named(name.split("@")[0], win.contentItem)
             console.log("harness: look " + name + " " + (item && item.look !== undefined ? JSON.stringify(item.look) : "none"))
+            at += 1
+            Qt.callLater(next)
+            return
+        }
+        if (what.startsWith("see:")) {
+            const label = what.substring(4), item = named(label.split("@")[0], win.contentItem)
+            const ring = item ? ringIn(item) : null
+            console.log("harness: look see:" + label + " " + (item ? JSON.stringify({
+                shown: item.visible,
+                progress: ring ? Math.round(ring.progress * 1000) / 1000 : null }) : "none"))
             at += 1
             Qt.callLater(next)
             return

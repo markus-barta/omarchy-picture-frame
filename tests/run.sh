@@ -44,7 +44,7 @@ quick     90   2    remote-fields-test.sh @app
 quick     90   1    redate-app-test.sh @app
 quick     90   5    photolayer-test.sh @app
 quick     90   3    hide-scope-test.sh @app
-quick     240  13   hold-test.sh @app
+quick     240  14   hold-test.sh @app
 quick     360  18   hide-sync-test.sh @app
 quick     180  4    selftest-dry-test.sh @app
 python    180  144  remote-client-test.py @app/frame-remote.py
