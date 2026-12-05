@@ -4,17 +4,34 @@ Description=The picture frame's own long tests, on this tablet (frame-selftest.p
 # condition is only a first look; frame-selftest.py reads the power itself
 # before the start and every 20 s during the run, and stops it without.
 ConditionACPower=true
-# Only where install.sh put the tests.
-ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
+# Only where install.sh put the tests (with the app).
+ConditionPathExists=%h/.local/share/picture-frame/selftest/tests/run.sh
 
 [Service]
 Type=oneshot
-# The summary: ~/.local/state/picture-frame/selftest.json; the whole output:
-# ~/.cache/frame-tests/nightly-YYYYMMDD.log. It ends as the tests end. Started
-# by the timer it runs only from 01:00 to 04:00 (a timer that elapsed during
-# a sleep fires at the wake); by hand: picture-frame-selftest-now.service.
+# The whole output and one line "self-test summary: {...}" go to the journal:
+#   journalctl --user -u picture-frame-selftest.service -g "self-test summary"
+# It ends as the tests end. Started by the timer it runs only from 01:00 to
+# 04:00 (a timer that elapsed during a sleep fires at the wake); by hand:
+# picture-frame-selftest-now.service.
 ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-selftest.py
 # Behind the frame and everything else.
 Nice=15
 IOSchedulingClass=idle
 TimeoutStartSec=60min
+# The sandbox: the run cannot write, change or delete anything that lasts.
+# HOME (and /run/user) read-only; /tmp, /var/tmp and /dev/shm tmpfs of its
+# own, gone with the service; memory bounded and no swap; no core files (the
+# host collects cores with systemd-coredump). frame-selftest.py refuses to
+# run where HOME is writable. tests/sandbox-test.sh checks all of it on the
+# tablet, from these very lines.
+PrivateUsers=yes
+ProtectHome=read-only
+TemporaryFileSystem=/tmp:size=300M /var/tmp:size=16M /dev/shm:size=64M
+MemoryMax=500M
+MemorySwapMax=0
+# If the whole tablet runs short, the kernel prefers the run to the frame when it
+# must end a process (a preference, not a promise).
+OOMScoreAdjust=500
+LimitCORE=0
+Environment=FRAME_TEST_DIR=/tmp/frame-selftest

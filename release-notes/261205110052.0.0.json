@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261205110052.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-05T11:00:52Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Self-test sealed off",
+  "headline_de": "Selbsttest abgeschirmt",
+  "items": [
+    {
+      "pill_en": "Changes nothing",
+      "pill_de": "Ändert nichts mehr",
+      "benefit_en": "The nightly self-test runs sealed off: it cannot change or delete anything on the device, and what it makes goes away with it.",
+      "benefit_de": "Der nächtliche Selbsttest läuft abgeschirmt: er kann auf dem Gerät nichts ändern oder löschen, und was er erzeugt, verschwindet mit ihm.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

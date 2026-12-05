@@ -30,6 +30,7 @@ stamp=$(date +%Y%m%d-%H%M%S)
 [ ! -d "$app" ] || mv "$app" "$app.removed-$stamp"
 faces="$HOME/.local/share/picture-frame-faces"
 [ ! -d "$faces" ] || mv "$faces" "$faces.removed-$stamp"
+# Where releases before 34 kept the self-test's copies (now inside the app).
 tests="$HOME/.local/share/picture-frame-tests"
 [ ! -d "$tests" ] || mv "$tests" "$tests.removed-$stamp"
-echo "removed: units, autostart line and launcher; app and tests folders moved aside"
+echo "removed: units, autostart line and launcher; app folder (with the self-test's tests) moved aside"

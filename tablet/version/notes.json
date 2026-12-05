@@ -1,5 +1,19 @@
 [
   {
+    "version": "261205110052.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "5. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Selbsttest abgeschirmt",
+    "intro": "",
+    "items": [
+      {
+        "label": "Ändert nichts mehr",
+        "text": "Der nächtliche Selbsttest läuft abgeschirmt: er kann auf dem Gerät nichts ändern oder löschen, und was er erzeugt, verschwindet mit ihm."
+      }
+    ]
+  },
+  {
     "version": "261205090857.0.0",
     "scheme": "inspr-calver-3",
     "date": "5. Dezember 2026",

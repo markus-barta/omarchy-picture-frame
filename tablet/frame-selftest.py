@@ -7,12 +7,14 @@
                                 it is between 01:00 and 04:00
   frame-selftest.py --now       the same at any hour (started by hand:
                                 picture-frame-selftest-now.service)
-  frame-selftest.py --place NAME SHA256
-                                install.sh: a tar on stdin, checked (that sha256,
-                                whole, what NAME needs: NEEDED), becomes
-                                ~/.local/share/picture-frame-tests/NAME; install.sh
-                                checks it the same way before sending
-                                (tools/archive-check.sh)
+
+It runs only inside its systemd unit, which makes HOME read-only for the run
+and gives it private tmpfs for /tmp, /var/tmp and /dev/shm, a memory limit
+without swap, and no core files (see the units). So a run cannot write,
+change or delete anything that lasts: its output lives in /tmp and goes with
+the service, and its log and summary go to stdout, into the journal. Started
+with a writable HOME it refuses (exit 7), unless FRAME_SELFTEST_UNSANDBOXED=1
+(only the tests set it, with folders of their own). It deletes nothing.
 
 Before a run, in this order (each a summary with "stopped", and no tests):
   - the hour: a run that is not --now starts only from 01:00 to 04:00 (a
@@ -20,81 +22,58 @@ Before a run, in this order (each a summary with "stopped", and no tests):
   - mains power, read from /sys/class/power_supply: a supply of type USB or
     Mains online, else a battery whose status is not Discharging; what cannot
     be read counts as no power: "power", exit 3;
-  - room: ~/.cache/frame-tests, ~/.local/share/picture-frame-tests and the
-    trash together over 1.5 GB, or less than 2 GB free: "storage", exit 4
-    (nothing is deleted to make room, and nothing that is not the tests' own
-    is ever deleted).
+  - room: at least 250 MB free in the test folder (/tmp) and 800 MB of
+    MemAvailable, each read on its own, what cannot be read counting as too
+    little: "room", exit 4.
 During a run the power is read every 20 s. Without it, or stopped from
 outside, every process of the run (run.sh's session: its tests, harnesses
 and apps) gets SIGTERM, and SIGKILL 10 s later: "power" (exit 3) or
 "signal" (128 + its number).
 
-A run writes run.sh's whole output to ~/.cache/frame-tests/nightly-YYYYMMDD.log
-(a second run on the same day goes on in the same file; the last seven files
-are kept), and a summary to ~/.local/state/picture-frame/selftest.json, put in
-place whole:
-  {"form": 1, "started", "ended", "release", "exit", "dry", "log", "stopped",
-   "power", "storage": {"cache", "tests", "trash", "total", "free"},
+The tests get a HOME and XDG folders of their own inside the test folder,
+so what Qt or a test writes lands in the tmpfs. run.sh's whole output goes to
+stdout and to the log in the test folder; at the end one line
+  self-test summary: {"form": 2, "started", "ended", "release", "exit", "dry",
+   "log", "stopped", "power", "room": {"free", "mem_available"},
    "groups": [{"group", "test", "ok", "fail", "seconds", "result"}],
    "failed": ["F4: ...", ...]}
-from run.sh's summary table and the FAIL lines of its tests. It ends with
-run.sh's exit code. The tests' own folders in ~/.cache/frame-tests that are
-older than three days are deleted for good, and only those: the names the
-tests give them (num-1234, battery-1234-90, ...), real folders of this user;
-logs only as files of this user. And only when the run's folder is
-~/.cache/frame-tests as written, and that is a real folder of this user, not a
-link: a FRAME_TEST_DIR anywhere else, or another path to the same place (a
-test's own folder, by mistake the photos), is never tidied, since a name
-alone does not make a folder the tests'. Not into the trash: there
-they would count against the room for ever, and the self-test would stop
-itself within a week (decided 2026-12-05). The live frame is not
-touched: each test runs the app with settings, state, battery and backlight
-folders of its own.
+from run.sh's summary table and the FAIL lines of its tests. Read it with
+  journalctl --user -u picture-frame-selftest.service -g "self-test summary"
+It ends with run.sh's exit code.
 
 FRAME_SELFTEST_DRY=1 runs one quick test only (FRAME_ONLY, by default
 number-test.sh), to see the whole of this run end to end. Where things are
-can be set: FRAME_APP, FRAME_R7, FRAME_TEST_DIR, FRAME_PHOTOS (as for run.sh),
-FRAME_SELFTEST_TESTS (the folder with run.sh), XDG_STATE_HOME, XDG_DATA_HOME
-(the trash), FRAME_SELFTEST_POWER (the power supplies' folder). For the
-tests: FRAME_SELFTEST_CLOCK (the time of day, HH:MM), FRAME_SELFTEST_EVERY
-(seconds between power readings), FRAME_SELFTEST_CAP and FRAME_SELFTEST_FREE
-(bytes).
+can be set: FRAME_APP, FRAME_R7, FRAME_TEST_DIR (default /tmp/frame-selftest),
+FRAME_PHOTOS (as for run.sh), FRAME_SELFTEST_TESTS (the folder with run.sh),
+FRAME_SELFTEST_POWER (the power supplies' folder), FRAME_SELFTEST_LOCKFILE (a
+file to lock instead of this one). For the tests: FRAME_SELFTEST_CLOCK (the
+time of day, HH:MM), FRAME_SELFTEST_EVERY (seconds between power readings),
+FRAME_SELFTEST_FREE and FRAME_SELFTEST_MEM (bytes), FRAME_SELFTEST_MEMINFO (a
+stand-in for /proc/meminfo).
 """
 import datetime
-import hashlib
 import fcntl
 import json
 import os
 import re
-import shutil
 import signal
-import stat
 import subprocess
 import sys
-import tarfile
 import threading
 import time
 
 HOME = os.path.expanduser("~")
-TESTS_HOME = os.path.join(HOME, ".local", "share", "picture-frame-tests")
-OWN_TEST_DIR = os.path.join(HOME, ".cache", "frame-tests")     # the only folder tidy() deletes in
+TEST_DIR = "/tmp/frame-selftest"        # a tmpfs of the unit's own (TemporaryFileSystem=)
 NIGHT_GROUPS = ["night", "night2", "battery", "barline", "wallclock", "quick"]
-# The folders the tests of those groups make in the test folder: <name>-<pid>,
-# or <name>-<pid>-<rotation>; r7-<pid> is run.sh's own copy of release 7, and
-# smoke-<pid> the smoke test's, run by hand before an install.
-FOLDERS = ["night", "night2", "battery", "barline", "wall", "num", "choices", "settings", "sheet", "keep",
-           "fields", "redate", "photolayer", "hidescope", "hidesync", "hold", "selftestdry", "r7", "smoke"]
-FOLDER = re.compile(r"^(%s)-\d+(-\d+)?$" % "|".join(re.escape(name) for name in FOLDERS))
-FOLDER_DAYS = 3
-LOGS_KEPT = 7
 LINE_MAX = 300      # a FAIL line in the summary is cut there
 FAILED_MAX = 60     # and there are no more of them than this
 WINDOW = (1 * 60, 4 * 60)       # a scheduled run starts from 01:00 to before 04:00 (minutes of the day)
 POWER_EVERY = 20                # seconds between two readings of the power during a run
 GRACE = 10                      # seconds from SIGTERM to SIGKILL
-CAP = 1.5e9                     # bytes the tests, their copies and the trash may take together
-FREE = 2e9                      # bytes that must stay free
-# What a copy must hold (--place here; install.sh names the same to tools/archive-check.sh).
+FREE = 250e6                    # bytes that must be free in the test folder
+MEM = 800e6                     # MemAvailable needed: the unit's MemoryMax (500 MB) and 300 MB kept for the frame
+# What the copies in the app's selftest/ folder must hold (install.sh names the
+# same to tools/archive-check.sh).
 NEEDED = {"tests": ["run.sh", "frame-env.sh", "harness.qml"], "r7": ["tablet/Main.qml"]}
 
 # run.sh's table: "ok    quick  number-test.sh @app: 4 ok, 13 s",
@@ -174,93 +153,6 @@ def release_of(app):
         return ""
 
 
-def write_whole(path, text):
-    """The file is either as it was or as written, never half."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    new = path + ".new"
-    with open(new, "w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(new, path)
-
-
-def mine(path):
-    """What lstat says of path, if it is this user's; else None (also when it
-    is gone or cannot be read). A link is a link here, never what it points to."""
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return None
-    return info if info.st_uid == os.getuid() else None
-
-
-def remove(path):
-    """Gone for good, only if it is this user's: a real folder with all in it
-    (rmtree removes a link inside, never follows it, and refuses a link given
-    to it), or a file or a link itself. False if not this user's or if that
-    fails (what is left stays). Only for what the tests and install.sh made:
-    their own folders and copies, never the frame's or anyone else's."""
-    info = mine(path)
-    if info is None:
-        return False
-    try:
-        if stat.S_ISDIR(info.st_mode):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
-        return True
-    except OSError:
-        return False
-
-
-def own_test_dir(test_dir):
-    """Whether test_dir is ~/.cache/frame-tests as written (only a trailing
-    slash or the like is evened out; no link is resolved, so another path to
-    the same place does not count), and that is a real folder of this user,
-    not a link."""
-    if os.path.normpath(test_dir) != os.path.normpath(OWN_TEST_DIR):
-        return False
-    info = mine(OWN_TEST_DIR)
-    return info is not None and stat.S_ISDIR(info.st_mode)
-
-
-def tidy(test_dir):
-    """The last seven nightly logs stay (files of this user; older ones are
-    unlinked, never anything else of that name); the tests' own folders older
-    than three days are deleted for good (real folders of this user with a
-    name the tests give). Only when test_dir is ~/.cache/frame-tests as
-    written and a real folder of this user (own_test_dir); anywhere else
-    nothing is deleted. Returns what went, and what could not."""
-    gone, kept = [], []
-    if not own_test_dir(test_dir):
-        return gone, kept
-    test_dir = OWN_TEST_DIR     # from here on the folder checked, not the path given
-    try:
-        names = sorted(os.listdir(test_dir))
-    except OSError:
-        return gone, kept
-    limit = time.time() - FOLDER_DAYS * 86400
-    logs, old_folders = [], []
-    for name in names:
-        info = mine(os.path.join(test_dir, name))
-        if info is None:
-            continue
-        if re.match(r"^nightly-\d{8}\.log$", name) and stat.S_ISREG(info.st_mode):
-            logs.append(name)
-        elif FOLDER.match(name) and stat.S_ISDIR(info.st_mode) and info.st_mtime < limit:
-            old_folders.append(name)
-    for name in (logs[:-LOGS_KEPT] if len(logs) > LOGS_KEPT else []):
-        try:
-            os.unlink(os.path.join(test_dir, name))     # a folder of that name would refuse
-            gone.append(name)
-        except OSError:
-            kept.append(name)
-    for name in old_folders:
-        (gone if remove(os.path.join(test_dir, name)) else kept).append(name)
-    return gone, kept
-
-
 # ---- before a run: the hour, the power, the room ----
 
 def minute_of_day(env):
@@ -312,28 +204,32 @@ def on_mains(folder):
     return False, "; ".join(seen) or "no power supply"
 
 
-def size_of(path):
-    """Bytes on disk below a path (as du counts them), links not followed."""
-    total = 0
-    for root, folders, files in os.walk(path, onerror=lambda error: None):
-        for name in folders + files:
-            try:
-                info = os.lstat(os.path.join(root, name))
-            except OSError:
-                continue
-            total += info.st_blocks * 512 if hasattr(info, "st_blocks") else info.st_size
-    return total
+def mem_available(path):
+    """MemAvailable in bytes from /proc/meminfo (or a stand-in), None if it
+    cannot be read or makes no sense."""
+    text = read(path) or ""
+    match = re.search(r"^MemAvailable:\s+(\d+) kB$", text, re.M)
+    return int(match.group(1)) * 1024 if match else None
 
 
-def storage(test_dir, trash_dir):
-    sizes = {"cache": size_of(test_dir), "tests": size_of(TESTS_HOME), "trash": size_of(trash_dir)}
-    sizes["total"] = sizes["cache"] + sizes["tests"] + sizes["trash"]
+def room(test_dir, meminfo):
+    """Free bytes on the test folder's filesystem and MemAvailable; None for
+    what cannot be read."""
     try:
         info = os.statvfs(test_dir)
-        sizes["free"] = info.f_bavail * info.f_frsize
+        free = info.f_bavail * info.f_frsize
     except OSError:
-        sizes["free"] = 0
-    return sizes
+        free = None
+    return {"free": free, "mem_available": mem_available(meminfo)}
+
+
+def sandboxed(home):
+    """Whether HOME is read-only for this process (systemd ProtectHome=read-only),
+    read without writing anything."""
+    try:
+        return bool(os.statvfs(home).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
 
 
 # ---- during a run: every process of it ----
@@ -387,138 +283,108 @@ def stop_run(process, grace=GRACE):
     signal_all(session, signal.SIGKILL)
 
 
-# ---- install.sh's copies ----
-
-def check_archive(name, path):
-    """The sha256 of a tar that is whole (read to its end) and holds what NAME
-    needs; exits with the reason otherwise."""
-    if name not in NEEDED:
-        sys.exit("frame-selftest: no such copy: %r (tests or r7)" % name)
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    try:
-        with tarfile.open(path, mode="r:") as tar:
-            names = set()
-            for member in tar:              # read to the end: a cut inside a member fails here
-                names.add(os.path.normpath(member.name))
-                if member.isfile():
-                    tar.extractfile(member).read()
-    except (tarfile.TarError, OSError, EOFError) as error:
-        sys.exit("frame-selftest: %s is not a whole tar: %s" % (path, error))
-    missing = [needed for needed in NEEDED[name] if os.path.normpath(needed) not in names]
-    if missing:
-        sys.exit("frame-selftest: %s lacks %s" % (path, ", ".join(missing)))
-    return digest.hexdigest()
-
-
-def place(name, sha256, source):
-    """A tar on stdin as TESTS_HOME/<name>, whole and checked: the sha256
-    install.sh sent, a whole tar, what <name> needs. Only then the copy before
-    is kept as <name>.before, and the one before that is deleted for good (or,
-    where that fails, put aside with the time in its name). On any mismatch the
-    installed copy stays as it is."""
-    if name not in NEEDED or not re.match(r"^[0-9a-f]{64}$", sha256 or ""):
-        sys.exit("frame-selftest: --place takes tests or r7, and the archive's sha256")
-    os.makedirs(TESTS_HOME, exist_ok=True)
-    final = os.path.join(TESTS_HOME, name)
-    new, before, incoming = final + ".new", final + ".before", final + ".incoming.tar"
-    with open(incoming, "wb") as handle:
-        for block in iter(lambda: source.read(1 << 20), b""):
-            handle.write(block)
-    got = check_archive(name, incoming)
-    if got != sha256:
-        sys.exit("frame-selftest: %s arrived with sha256 %s, not %s: the copy in place stays" % (name, got, sha256))
-    for old in (new, before):
-        if os.path.lexists(old) and not remove(old):
-            os.rename(old, "%s.%s" % (old, time.strftime("%Y%m%d%H%M%S")))
-    os.mkdir(new)
-    with tarfile.open(incoming, mode="r:") as tar:
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(new, filter="data")
-        else:
-            tar.extractall(new)
-    if os.path.lexists(final):
-        os.rename(final, before)
-    os.rename(new, final)
-    os.replace(incoming, final + ".tar")        # the archive of the copy in place, for a look
-    print("self-test: %s placed in %s (sha256 %s)" % (name, final, sha256[:12]))
-
-
 # ---- a run ----
 
 def main():
     args = sys.argv[1:]
-    if len(args) == 3 and args[0] == "--place":
-        place(args[1], args[2], sys.stdin.buffer)
-        return 0
     if args not in ([], ["--now"]):
         sys.exit(__doc__)
     by_hand = args == ["--now"]
     env = dict(os.environ)
-    # One run at a time: one by hand and the timer's share the logs, the test
-    # folders and the summary. A second one ends at once and writes nothing.
-    lock_dir = os.path.join(env.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "picture-frame")
-    os.makedirs(lock_dir, exist_ok=True)
-    lock = open(os.path.join(lock_dir, "selftest.lock"), "a")
+    if env.get("FRAME_SELFTEST_UNSANDBOXED") != "1" and not sandboxed(HOME):
+        print("self-test: HOME is writable here; run me through picture-frame-selftest.service or "
+              "picture-frame-selftest-now.service, which make it read-only. Nothing was run or written.", flush=True)
+        return 7
+    # One run at a time: the timer's and one by hand. The lock is this file,
+    # opened read-only (HOME is read-only in the unit); nothing is written.
+    lock_path = env.get("FRAME_SELFTEST_LOCKFILE") or os.path.abspath(__file__)
     try:
+        lock = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print("self-test: another run is going on; this one ends without a run", flush=True)
+        print("self-test: another run is going on (or %s cannot be locked); this one ends without a run" % lock_path,
+              flush=True)
         return 5
-    app = env.setdefault("FRAME_APP", os.path.join(HOME, ".local", "share", "picture-frame"))
-    env.setdefault("FRAME_R7", os.path.join(TESTS_HOME, "r7", "tablet"))
-    test_dir = env.setdefault("FRAME_TEST_DIR", os.path.join(HOME, ".cache", "frame-tests"))
-    env.setdefault("FRAME_PHOTOS", os.path.join(HOME, "Pictures", "frame"))
-    tests = env.get("FRAME_SELFTEST_TESTS") or os.path.join(TESTS_HOME, "tests")
-    state = os.path.join(env.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "picture-frame")
-    trash_dir = os.path.join(env.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "Trash")
+    # Where things are, read before the tests get a HOME of their own.
+    app = os.path.abspath(env.get("FRAME_APP") or os.path.join(HOME, ".local", "share", "picture-frame"))
+    r7 = os.path.abspath(env.get("FRAME_R7") or os.path.join(app, "selftest", "r7", "tablet"))
+    tests = os.path.abspath(env.get("FRAME_SELFTEST_TESTS") or os.path.join(app, "selftest", "tests"))
+    photos = os.path.abspath(env.get("FRAME_PHOTOS") or os.path.join(HOME, "Pictures", "frame"))
+    test_dir = os.path.abspath(env.get("FRAME_TEST_DIR") or TEST_DIR)
     power_dir = env.get("FRAME_SELFTEST_POWER") or "/sys/class/power_supply"
+    meminfo = env.get("FRAME_SELFTEST_MEMINFO") or "/proc/meminfo"
     every = float(env.get("FRAME_SELFTEST_EVERY") or POWER_EVERY)
-    cap = float(env.get("FRAME_SELFTEST_CAP") or CAP)
     free_least = float(env.get("FRAME_SELFTEST_FREE") or FREE)
+    mem_least = float(env.get("FRAME_SELFTEST_MEM") or MEM)
     dry = env.get("FRAME_SELFTEST_DRY") == "1"
     groups = ["quick"] if dry else NIGHT_GROUPS
     if dry:
         env["FRAME_ONLY"] = env.get("FRAME_ONLY") or "number-test.sh"
-    os.makedirs(test_dir, exist_ok=True)
+    env.update(FRAME_APP=app, FRAME_R7=r7, FRAME_PHOTOS=photos, FRAME_TEST_DIR=test_dir)
+    # The tests run offscreen: no desktop, no display, no platform theme (a
+    # GTK theme would try the desktop's display and end the app), and a HOME
+    # and XDG folders of their own, inside the test folder.
+    for key in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORMTHEME", "QT_STYLE_OVERRIDE", "GDK_BACKEND"):
+        env.pop(key, None)
+    os.makedirs(test_dir, mode=0o700, exist_ok=True)
+    private = os.path.join(test_dir, "private")
+    for key, name in (("HOME", "home"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config"),
+                      ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "runtime")):
+        os.makedirs(os.path.join(private, name), mode=0o700, exist_ok=True)
+        env[key] = os.path.join(private, name)
 
     started = now()
-    log_path = os.path.join(test_dir, "nightly-%s.log" % time.strftime("%Y%m%d"))
+    log_path = os.path.join(test_dir, "selftest.log")
     release = release_of(app)
     lines = []
     stopped = None
     code = 0
     power = ""
-    sizes = None
-    with open(log_path, "a", encoding="utf-8", errors="replace") as log:
+    space = None
+    try:
+        log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except OSError as error:
+        print("self-test: FAIL not started: no log of its own in %s (%s)" % (test_dir, error), flush=True)
+        return 2
+    with os.fdopen(log_fd, "w", encoding="utf-8", errors="replace") as log:
+        def out(text):
+            log.write(text)
+            log.flush()
+            sys.stdout.write(text)
+            sys.stdout.flush()
+
         def say(text):
             lines.append(text + "\n")
-            log.write(text + "\n")
-            log.flush()
-        log.write("==== frame-selftest %s: release %s, groups %s%s%s\n" % (
+            out(text + "\n")
+        out("==== frame-selftest %s: release %s, groups %s%s%s\n" % (
             started, release or "?", " ".join(groups), " (dry run: %s)" % env["FRAME_ONLY"] if dry else "",
             " (by hand)" if by_hand else ""))
-        log.flush()
         minute = minute_of_day(env)
         mains, power = on_mains(power_dir)
         run_sh = os.path.join(tests, "run.sh")
         if not by_hand and not in_window(minute):
             stopped = "window"
-            log.write("skipped: %02d:%02d is outside 01:00 to 04:00 (by hand: --now)\n" % divmod(minute, 60))
+            out("skipped: %02d:%02d is outside 01:00 to 04:00 (by hand: --now)\n" % divmod(minute, 60))
         elif not mains:
             stopped, code = "power", 3
             say("FAIL not started: no mains power (%s)" % power)
         else:
-            sizes = storage(test_dir, trash_dir)
-            if sizes["total"] > cap or sizes["free"] < free_least:
-                stopped, code = "storage", 4
-                say("FAIL not started: the tests, their copies and the trash take %.2f GB (at most %.2f), %.2f GB free "
-                    "(at least %.2f)" % (sizes["total"] / 1e9, cap / 1e9, sizes["free"] / 1e9, free_least / 1e9))
+            space = room(test_dir, meminfo)
+            short = []
+            if space["free"] is None or space["free"] < free_least:
+                short.append("free in %s: %s (at least %d MB)" % (
+                    test_dir, "unreadable" if space["free"] is None else "%d MB" % (space["free"] // 1000000),
+                    free_least // 1e6))
+            if space["mem_available"] is None or space["mem_available"] < mem_least:
+                short.append("MemAvailable: %s (at least %d MB)" % (
+                    "unreadable" if space["mem_available"] is None else "%d MB" % (space["mem_available"] // 1000000),
+                    mem_least // 1e6))
+            if short:
+                stopped, code = "room", 4
+                say("FAIL not started: too little room; %s" % "; ".join(short))
             elif not os.path.isfile(run_sh):
                 code = 2
-                say("FAIL no tests at %s (install.sh copies them there)" % tests)
+                say("FAIL no tests at %s (install.sh puts them there with the app)" % tests)
         if stopped is None and code == 0:
             process = subprocess.Popen(["bash", run_sh] + groups, cwd=tests, env=env, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -544,7 +410,7 @@ def main():
             watcher = threading.Thread(target=watch, daemon=True)
             watcher.start()
             for line in process.stdout:
-                log.write(line)
+                out(line)
                 lines.append(line)
             code = process.wait()
             through.set()
@@ -561,21 +427,12 @@ def main():
             if session_members(process.pid):
                 stop_run(process)
     found, failed = summarize(lines)
-    summary = {"form": 1, "started": started, "ended": now(), "release": release, "exit": code, "dry": dry,
-               "log": log_path, "stopped": stopped, "power": power, "storage": sizes, "groups": found, "failed": failed}
-    write_whole(os.path.join(state, "selftest.json"), json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
-    gone, kept = [], []
-    if stopped is None and code != 2:
-        if own_test_dir(test_dir):
-            gone, kept = tidy(test_dir)
-        else:
-            print("self-test: %s is not %s: nothing deleted" % (test_dir, OWN_TEST_DIR))
-    print("self-test: exit %d%s, %d of %d tests ok, %d FAIL lines; log %s" % (
+    summary = {"form": 2, "started": started, "ended": now(), "release": release, "exit": code, "dry": dry,
+               "log": log_path, "stopped": stopped, "power": power, "room": space, "groups": found, "failed": failed}
+    print("self-test summary: %s" % json.dumps(summary, ensure_ascii=False), flush=True)
+    print("self-test: exit %d%s, %d of %d tests ok, %d FAIL lines" % (
         code, ", stopped: %s" % stopped if stopped else "", sum(1 for entry in found if entry["result"] == "ok"),
-        len(found), len(failed), log_path))
-    if gone or kept:
-        print("self-test: deleted %s%s" % (" ".join(gone) or "nothing",
-                                           "; could not: " + " ".join(kept) if kept else ""))
+        len(found), len(failed)), flush=True)
     return code
 
 

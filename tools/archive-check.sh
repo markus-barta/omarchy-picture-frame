@@ -1,8 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # For install.sh, before it sends an archive to the tablet: the tar reads
-# back whole (tar -tf) and holds every file named; prints its sha256, which
-# frame-selftest.py --place checks again on the tablet.
+# back whole (tar -tf) and holds every file named; prints its sha256.
 # usage: archive-check.sh <tar> <file in it>...
 set -eu
 archive=${1:?usage: archive-check.sh <tar> <file in it>...}
