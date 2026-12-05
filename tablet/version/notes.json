@@ -1,5 +1,19 @@
 [
   {
+    "version": "261205084404.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "5. Dezember 2026",
+    "kind": "fix",
+    "headline": "Der Selbsttest räumt selbst auf",
+    "intro": "",
+    "items": [
+      {
+        "label": "Platz bleibt frei",
+        "text": "Was der nächtliche Selbsttest übrig lässt, wird nach drei Tagen gelöscht statt in den Papierkorb gelegt, so hört er nicht nach einer Woche von selbst auf."
+      }
+    ]
+  },
+  {
     "version": "261204232522.0.0",
     "scheme": "inspr-calver-3",
     "date": "4. Dezember 2026",
