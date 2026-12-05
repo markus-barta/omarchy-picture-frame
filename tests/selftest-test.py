@@ -231,6 +231,44 @@ check("S16: FRAME_TEST_DIR a link to the tests' own folder: its old num-999 stay
 env["FRAME_TEST_DIR"] = cache
 os.rmdir(os.path.join(cache, "num-999"))
 
+# The tests' own folder itself a link (here to the other folder), given as
+# written and with a trailing slash: nothing is deleted there.
+os.rename(cache, cache + ".real")
+os.symlink(elsewhere, cache)
+for given in (cache, cache + "/"):
+    env["FRAME_TEST_DIR"] = given
+    done = run()
+    check("S18: ~/.cache/frame-tests itself a link to another folder, FRAME_TEST_DIR %s: its old night-2024 and "
+          "smoke-2026-12 stay" % ("as written" if given == cache else "with a trailing slash"),
+          (sorted(name for name in os.listdir(elsewhere) if not name.startswith("nightly-")),
+           "nothing deleted" in done.stdout.decode()), (["night-2024", "smoke-2026-12"], True))
+os.unlink(cache)
+os.rename(cache + ".real", cache)
+
+# The real folder with a trailing slash is the tests' own: an old folder
+# goes. A folder that only has a log's name stays, and is not one of the
+# seven logs kept: of eight files, the oldest goes.
+os.makedirs(os.path.join(cache, "num-998"))
+os.utime(os.path.join(cache, "num-998"), (old, old))
+os.makedirs(os.path.join(cache, "nightly-20261130.log", "saved"))
+os.utime(os.path.join(cache, "nightly-20261130.log"), (old, old))
+open(os.path.join(cache, "nightly-20261102.log"), "w").close()
+logs_before = sorted(name for name in os.listdir(cache) if name.startswith("nightly-") and
+                     os.path.isfile(os.path.join(cache, name)))
+env["FRAME_TEST_DIR"] = cache + "/"
+done = run()
+check("S19: FRAME_TEST_DIR the real folder with a trailing slash: its old num-998 goes",
+      os.path.exists(os.path.join(cache, "num-998")), False)
+check("S20: a folder named nightly-20261130.log stays whole and takes no log's place: of %d log files only the "
+      "oldest, nightly-20261102.log, goes, and nothing failed to go" % len(logs_before),
+      (os.listdir(os.path.join(cache, "nightly-20261130.log")), os.path.exists(os.path.join(cache, "nightly-20261102.log")),
+       len([name for name in os.listdir(cache) if name.startswith("nightly-") and os.path.isfile(os.path.join(cache, name))]),
+       "could not" in done.stdout.decode()),
+      (["saved"], False, 7, False))
+env["FRAME_TEST_DIR"] = cache
+os.rmdir(os.path.join(cache, "nightly-20261130.log", "saved"))
+os.rmdir(os.path.join(cache, "nightly-20261130.log"))
+
 env["FRAME_SELFTEST_TESTS"] = os.path.join(base, "none")
 done = run()
 summary = json.load(open(summary_file))

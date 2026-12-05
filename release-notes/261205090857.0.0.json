@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261205090857.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-05T09:08:57Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "The self-test deletes even more carefully",
+  "headline_de": "Selbsttest löscht noch vorsichtiger",
+  "items": [
+    {
+      "pill_en": "Only its folder, only files",
+      "pill_de": "Nur sein Ordner, nur Dateien",
+      "benefit_en": "The self-test deletes only when its folder is exactly its own and not a link, and old logs only as files, never folders with the same name.",
+      "benefit_de": "Der Selbsttest löscht nur, wenn sein Ordner genau der eigene ist und kein Verweis, und alte Protokolle nur als Dateien, nie Ordner mit gleichem Namen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

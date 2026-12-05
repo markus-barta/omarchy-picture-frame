@@ -1,5 +1,19 @@
 [
   {
+    "version": "261205090857.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "5. Dezember 2026",
+    "kind": "fix",
+    "headline": "Selbsttest löscht noch vorsichtiger",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nur sein Ordner, nur Dateien",
+        "text": "Der Selbsttest löscht nur, wenn sein Ordner genau der eigene ist und kein Verweis, und alte Protokolle nur als Dateien, nie Ordner mit gleichem Namen."
+      }
+    ]
+  },
+  {
     "version": "261205085443.0.0",
     "scheme": "inspr-calver-3",
     "date": "5. Dezember 2026",
