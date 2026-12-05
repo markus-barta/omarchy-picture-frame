@@ -500,8 +500,19 @@ def installed(quiesce_exit):
                      'printf "%%s\\n" "$*" >> "%s"\ncat > /dev/null\n'
                      'case "$*" in "bash -s") exit %d ;; esac\nexit 0\n' % (calls, quiesce_exit))
     os.chmod(os.path.join(bindir, "ssh"), 0o755)
+    # install.sh runs on a Mac: its packer takes bsdtar's --no-mac-metadata,
+    # which GNU tar (Linux, CI) does not know. There a stand-in drops it.
+    real_tar = subprocess.run(["sh", "-c", "command -v tar"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    if subprocess.run([real_tar, "--version"], stdout=subprocess.PIPE, text=True).stdout.startswith("tar (GNU tar)"):
+        with open(os.path.join(bindir, "tar"), "w") as handle:
+            handle.write('#!/bin/bash\nargs=()\nfor a in "$@"; do [ "$a" = --no-mac-metadata ] || args+=("$a"); done\n'
+                         'exec %s "${args[@]}"\n' % real_tar)
+        os.chmod(os.path.join(bindir, "tar"), 0o755)
+    # The caller's own HOME and environment (git's safe.directory lives there,
+    # on CI's checkout), not the test's.
+    caller = {key: value for key, value in os.environ.items() if not key.startswith("FRAME_")}
     done = subprocess.run(["bash", os.path.join(here, "..", "install.sh"), "tablet@stand-in"],
-                          env=dict(env, PATH=bindir + os.pathsep + env["PATH"], FRAME_SSH_OPTS=""),
+                          env=dict(caller, PATH=bindir + os.pathsep + caller.get("PATH", ""), FRAME_SSH_OPTS=""),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
     return done.returncode, open(calls).read().splitlines(), done.stdout
 

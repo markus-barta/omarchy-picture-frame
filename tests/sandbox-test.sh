@@ -5,11 +5,12 @@
 # --user` under exactly the [Service] lines of the app's own unit files
 # (units/picture-frame-selftest*.service), and under mutants of them that
 # must fail:
-#   U1  HOME and /run/user read-only; /tmp, /var/tmp, /dev/shm private tmpfs
-#       of their sizes; memory.max, memory.swap.max 0, oom_score_adj 500,
-#       no core files; nothing else writable (both units; six mutants)
-#   U2  a dry self-test passes inside, and a write into the real HOME fails
-#       (mutant: without ProtectHome)
+#   U1  HOME and /run/user read-only, every mount under them too; /tmp,
+#       /var/tmp, /dev/shm private tmpfs of their sizes; memory.max,
+#       memory.swap.max 0, oom_score_adj 500, no core files; nothing else
+#       writable (both units; seven mutants)
+#   U2  a dry self-test passes inside, its summary in the journal, a write
+#       into the real HOME fails, HOME as it was (mutant: without ProtectHome)
 #   U3  SIGKILL to the main process only, and a stop: every child ends, one
 #       deaf to SIGTERM too (mutant: KillMode=process leaves one)
 #   U4  frame-selftest.py outside the sandbox: exit 7, nothing written
@@ -67,30 +68,17 @@ under() {
 }
 
 # ---- U1: what the run can write and what bounds it ----
-u1_probe='
-touch "$PROBE_HOME/u1" 2>/dev/null && echo HOME_WRITE=yes || echo HOME_WRITE=no
-touch "/run/user/$(id -u)/frame-sandbox-u1" 2>/dev/null && echo RUN_WRITE=yes || echo RUN_WRITE=no
-for d in /tmp /var/tmp /dev/shm; do echo "MOUNT $d $(findmnt -n -o FSTYPE,SIZE --target $d | tr -s " ")"; done
-echo marker > /tmp/frame-sandbox-u1-marker && echo TMP_WRITE=yes
-writable=""
-for d in / /etc /usr /var /var/lib /var/cache /var/log /srv /opt /mnt /media /run /run/user/$(id -u) "$HOME" "$HOME/.cache" "$HOME/.config" "$HOME/.local/share"; do
-    [ -w "$d" ] && writable="$writable $d"
-done
-echo "WRITABLE=${writable# }"
-cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
-echo "MEMORY_MAX=$(cat $cg/memory.max)"
-echo "SWAP_MAX=$(cat $cg/memory.swap.max)"
-echo "OOM=$(cat /proc/self/oom_score_adj)"
-echo "CORE=$(ulimit -c)"
-'
+# Every name a probe writes is this run's own ($tag), written with noclobber:
+# a probe never overwrites anything, and the cleanup removes only these names.
+marker=frame-sandbox-$tag
 u1_check() {  # output → "" when all holds, else what does not
     python3 - "$1" <<'PY'
 import sys
 out = sys.argv[1]
 values = dict(line.split("=", 1) for line in out.splitlines() if "=" in line and not line.startswith("MOUNT"))
 mounts = {line.split()[1]: " ".join(line.split()[2:]) for line in out.splitlines() if line.startswith("MOUNT ")}
-want = {"HOME_WRITE": "no", "RUN_WRITE": "no", "TMP_WRITE": "yes", "WRITABLE": "", "MEMORY_MAX": str(500 * 1024 * 1024),
-        "SWAP_MAX": "0", "OOM": "500", "CORE": "0", "EXIT": "0"}
+want = {"HOME_WRITE": "no", "RUN_WRITE": "no", "TMP_WRITE": "yes", "WRITABLE": "", "RW_UNDER_HOME": "",
+        "MEMORY_MAX": str(500 * 1024 * 1024), "SWAP_MAX": "0", "OOM": "500", "CORE": "0", "EXIT": "0"}
 wrong = ["%s=%r" % (key, values.get(key)) for key, value in want.items() if values.get(key) != value]
 for path, size in (("/tmp", "300M"), ("/var/tmp", "16M"), ("/dev/shm", "64M")):
     if mounts.get(path) != "tmpfs " + size:
@@ -99,41 +87,63 @@ print("; ".join(wrong))
 PY
 }
 for unit in "$night" "$now_unit"; do
-    out=$(under "$unit" "" bash -c "$u1_probe")
+    out=$(under "$unit" "" -E "MARKER=$marker" bash "$here/sandbox-probe.sh")
     wrong=$(u1_check "$out")
-    [ -z "$wrong" ] && ok "U1 $(basename "$unit"): HOME and /run/user read-only, nothing else writable, /tmp 300M /var/tmp 16M /dev/shm 64M private tmpfs, memory.max 500M, swap 0, oom_score_adj 500, no cores" \
+    [ -z "$wrong" ] && ok "U1 $(basename "$unit"): HOME and /run/user read-only (every mount under them ro), nothing else writable, /tmp 300M /var/tmp 16M /dev/shm 64M private tmpfs, memory.max 500M, swap 0, oom_score_adj 500, no cores" \
         || fail "U1 $(basename "$unit"): $wrong"
 done
-[ -e /tmp/frame-sandbox-u1-marker ] && fail "U1: the probe's /tmp marker is on the host's /tmp" || ok "U1: the probes' /tmp markers never reached the host's /tmp"
+[ -e "/tmp/$marker-u1" ] && fail "U1: the probe's /tmp marker is on the host's /tmp" || ok "U1: the probes' /tmp markers never reached the host's /tmp"
 missed=""
-for key in ProtectHome TemporaryFileSystem MemoryMax MemorySwapMax OOMScoreAdjust LimitCORE; do
-    out=$(under "$night" "drop:$key" bash -c "$u1_probe")
-    [ -n "$(u1_check "$out")" ] || missed="$missed $key"
+for change in drop:ProtectHome drop:TemporaryFileSystem drop:MemoryMax drop:MemorySwapMax drop:OOMScoreAdjust drop:LimitCORE \
+    "add:ReadWritePaths=$HOME/Pictures/frame"; do
+    out=$(under "$night" "$change" -E "MARKER=$marker" bash "$here/sandbox-probe.sh")
+    [ -n "$(u1_check "$out")" ] || missed="$missed $change"
 done
-rm -f "$probe_home/u1" /tmp/frame-sandbox-u1-marker "/run/user/$(id -u)/frame-sandbox-u1"     # what the mutants could write, by name
-[ -z "$missed" ] && ok "U1m: each of the six mutants (one line dropped) fails U1" || fail "U1m: mutants that pass U1:$missed"
+# what the mutants could write: only this run's own names
+for made in "$probe_home/u1" "/tmp/$marker-u1" "/run/user/$(id -u)/$marker-u1"; do
+    [ -f "$made" ] && [ ! -s "$made" ] && rm -f -- "$made"
+done
+[ -z "$missed" ] && ok "U1m: each of the seven mutants (six lines dropped, a ReadWritePaths= on the photos added) fails U1" \
+    || fail "U1m: mutants that pass U1:$missed"
 
 # ---- U2: a dry self-test inside; a write into the real HOME fails ----
-u2() {
-    under "$night" "$1" -E FRAME_SELFTEST_DRY=1 -E "FRAME_APP=$app" -E "FRAME_SELFTEST_TESTS=$here" bash -c '
-touch "$PROBE_HOME/u2" 2>/dev/null && echo U2_WRITE=yes || echo U2_WRITE=no
-exec python3 "$0" --now' "$app/frame-selftest.py"
+# Run as a unit of its own, read back from the journal, and HOME listed
+# before and after (paths and times), without what the live frame, its sync
+# and the desktop change on their own.
+home_listing() {
+    find "$HOME" -xdev \( -path "$HOME/.cache" -o -path "$HOME/.config/picture-frame" -o -path "$HOME/.local/state" \
+        -o -path "$HOME/Pictures/frame" -o -path "$HOME/.local/share/recently-used.xbel" -o -path "$HOME/.config/pulse" \) \
+        -prune -o -printf '%p %T@\n' 2>/dev/null | LC_ALL=C sort
 }
+u2() {  # change → the unit's journal, then "RESULT=<result>"
+    local unit=$tag-u2-$RANDOM args=()
+    while IFS= read -r -d '' item; do args+=("$item"); done < <(props "$night" "$1"; printf '\0')
+    systemd-run --user --quiet --wait --collect --unit="$unit" "${args[@]}" -E "PROBE_HOME=$probe_home" \
+        -E FRAME_SELFTEST_DRY=1 -E "FRAME_APP=$app" -E "FRAME_SELFTEST_TESTS=$here" bash -c '
+set -o noclobber
+: > "$PROBE_HOME/u2" 2>/dev/null && echo U2_WRITE=yes || echo U2_WRITE=no
+exec python3 "$0" --now' "$app/frame-selftest.py" > /dev/null 2>&1
+    echo "RESULT=$?"
+    sleep 1
+    journalctl --user -u "$unit" -o cat --no-pager 2>/dev/null
+}
+before=$(home_listing)
 out=$(u2 "")
-python3 - "$out" "$app" <<'PY' && u2_ok=1 || u2_ok=0
+after=$(home_listing)
+python3 - "$out" <<'PY' && u2_ok=1 || u2_ok=0
 import json, re, sys
-out, app = sys.argv[1], sys.argv[2]
+out = sys.argv[1]
 found = re.findall(r"^self-test summary: (.*)$", out, re.M)
 s = json.loads(found[-1]) if found else {}
-fine = ("U2_WRITE=no" in out and "EXIT=0" in out and s.get("exit") == 0 and s.get("dry") is True
+fine = ("U2_WRITE=no" in out and "RESULT=0" in out and s.get("exit") == 0 and s.get("dry") is True
         and [g.get("result") for g in s.get("groups", [])] == ["ok"] and s.get("log") == "/tmp/frame-selftest/selftest.log")
 sys.exit(0 if fine else 1)
 PY
-leftover=$(find "$HOME" -maxdepth 4 \( -name 'u2' -path '*frame-sandbox-probe*' -o -name 'frame-selftest' -type d \) 2>/dev/null | head -3)
-[ "$u2_ok" = 1 ] && [ -z "$leftover" ] && [ ! -e /tmp/frame-selftest ] && ok "U2: a dry self-test passes inside; its write into HOME failed; nothing of it in HOME or the host's /tmp" \
-    || fail "U2: $(printf '%s' "$out" | grep -E 'U2_WRITE|EXIT=|self-test: exit' | tr '\n' ' ') leftover: $leftover"
+changed=$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep '^[<>]' | head -5)
+[ "$u2_ok" = 1 ] && [ -z "$changed" ] && [ ! -e /tmp/frame-selftest ] && ok "U2: a dry self-test passes inside, its summary is in the journal, its write into HOME failed, HOME is as it was, nothing of it in the host's /tmp" \
+    || fail "U2: $(printf '%s' "$out" | grep -E 'U2_WRITE|RESULT=|self-test: exit' | tr '\n' ' ') HOME changed: $changed"
 out=$(u2 "drop:ProtectHome")
-rm -f "$probe_home/u2"
+[ -f "$probe_home/u2" ] && [ ! -s "$probe_home/u2" ] && rm -f -- "$probe_home/u2"
 case "$out" in *U2_WRITE=yes*) ok "U2m: without ProtectHome the write gets through (and the self-test refuses: $(printf '%s' "$out" | grep -c 'HOME is writable') refusal), so U2 fails" ;;
 *) fail "U2m: without ProtectHome the write still failed: $(printf '%s' "$out" | head -3 | tr '\n' ' ')" ;; esac
 

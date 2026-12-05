@@ -433,8 +433,9 @@ anything that lasts:
 - `/tmp`, `/var/tmp` and `/dev/shm` are tmpfs of its own (300 MB, 16 MB, 64 MB),
   gone with the service, however it ends; the tests write into
   `/tmp/frame-selftest`, and get a HOME and XDG folders of their own there;
-- it may use 500 MB of memory and no swap, the kernel takes it before the frame
-  if the whole tablet runs short (`OOMScoreAdjust=500`), and a crash stores no
+- it may use 500 MB of memory and no swap; if the whole tablet runs short, the
+  kernel prefers it to the frame when it must end a process
+  (`OOMScoreAdjust=500`: a preference, not a promise); and a crash stores no
   core (`LimitCORE=0`).
 
 `tests/sandbox-test.sh` checks all of this on the tablet, from the unit files'

@@ -30,7 +30,8 @@ ProtectHome=read-only
 TemporaryFileSystem=/tmp:size=300M /var/tmp:size=16M /dev/shm:size=64M
 MemoryMax=500M
 MemorySwapMax=0
-# If the whole tablet runs short, the kernel takes the run before the frame.
+# If the whole tablet runs short, the kernel prefers the run to the frame when it
+# must end a process (a preference, not a promise).
 OOMScoreAdjust=500
 LimitCORE=0
 Environment=FRAME_TEST_DIR=/tmp/frame-selftest
