@@ -6,7 +6,8 @@
 # done" and exit 0, see frame-env.sh), crashes, runs out of time or prints
 # fewer ok lines than it has checks.
 #
-#   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python pictures, or all
+#   tests/run.sh <group>...      groups: night night2 battery barline wallclock quick python pictures tablet, or all
+#                                (tablet: the self-test's sandbox, on the tablet only; not in CI or the night)
 #
 # FRAME_APP       the app under test (default: tablet/ of this checkout)
 # FRAME_PHOTOS    the photos, only read (default: the frame's folder on the tablet;
@@ -51,8 +52,9 @@ python    180  144  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
-python    120  41   selftest-test.py @app/frame-selftest.py
+python    120  48   selftest-test.py @app/frame-selftest.py
 pictures  300  6    sheet-pictures.sh @app @before
+tablet    600  11   sandbox-test.sh @app
 PLAN
 }
 groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')

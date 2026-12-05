@@ -217,7 +217,7 @@ tablet; no photo leaves it.
 | `Main.qml` and the other `.qml` files | The slideshow, run by `qml6` |
 | `picture-frame.service` | Keeps the slideshow running; `picture-frame start` and `stop` drive it |
 | `frame-remote.py`, `picture-frame-remote.service` | Optional: fetches commands from a server and reports how the frame stands, see "Remote control" |
-| `frame-selftest.py`, `picture-frame-selftest.timer` | The frame's own long tests every night at 01:30, on mains power only, see "Nightly self-test"; `picture-frame-selftest-now.service` starts them by hand |
+| `frame-selftest.py`, `picture-frame-selftest.timer` | The frame's own long tests every night at 01:30, on mains power only, sandboxed, see "Nightly self-test"; `picture-frame-selftest-now.service` starts them by hand |
 
 On the tablet:
 
@@ -415,13 +415,31 @@ the frame's own settings file, so it needs the tablet.
 The tablet also runs the long tests itself, every night at 01:30, for the
 timing of its own hardware: `tests/run.sh night night2 battery barline
 wallclock quick` against the installed app and the frame's own photos (only
-read). `install.sh` puts the tests and release 7's app in
-`~/.local/share/picture-frame-tests`, each packed and checked on the Mac
-(`tools/archive-check.sh`) and checked again on the tablet (its sha256 and the
-files it needs) before it replaces the copy there. `picture-frame-selftest.timer`
+read). `install.sh` packs and checks the tests and release 7's app on the Mac
+(`tools/archive-check.sh`) and puts them with the app into
+`~/.local/share/picture-frame/selftest/`. Before anything on the tablet changes
+it stops the self-test there (`tablet/quiesce.sh`), so no run of an older
+version goes on while its files are replaced. `picture-frame-selftest.timer`
 starts `frame-selftest.py`, behind everything else. Each test runs the app with
 settings, state, battery and backlight folders of its own, so the frame on
 screen is not touched.
+
+The run is sandboxed by its systemd unit, so it cannot write, change or delete
+anything that lasts:
+
+- HOME and `/run/user` are read-only for it (`ProtectHome=read-only`,
+  `PrivateUsers=yes`); `frame-selftest.py` refuses to run where HOME is
+  writable (exit 7);
+- `/tmp`, `/var/tmp` and `/dev/shm` are tmpfs of its own (300 MB, 16 MB, 64 MB),
+  gone with the service, however it ends; the tests write into
+  `/tmp/frame-selftest`, and get a HOME and XDG folders of their own there;
+- it may use 500 MB of memory and no swap, the kernel takes it before the frame
+  if the whole tablet runs short (`OOMScoreAdjust=500`), and a crash stores no
+  core (`LimitCORE=0`).
+
+`tests/sandbox-test.sh` checks all of this on the tablet, from the unit files'
+own lines, and that each line matters (mutants without it fail). It needs the
+user's systemd, so it runs in the group `tablet`, not in CI or the night.
 
 It runs only:
 
@@ -432,30 +450,26 @@ It runs only:
   no power. The power is read again every 20 s, and without it every process
   of the run is stopped (SIGTERM, SIGKILL 10 s later): the tablet must not run
   empty;
-- while the tests' folders, their copies and the trash take 1.5 GB or less
-  together, and 2 GB or more stay free. Nothing is deleted to make room, and
-  nothing that is not the tests' own is ever deleted.
+- with at least 250 MB free in its `/tmp` and 800 MB of memory available on the
+  tablet (its 500 MB and 300 MB kept for the frame); otherwise `room`, exit 4.
 
-The summary goes to `~/.local/state/picture-frame/selftest.json`: when, which
-release, the exit code, a line per test (ok, FAIL, checks, seconds), the FAIL
-lines, what the power read and the sizes, and `stopped` when it did not run or
-was stopped: `window` (exit 0), `power` (exit 3), `storage` (exit 4) or
-`signal`. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
-where the last seven logs are kept and the tests' own folders older than three
-days are deleted for good: only there, when the run's folder is
-`~/.cache/frame-tests` as written and a real folder (not a link), and only
-folders of this user with a name the tests give, and logs that are files of
-this user (a `FRAME_TEST_DIR` elsewhere, or another path to the same place,
-is never tidied). Not into the trash: there they would still count
-against the 1.5 GB, and the self-test would stop itself within a week. To run it by hand, at any hour (with `--now`; still only
-on mains power and with room):
+The whole output and a summary line go to the journal:
+
+```sh
+journalctl --user -u picture-frame-selftest.service -g "self-test summary"
+```
+
+The summary (`self-test summary: {...}`) says when, which release, the exit
+code, a line per test (ok, FAIL, checks, seconds), the FAIL lines, what the
+power and the room read, and `stopped` when it did not run or was stopped:
+`window` (exit 0), `power` (exit 3), `room` (exit 4) or `signal`. Nothing of a
+run stays on the tablet but its lines in the journal, which keeps them as long
+as its own limits allow (on the tablet about half a day). To run it by hand, at
+any hour (with `--now`; still only on mains power and with room):
 
 ```sh
 systemctl --user start picture-frame-selftest-now.service
 ```
-
-`FRAME_SELFTEST_DRY=1 python3 ~/.local/share/picture-frame/frame-selftest.py --now`
-runs one quick test only, to see the whole run work.
 
 ## Credits
 

@@ -1,12 +1,28 @@
 [Unit]
 Description=The picture frame's own long tests, started by hand: at any hour, still only on mains power
-ConditionPathExists=%h/.local/share/picture-frame-tests/tests/run.sh
+ConditionPathExists=%h/.local/share/picture-frame/selftest/tests/run.sh
 
 [Service]
 Type=oneshot
 # --now: not only from 01:00 to 04:00. The power is checked all the same,
 # before the start and every 20 s during the run (see frame-selftest.py).
+# Output and summary: journalctl --user -u picture-frame-selftest-now.service
 ExecStart=/usr/bin/python3 %h/.local/share/picture-frame/frame-selftest.py --now
 Nice=15
 IOSchedulingClass=idle
 TimeoutStartSec=60min
+# The sandbox: the run cannot write, change or delete anything that lasts.
+# HOME (and /run/user) read-only; /tmp, /var/tmp and /dev/shm tmpfs of its
+# own, gone with the service; memory bounded and no swap; no core files (the
+# host collects cores with systemd-coredump). frame-selftest.py refuses to
+# run where HOME is writable. tests/sandbox-test.sh checks all of it on the
+# tablet, from these very lines.
+PrivateUsers=yes
+ProtectHome=read-only
+TemporaryFileSystem=/tmp:size=300M /var/tmp:size=16M /dev/shm:size=64M
+MemoryMax=500M
+MemorySwapMax=0
+# If the whole tablet runs short, the kernel takes the run before the frame.
+OOMScoreAdjust=500
+LimitCORE=0
+Environment=FRAME_TEST_DIR=/tmp/frame-selftest

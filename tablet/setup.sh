@@ -136,8 +136,9 @@ fi
 
 systemctl --user daemon-reload
 systemctl --user enable --now picture-frame-sync.timer picture-frame-sync.path
-# The frame's own long tests at 01:30, on mains power only (frame-selftest.py;
-# install.sh puts the tests beside the app after this script).
+# The frame's own long tests at 01:30, on mains power only, sandboxed
+# (frame-selftest.py; install.sh put the tests into the app's selftest/ folder
+# before this script, and stopped the self-test before any file changed).
 systemctl --user enable --now picture-frame-selftest.timer
 systemctl --user start --no-block picture-frame-sync.service
 ! faces_ready || systemctl --user start --no-block picture-frame-faces.service
