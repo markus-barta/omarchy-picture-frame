@@ -15,7 +15,7 @@
 # ~/.local/share/picture-frame-tests; the tablet runs them at night, on mains
 # power (picture-frame-selftest.timer). Each copy is checked on both sides
 # (sha256, the files it needs) and replaces the one before whole; that one is
-# kept as tests.before (r7.before), and the one before it goes to the trash.
+# kept as tests.before (r7.before), and the one before it is deleted for good.
 #
 # --faces also sets up face finding on the tablet, so that the slow zoom and
 # the cropping keep faces in view. It downloads OpenCV from PyPI into a Python

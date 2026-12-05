@@ -433,8 +433,8 @@ It runs only:
   of the run is stopped (SIGTERM, SIGKILL 10 s later): the tablet must not run
   empty;
 - while the tests' folders, their copies and the trash take 1.5 GB or less
-  together, and 2 GB or more stay free. Nothing is deleted to make room: the
-  trash is its owner's to empty.
+  together, and 2 GB or more stay free. Nothing is deleted to make room, and
+  nothing that is not the tests' own is ever deleted.
 
 The summary goes to `~/.local/state/picture-frame/selftest.json`: when, which
 release, the exit code, a line per test (ok, FAIL, checks, seconds), the FAIL
@@ -442,7 +442,8 @@ lines, what the power read and the sizes, and `stopped` when it did not run or
 was stopped: `window` (exit 0), `power` (exit 3), `storage` (exit 4) or
 `signal`. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
 where the last seven logs are kept and the tests' own folders older than three
-days go to the trash. To run it by hand, at any hour (with `--now`; still only
+days are deleted for good. Not into the trash: there they would still count
+against the 1.5 GB, and the self-test would stop itself within a week. To run it by hand, at any hour (with `--now`; still only
 on mains power and with room):
 
 ```sh
