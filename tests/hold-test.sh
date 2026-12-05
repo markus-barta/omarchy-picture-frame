@@ -96,10 +96,11 @@ check "Q4: pressed, slid off after 0.8 s, let go 1.8 s later: nothing, no hint; 
 step bar press:quitButton wait:0.6 shot:bar-ring release:quitButton wait:2.4
 # The bar hides by itself 6 s after it opened, but not while its button is
 # held. The step "bar" waits 1.6 s and takes a picture before the next step:
-# the press comes about 4.8 s after the bar opened, the look 1.5 s later and
-# the release after 1.7 s in all, so the hold spans the bar's 6 s.
-mark=$(looks); step bar wait:3.2 press:quitButton wait:1.5 see:quitButton@3 wait:0.2 release:quitButton wait:0.6 see:quitButton@4
-check "Q5: pressed about 4.8 s after the bar opened and held 1.7 s, past the bar's own 6 s: the bar stays up while held (ring over half) and after; the frame goes on" \
+# the press comes about 4.8 s after the bar opened, the look and the release
+# 1.5 s later, so the hold spans the bar's 6 s and stays half a second short
+# of the 2 s that would end the frame.
+mark=$(looks); step bar wait:3.2 press:quitButton wait:1.5 see:quitButton@3 release:quitButton wait:0.6 see:quitButton@4
+check "Q5: pressed about 4.8 s after the bar opened and held 1.5 s, past the bar's own 6 s: the bar stays up while held (ring over half) and after; the frame goes on" \
       'lk["see:quitButton@3"]["shown"] and lk["see:quitButton@3"]["progress"] >= 0.5 and lk["see:quitButton@4"]["shown"] and not quit'
 
 # ---- showing a left-out photo again ----
