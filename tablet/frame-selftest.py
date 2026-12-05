@@ -40,10 +40,12 @@ place whole:
 from run.sh's summary table and the FAIL lines of its tests. It ends with
 run.sh's exit code. The tests' own folders in ~/.cache/frame-tests that are
 older than three days are deleted for good, and only those: the names the
-tests give them (num-1234, battery-1234-90, ...), owned by this user, and only
-in ~/.cache/frame-tests itself. A FRAME_TEST_DIR anywhere else (a test's own
-folder, or by mistake the photos) is never tidied: a name alone does not make
-a folder the tests'. Not into the trash: there
+tests give them (num-1234, battery-1234-90, ...), real folders of this user;
+logs only as files of this user. And only when the run's folder is
+~/.cache/frame-tests as written, and that is a real folder of this user, not a
+link: a FRAME_TEST_DIR anywhere else, or another path to the same place (a
+test's own folder, by mistake the photos), is never tidied, since a name
+alone does not make a folder the tests'. Not into the trash: there
 they would count against the room for ever, and the self-test would stop
 itself within a week (decided 2026-12-05). The live frame is not
 touched: each test runs the app with settings, state, battery and backlight
@@ -183,13 +185,27 @@ def write_whole(path, text):
     os.replace(new, path)
 
 
-def remove(path):
-    """Gone for good: a folder with all in it (a link inside is removed, never
-    followed), or a file or a link. False if that fails (what is left stays).
-    Only for what the tests and install.sh made here: their own folders, logs
-    and copies, never the frame's or anyone else's."""
+def mine(path):
+    """What lstat says of path, if it is this user's; else None (also when it
+    is gone or cannot be read). A link is a link here, never what it points to."""
     try:
-        if os.path.isdir(path) and not os.path.islink(path):
+        info = os.lstat(path)
+    except OSError:
+        return None
+    return info if info.st_uid == os.getuid() else None
+
+
+def remove(path):
+    """Gone for good, only if it is this user's: a real folder with all in it
+    (rmtree removes a link inside, never follows it, and refuses a link given
+    to it), or a file or a link itself. False if not this user's or if that
+    fails (what is left stays). Only for what the tests and install.sh made:
+    their own folders and copies, never the frame's or anyone else's."""
+    info = mine(path)
+    if info is None:
+        return False
+    try:
+        if stat.S_ISDIR(info.st_mode):
             shutil.rmtree(path)
         else:
             os.unlink(path)
@@ -199,41 +215,48 @@ def remove(path):
 
 
 def own_test_dir(test_dir):
-    """Whether test_dir is ~/.cache/frame-tests itself: a real folder, not a
-    link, and the same folder once every link on the way is resolved."""
-    try:
-        return (os.path.isdir(test_dir) and not os.path.islink(test_dir)
-                and os.path.realpath(test_dir) == os.path.realpath(OWN_TEST_DIR))
-    except OSError:
+    """Whether test_dir is ~/.cache/frame-tests as written (only a trailing
+    slash or the like is evened out; no link is resolved, so another path to
+    the same place does not count), and that is a real folder of this user,
+    not a link."""
+    if os.path.normpath(test_dir) != os.path.normpath(OWN_TEST_DIR):
         return False
+    info = mine(OWN_TEST_DIR)
+    return info is not None and stat.S_ISDIR(info.st_mode)
 
 
 def tidy(test_dir):
-    """The last seven nightly logs stay; the tests' own folders older than
-    three days are deleted for good: real folders, owned by this user, with a
-    name the tests give, and only in ~/.cache/frame-tests itself (anywhere
-    else nothing is deleted). Returns what went, and what could not."""
+    """The last seven nightly logs stay (files of this user; older ones are
+    unlinked, never anything else of that name); the tests' own folders older
+    than three days are deleted for good (real folders of this user with a
+    name the tests give). Only when test_dir is ~/.cache/frame-tests as
+    written and a real folder of this user (own_test_dir); anywhere else
+    nothing is deleted. Returns what went, and what could not."""
     gone, kept = [], []
     if not own_test_dir(test_dir):
         return gone, kept
+    test_dir = OWN_TEST_DIR     # from here on the folder checked, not the path given
     try:
         names = sorted(os.listdir(test_dir))
     except OSError:
         return gone, kept
-    logs = [name for name in names if re.match(r"^nightly-\d{8}\.log$", name)]
-    old_logs = logs[:-LOGS_KEPT] if len(logs) > LOGS_KEPT else []
     limit = time.time() - FOLDER_DAYS * 86400
-    old_folders = []
+    logs, old_folders = [], []
     for name in names:
-        path = os.path.join(test_dir, name)
-        if FOLDER.match(name):
-            try:
-                info = os.lstat(path)
-            except OSError:
-                continue
-            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mtime < limit:
-                old_folders.append(name)
-    for name in old_logs + old_folders:
+        info = mine(os.path.join(test_dir, name))
+        if info is None:
+            continue
+        if re.match(r"^nightly-\d{8}\.log$", name) and stat.S_ISREG(info.st_mode):
+            logs.append(name)
+        elif FOLDER.match(name) and stat.S_ISDIR(info.st_mode) and info.st_mtime < limit:
+            old_folders.append(name)
+    for name in (logs[:-LOGS_KEPT] if len(logs) > LOGS_KEPT else []):
+        try:
+            os.unlink(os.path.join(test_dir, name))     # a folder of that name would refuse
+            gone.append(name)
+        except OSError:
+            kept.append(name)
+    for name in old_folders:
         (gone if remove(os.path.join(test_dir, name)) else kept).append(name)
     return gone, kept
 
