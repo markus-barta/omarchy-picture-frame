@@ -5,7 +5,7 @@
 # settings) and showing a left-out photo again. A ring fills while it is held;
 # let go sooner and only a hint shows; slid off, nothing at all. The test
 # presses as a finger would (real presses through QtTest, harness press: /
-# slide: / release:), reads what the controls show (look:), the settings
+# slide: / release:), reads what the controls show (look:, see:), the settings
 # file and the frame's state; the frame's own quit ends two of its runs.
 # Own settings, state, stand-in backlight; the photos are only read.
 # usage: hold-test.sh <app folder>     (folders: see frame-env.sh)
@@ -79,25 +79,33 @@ app_hold hold $R/run.log 150 app=$app out=$R/out size=1024x768 steps=photo more=
     photos=$P backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 
 # ---- the bar's button that ends the frame ----
-mark=$(looks); step bar press:quitButton wait:0.6 look:quitButton
-check "Q1: pressed on the bar's end button: a ring fills around it, centred on its icon within 0.5 px; the frame goes on" \
-      'lk["quitButton"]["holding"] and lk["quitButton"]["ring"] and max(map(abs, lk["quitButton"]["ringOff"])) <= 0.5 and not quit'
-mark=$(looks); step release:quitButton look:quitButton look:barNote shot:bar-hint
-check "Q2: let go after about 0.6 s: the line under the bar says \"Zum Beenden halten\"; the frame goes on" \
+# One batch: the release comes after 1.2 s whatever the checks' pace.
+mark=$(looks); step bar press:quitButton wait:0.6 look:quitButton@held see:quitButton@1 wait:0.6 see:quitButton@2 \
+                    release:quitButton look:quitButton look:barNote shot:bar-hint
+check "Q1: pressed on the bar's end button: a ring shows around it, centred on its icon within 0.5 px, and fills: a tenth to six tenths after 0.6 s, at least 0.15 more 0.6 s later, not full; the frame goes on" \
+      'lk["quitButton@held"]["holding"] and lk["quitButton@held"]["ring"] and max(map(abs, lk["quitButton@held"]["ringOff"])) <= 0.5 and 0.1 <= lk["see:quitButton@1"]["progress"] <= 0.6 and lk["see:quitButton@1"]["progress"] + 0.15 <= lk["see:quitButton@2"]["progress"] < 1 and not quit'
+check "Q2: let go after about 1.2 s: the line under the bar says \"Zum Beenden halten\"; the frame goes on" \
       'lk["quitButton"]["hinting"] and not lk["quitButton"]["holding"] and lk["barNote"]["text"] == "Zum Beenden halten" and not quit'
 mark=$(looks); step wait:2.4 look:quitButton look:barNote
-check "Q3: 3 s after that press the frame still runs; the hint is gone and the line is back" \
+check "Q3: 2.4 s after letting go the frame still runs; the hint is gone and the line is back" \
       'not lk["quitButton"]["hinting"] and lk["barNote"]["text"] != "Zum Beenden halten" and not quit'
 mark=$(looks); step bar press:quitButton wait:0.8 slide:quitButton wait:1.8 release:quitButton look:quitButton wait:0.4 look:q4
 check "Q4: pressed, slid off after 0.8 s, let go 1.8 s later: nothing, no hint; the frame goes on" \
       '"q4" in lk and not lk["quitButton"]["holding"] and not lk["quitButton"]["hinting"] and not lk["quitButton"]["ring"] and not quit'
 # a picture of the ring on the bar, about a third of the way
 step bar press:quitButton wait:0.6 shot:bar-ring release:quitButton wait:2.4
+# The bar hides by itself 6 s after it opened, but not while its button is
+# held. The step "bar" waits 1.6 s and takes a picture before the next step:
+# the press comes about 4.8 s after the bar opened, the look 1.5 s later and
+# the release after 1.7 s in all, so the hold spans the bar's 6 s.
+mark=$(looks); step bar wait:3.2 press:quitButton wait:1.5 see:quitButton@3 wait:0.2 release:quitButton wait:0.6 see:quitButton@4
+check "Q5: pressed about 4.8 s after the bar opened and held 1.7 s, past the bar's own 6 s: the bar stays up while held (ring over half) and after; the frame goes on" \
+      'lk["see:quitButton@3"]["shown"] and lk["see:quitButton@3"]["progress"] >= 0.5 and lk["see:quitButton@4"]["shown"] and not quit'
 
 # ---- showing a left-out photo again ----
-mark=$(looks); step hidden press:leftOut0 wait:0.6 look:leftOut0
+mark=$(looks); step hidden press:leftOut0 wait:0.6 look:leftOut0 see:leftOut0
 check "T1: pressed on a left-out photo: a ring fills on it, centred within 0.5 px; both stay left out" \
-      'lk["leftOut0"]["holding"] and lk["leftOut0"]["ring"] and max(map(abs, lk["leftOut0"]["ringOff"])) <= 0.5 and len(hidden()) == 2'
+      'lk["leftOut0"]["holding"] and lk["leftOut0"]["ring"] and max(map(abs, lk["leftOut0"]["ringOff"])) <= 0.5 and 0.1 <= lk["see:leftOut0"]["progress"] < 1 and len(hidden()) == 2'
 mark=$(looks); step release:leftOut0 look:leftOut0 shot:tile-hint wait:2.2 look:t2
 check "T2: let go after about 0.6 s: it says \"Zum Zeigen halten\"; 3 s after the press both are still left out" \
       'lk["leftOut0"]["hinting"] and "t2" in lk and len(hidden()) == 2 and not quit'
@@ -112,9 +120,9 @@ check "T5: the finger let go over the next photo, which slid under it: that one 
       '"t5" in lk and len(hidden()) == 1'
 
 # ---- the row "Bilderrahmen beenden" in the settings ----
-mark=$(looks); step settings scroll:end press:quitRow wait:0.6 shot:row-ring look:quitRow
+mark=$(looks); step settings scroll:end press:quitRow wait:0.6 shot:row-ring look:quitRow see:quitRow
 check "S1: pressed on \"Bilderrahmen beenden\": a ring fills around its icon, centred within 0.5 px; the frame goes on" \
-      'lk["quitRow"]["holding"] and lk["quitRow"]["ring"] and max(map(abs, lk["quitRow"]["ringOff"])) <= 0.5 and not quit'
+      'lk["quitRow"]["holding"] and lk["quitRow"]["ring"] and max(map(abs, lk["quitRow"]["ringOff"])) <= 0.5 and 0.1 <= lk["see:quitRow"]["progress"] < 1 and not quit'
 mark=$(looks); step release:quitRow look:quitRow wait:2.4 look:s2
 check "S2: let go after about 0.6 s: the row says \"Zum Beenden halten\"; 3 s after the press the frame still runs" \
       'lk["quitRow"]["hinting"] and lk["quitRow"]["note"] == "Zum Beenden halten" and "s2" in lk and not quit'
@@ -132,6 +140,6 @@ app_start bar $R/run2.log 40 app=$app out=$R/out size=1024x768 steps=bar,press:q
 app_wait_quit
 grep -q 'frame: quit (bar)' "$R/run2.log" && grep -q 'harness: press quitButton sent' "$R/run2.log" \
     && ! grep -q 'harness: look b1' "$R/run2.log" \
-    && echo "ok   Q5: held 2 s on the bar's button: the frame ends itself" \
-    || echo "FAIL Q5: held 2 s on the bar's button: the frame did not end itself  | $(grep -o 'frame: quit.*' "$R/run2.log" | head -1)"
+    && echo "ok   Q6: held 2 s on the bar's button: the frame ends itself" \
+    || echo "FAIL Q6: held 2 s on the bar's button: the frame did not end itself  | $(grep -o 'frame: quit.*' "$R/run2.log" | head -1)"
 echo "pictures: $R/out"
