@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261205085443.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-05T08:54:43Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "The self-test deletes only in its own folder",
+  "headline_de": "Selbsttest löscht nur in seinem eigenen Ordner",
+  "items": [
+    {
+      "pill_en": "Only its own folders",
+      "pill_de": "Nur eigene Ordner",
+      "benefit_en": "The self-test deletes old test folders only in its own folder and only its own, never photos or other folders with a similar name.",
+      "benefit_de": "Der Selbsttest löscht alte Testordner nur in seinem eigenen Ordner und nur seine eigenen, nie Fotos oder andere Ordner mit ähnlichem Namen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
