@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261205084404.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-05T08:44:04Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "The self-test tidies up after itself",
+  "headline_de": "Der Selbsttest räumt selbst auf",
+  "items": [
+    {
+      "pill_en": "Room stays free",
+      "pill_de": "Platz bleibt frei",
+      "benefit_en": "What the nightly self-test leaves behind is deleted after three days instead of filling the trash, so it no longer stops itself after a week.",
+      "benefit_de": "Was der nächtliche Selbsttest übrig lässt, wird nach drei Tagen gelöscht statt in den Papierkorb gelegt, so hört er nicht nach einer Woche von selbst auf.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

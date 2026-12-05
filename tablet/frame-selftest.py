@@ -22,7 +22,8 @@ Before a run, in this order (each a summary with "stopped", and no tests):
     be read counts as no power: "power", exit 3;
   - room: ~/.cache/frame-tests, ~/.local/share/picture-frame-tests and the
     trash together over 1.5 GB, or less than 2 GB free: "storage", exit 4
-    (nothing is deleted for room; the trash is its owner's to empty).
+    (nothing is deleted to make room, and nothing that is not the tests' own
+    is ever deleted).
 During a run the power is read every 20 s. Without it, or stopped from
 outside, every process of the run (run.sh's session: its tests, harnesses
 and apps) gets SIGTERM, and SIGKILL 10 s later: "power" (exit 3) or
@@ -38,8 +39,10 @@ place whole:
    "failed": ["F4: ...", ...]}
 from run.sh's summary table and the FAIL lines of its tests. It ends with
 run.sh's exit code. The tests' own folders in ~/.cache/frame-tests that are
-older than three days go to the trash (gio trash), and only those: the names
-the tests give them (num-1234, battery-1234-90, ...). The live frame is not
+older than three days are deleted for good, and only those: the names the
+tests give them (num-1234, battery-1234-90, ...). Not into the trash: there
+they would count against the room for ever, and the self-test would stop
+itself within a week (decided 2026-12-05). The live frame is not
 touched: each test runs the app with settings, state, battery and backlight
 folders of its own.
 
@@ -58,6 +61,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -69,9 +73,10 @@ HOME = os.path.expanduser("~")
 TESTS_HOME = os.path.join(HOME, ".local", "share", "picture-frame-tests")
 NIGHT_GROUPS = ["night", "night2", "battery", "barline", "wallclock", "quick"]
 # The folders the tests of those groups make in the test folder: <name>-<pid>,
-# or <name>-<pid>-<rotation>; r7-<pid> is run.sh's own copy of release 7.
+# or <name>-<pid>-<rotation>; r7-<pid> is run.sh's own copy of release 7, and
+# smoke-<pid> the smoke test's, run by hand before an install.
 FOLDERS = ["night", "night2", "battery", "barline", "wall", "num", "choices", "settings", "sheet", "keep",
-           "fields", "redate", "photolayer", "hidescope", "hidesync", "hold", "selftestdry", "r7"]
+           "fields", "redate", "photolayer", "hidescope", "hidesync", "hold", "selftestdry", "r7", "smoke"]
 FOLDER = re.compile(r"^(%s)-\d+(-\d+)?$" % "|".join(re.escape(name) for name in FOLDERS))
 FOLDER_DAYS = 3
 LOGS_KEPT = 7
@@ -173,18 +178,24 @@ def write_whole(path, text):
     os.replace(new, path)
 
 
-def trash(path):
-    """Into the trash with gio; False (and the path left as it is) if that fails."""
+def remove(path):
+    """Gone for good: a folder with all in it (a link inside is removed, never
+    followed), or a file or a link. False if that fails (what is left stays).
+    Only for what the tests and install.sh made here: their own folders, logs
+    and copies, never the frame's or anyone else's."""
     try:
-        return subprocess.run(["gio", "trash", "--", path], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, check=False).returncode == 0
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+        return True
     except OSError:
         return False
 
 
 def tidy(test_dir):
     """The last seven nightly logs stay; the tests' own folders older than
-    three days go to the trash. Returns what went, and what could not."""
+    three days are deleted for good. Returns what went, and what could not."""
     gone, kept = [], []
     try:
         names = sorted(os.listdir(test_dir))
@@ -203,7 +214,7 @@ def tidy(test_dir):
             except OSError:
                 pass
     for name in old_logs + old_folders:
-        (gone if trash(os.path.join(test_dir, name)) else kept).append(name)
+        (gone if remove(os.path.join(test_dir, name)) else kept).append(name)
     return gone, kept
 
 
@@ -362,8 +373,8 @@ def check_archive(name, path):
 def place(name, sha256, source):
     """A tar on stdin as TESTS_HOME/<name>, whole and checked: the sha256
     install.sh sent, a whole tar, what <name> needs. Only then the copy before
-    is kept as <name>.before, and the one before that goes to the trash (or,
-    without a trash, aside with the time in its name). On any mismatch the
+    is kept as <name>.before, and the one before that is deleted for good (or,
+    where that fails, put aside with the time in its name). On any mismatch the
     installed copy stays as it is."""
     if name not in NEEDED or not re.match(r"^[0-9a-f]{64}$", sha256 or ""):
         sys.exit("frame-selftest: --place takes tests or r7, and the archive's sha256")
@@ -377,7 +388,7 @@ def place(name, sha256, source):
     if got != sha256:
         sys.exit("frame-selftest: %s arrived with sha256 %s, not %s: the copy in place stays" % (name, got, sha256))
     for old in (new, before):
-        if os.path.lexists(old) and not trash(old):
+        if os.path.lexists(old) and not remove(old):
             os.rename(old, "%s.%s" % (old, time.strftime("%Y%m%d%H%M%S")))
     os.mkdir(new)
     with tarfile.open(incoming, mode="r:") as tar:
@@ -518,8 +529,8 @@ def main():
         code, ", stopped: %s" % stopped if stopped else "", sum(1 for entry in found if entry["result"] == "ok"),
         len(found), len(failed), log_path))
     if gone or kept:
-        print("self-test: to the trash %s%s" % (" ".join(gone) or "nothing",
-                                                 "; could not: " + " ".join(kept) if kept else ""))
+        print("self-test: deleted %s%s" % (" ".join(gone) or "nothing",
+                                           "; could not: " + " ".join(kept) if kept else ""))
     return code
 
 

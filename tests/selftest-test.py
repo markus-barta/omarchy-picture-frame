@@ -3,16 +3,16 @@
 """The nightly self-test's wrapper without Qt: its summary of a canned run.sh
 output (the table, the FAIL lines, a test that timed out or did not start),
 and whole runs against a stand-in run.sh: the exit code passed on, the
-summary file, the log, the environment run.sh gets, the dry run, what goes to
-the trash (gio trash, into a trash of the test's own) and what stays; the
+summary file, the log, the environment run.sh gets, the dry run, what is
+deleted for good and what stays (and that nothing goes to a trash); the
 hours a timer's run may start in (a stand-in clock); the power, before the
 start and during a run (a stand-in power folder, flipped while a stand-in
 run.sh sleeps with children in process groups of their own, one deaf to
 SIGTERM); the room (small stand-in limits); and the copies install.sh sends
 (archive-check.sh and --place, with archives cut short). All in folders of
-its own; HOME is one of them. The power during a run needs Linux (/proc). Off
-Linux, gio's trash is the system's own (macOS: ~/.Trash, whatever
-XDG_DATA_HOME says), so there a stand-in gio moves into the test's trash.
+its own; HOME is one of them. The power during a run needs Linux (/proc). A
+stand-in gio, first on the PATH, notes any call and fails: the self-test must
+not use it (or any trash) any more.
 
 usage: selftest-test.py <frame-selftest.py>"""
 import hashlib
@@ -130,15 +130,17 @@ env = {key: value for key, value in os.environ.items() if not key.startswith(("F
 env.update(HOME=home, FRAME_APP=app, FRAME_TEST_DIR=cache, FRAME_SELFTEST_TESTS=tests, XDG_STATE_HOME=state,
            XDG_DATA_HOME=os.path.join(home, ".local", "share"), FRAME_SELFTEST_POWER=on_cable,
            FRAME_SELFTEST_CLOCK="02:00", FRAME_SELFTEST_FREE="1")
-if not sys.platform.startswith("linux"):
-    stand_in = os.path.join(base, "bin")
-    os.makedirs(stand_in)
-    with open(os.path.join(stand_in, "gio"), "w") as handle:
-        handle.write('#!/bin/sh\n[ "$1" = trash ] || exit 1\nshift\n[ "$1" != -- ] || shift\n'
-                     'mkdir -p "$XDG_DATA_HOME/Trash/files" && mv "$1" "$XDG_DATA_HOME/Trash/files/"\n')
-    os.chmod(os.path.join(stand_in, "gio"), 0o755)
-    env["PATH"] = stand_in + os.pathsep + env.get("PATH", "")
-    print("     (not Linux: a stand-in gio, so that nothing reaches the system's own trash)")
+gio_calls = os.path.join(base, "gio-calls.txt")
+stand_in = os.path.join(base, "bin")
+os.makedirs(stand_in)
+with open(os.path.join(stand_in, "gio"), "w") as handle:
+    handle.write('#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' % gio_calls)
+os.chmod(os.path.join(stand_in, "gio"), 0o755)
+env["PATH"] = stand_in + os.pathsep + env.get("PATH", "")
+
+
+def gio_called():
+    return open(gio_calls).read().splitlines() if os.path.exists(gio_calls) else []
 today = time.strftime("%Y%m%d")
 log = os.path.join(cache, "nightly-%s.log" % today)
 summary_file = os.path.join(state, "picture-frame", "selftest.json")
@@ -153,7 +155,7 @@ def run(extra=None, stdin=None):
 old = time.time() - 4 * 86400
 for day in range(1, 10):
     open(os.path.join(cache, "nightly-202611%02d.log" % day), "w").close()
-for name in ("num-111", "battery-222-90", "hidesync-333", "r7-444", "selftestdry-555",
+for name in ("num-111", "battery-222-90", "hidesync-333", "r7-444", "selftestdry-555", "smoke-888",
              "num-666", "keepme-1", "pictures", "logs", "num-abc", "num-111x"):
     os.makedirs(os.path.join(cache, name, "inside"))
 with open(os.path.join(cache, "night-777"), "w") as handle:
@@ -181,11 +183,12 @@ check("S8: run.sh gets the night's groups, the app, release 7, the test folder a
 text = open(log).read()
 check("S9: the log holds run.sh's whole output under a line naming the run", (text.count("==== frame-selftest "),
       CANNED in text, "release 261204162926.0.0" in text), (1, True, True))
-trash = os.path.join(home, ".local", "share", "Trash", "files")
-trashed = sorted(os.listdir(trash)) if os.path.isdir(trash) else []
-check("S10: to the trash: the three oldest of ten logs, and the tests' own folders older than three days",
-      trashed, sorted(["nightly-20261101.log", "nightly-20261102.log", "nightly-20261103.log",
-                       "num-111", "battery-222-90", "hidesync-333", "r7-444", "selftestdry-555"]))
+trash = os.path.join(home, ".local", "share", "Trash")
+check("S10: deleted for good: the three oldest of ten logs, and the tests' own folders older than three days "
+      "(smoke-888 too); the run says which; nothing went to a trash and gio was never called",
+      (sorted(re.search(r"self-test: deleted (.*)", done.stdout.decode()).group(1).split()), os.path.exists(trash), gio_called()),
+      (sorted(["nightly-20261101.log", "nightly-20261102.log", "nightly-20261103.log", "num-111", "battery-222-90",
+               "hidesync-333", "r7-444", "selftestdry-555", "smoke-888"]), False, []))
 check("S11: and nothing else: a newer folder, other names, a file and the seven newest logs stay",
       sorted(os.listdir(cache)), sorted(["num-666", "keepme-1", "pictures", "logs", "num-abc", "num-111x", "night-777"]
                                         + ["nightly-202611%02d.log" % day for day in range(4, 10)] + ["nightly-%s.log" % today]))
@@ -418,11 +421,14 @@ def placed():
 
 for marker in ("one", "two", "three"):
     done = run(["--place", "tests", sha(tests_tar(marker))], tests_tar(marker))
-check("I5: --place three times: the newest copy whole, the one before as tests.before, the first in the trash",
+check("I5: --place three times: the newest copy whole, the one before as tests.before, the first deleted for good "
+      "(not in the trash, not put aside; gio never called)",
       (placed(), sorted(os.listdir(os.path.join(place_home, "tests.before"))),
-       "tests.before" in os.listdir(os.path.join(trash_dir, "files")), done.returncode),
+       sorted(os.listdir(os.path.join(trash_dir, "files"))),
+       sorted(name for name in os.listdir(place_home) if name.startswith("tests")), gio_called(), done.returncode),
       (["frame-env.sh", "harness.qml", "marker-three.txt", "run.sh"],
-       ["frame-env.sh", "harness.qml", "marker-two.txt", "run.sh"], True, 0))
+       ["frame-env.sh", "harness.qml", "marker-two.txt", "run.sh"], ["room-100k"],
+       ["tests", "tests.before", "tests.tar"], [], 0))
 before = placed()
 done = run(["--place", "tests", sha(tests_tar("four"))], tests_tar("four", "member"))
 check("I6: a tar cut on the way (its sha256 is not the one sent): refused, the copy in place stays",
