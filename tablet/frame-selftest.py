@@ -40,7 +40,10 @@ place whole:
 from run.sh's summary table and the FAIL lines of its tests. It ends with
 run.sh's exit code. The tests' own folders in ~/.cache/frame-tests that are
 older than three days are deleted for good, and only those: the names the
-tests give them (num-1234, battery-1234-90, ...). Not into the trash: there
+tests give them (num-1234, battery-1234-90, ...), owned by this user, and only
+in ~/.cache/frame-tests itself. A FRAME_TEST_DIR anywhere else (a test's own
+folder, or by mistake the photos) is never tidied: a name alone does not make
+a folder the tests'. Not into the trash: there
 they would count against the room for ever, and the self-test would stop
 itself within a week (decided 2026-12-05). The live frame is not
 touched: each test runs the app with settings, state, battery and backlight
@@ -63,6 +66,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tarfile
@@ -71,6 +75,7 @@ import time
 
 HOME = os.path.expanduser("~")
 TESTS_HOME = os.path.join(HOME, ".local", "share", "picture-frame-tests")
+OWN_TEST_DIR = os.path.join(HOME, ".cache", "frame-tests")     # the only folder tidy() deletes in
 NIGHT_GROUPS = ["night", "night2", "battery", "barline", "wallclock", "quick"]
 # The folders the tests of those groups make in the test folder: <name>-<pid>,
 # or <name>-<pid>-<rotation>; r7-<pid> is run.sh's own copy of release 7, and
@@ -193,10 +198,24 @@ def remove(path):
         return False
 
 
+def own_test_dir(test_dir):
+    """Whether test_dir is ~/.cache/frame-tests itself: a real folder, not a
+    link, and the same folder once every link on the way is resolved."""
+    try:
+        return (os.path.isdir(test_dir) and not os.path.islink(test_dir)
+                and os.path.realpath(test_dir) == os.path.realpath(OWN_TEST_DIR))
+    except OSError:
+        return False
+
+
 def tidy(test_dir):
     """The last seven nightly logs stay; the tests' own folders older than
-    three days are deleted for good. Returns what went, and what could not."""
+    three days are deleted for good: real folders, owned by this user, with a
+    name the tests give, and only in ~/.cache/frame-tests itself (anywhere
+    else nothing is deleted). Returns what went, and what could not."""
     gone, kept = [], []
+    if not own_test_dir(test_dir):
+        return gone, kept
     try:
         names = sorted(os.listdir(test_dir))
     except OSError:
@@ -207,12 +226,13 @@ def tidy(test_dir):
     old_folders = []
     for name in names:
         path = os.path.join(test_dir, name)
-        if FOLDER.match(name) and os.path.isdir(path) and not os.path.islink(path):
+        if FOLDER.match(name):
             try:
-                if os.lstat(path).st_mtime < limit:
-                    old_folders.append(name)
+                info = os.lstat(path)
             except OSError:
-                pass
+                continue
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mtime < limit:
+                old_folders.append(name)
     for name in old_logs + old_folders:
         (gone if remove(os.path.join(test_dir, name)) else kept).append(name)
     return gone, kept
@@ -521,10 +541,12 @@ def main():
     summary = {"form": 1, "started": started, "ended": now(), "release": release, "exit": code, "dry": dry,
                "log": log_path, "stopped": stopped, "power": power, "storage": sizes, "groups": found, "failed": failed}
     write_whole(os.path.join(state, "selftest.json"), json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
+    gone, kept = [], []
     if stopped is None and code != 2:
-        gone, kept = tidy(test_dir)
-    else:
-        gone, kept = [], []
+        if own_test_dir(test_dir):
+            gone, kept = tidy(test_dir)
+        else:
+            print("self-test: %s is not %s: nothing deleted" % (test_dir, OWN_TEST_DIR))
     print("self-test: exit %d%s, %d of %d tests ok, %d FAIL lines; log %s" % (
         code, ", stopped: %s" % stopped if stopped else "", sum(1 for entry in found if entry["result"] == "ok"),
         len(found), len(failed), log_path))

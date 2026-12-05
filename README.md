@@ -442,7 +442,9 @@ lines, what the power read and the sizes, and `stopped` when it did not run or
 was stopped: `window` (exit 0), `power` (exit 3), `storage` (exit 4) or
 `signal`. The whole output goes to `~/.cache/frame-tests/nightly-YYYYMMDD.log`,
 where the last seven logs are kept and the tests' own folders older than three
-days are deleted for good. Not into the trash: there they would still count
+days are deleted for good: only there, in `~/.cache/frame-tests` itself, and
+only folders of this user with a name the tests give (a `FRAME_TEST_DIR`
+elsewhere is never tidied). Not into the trash: there they would still count
 against the 1.5 GB, and the self-test would stop itself within a week. To run it by hand, at any hour (with `--now`; still only
 on mains power and with room):
 

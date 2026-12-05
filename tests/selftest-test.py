@@ -99,7 +99,8 @@ check("S4: run.sh ended before any test: no table, its FAIL line told", (groups,
 
 # ---- whole runs against a stand-in run.sh ----
 base = tempfile.mkdtemp(prefix="selftest-unit-")
-home, tests, app, cache, state = (os.path.join(base, name) for name in ("home", "tests", "app", "cache", "state"))
+home, tests, app, state = (os.path.join(base, name) for name in ("home", "tests", "app", "state"))
+cache = os.path.join(home, ".cache", "frame-tests")     # the wrapper tidies only its own folder, under HOME
 for folder in (home, tests, os.path.join(app, "version"), cache, state):
     os.makedirs(folder)
 with open(os.path.join(app, "version", "release.json"), "w") as handle:
@@ -193,6 +194,7 @@ check("S11: and nothing else: a newer folder, other names, a file and the seven 
       sorted(os.listdir(cache)), sorted(["num-666", "keepme-1", "pictures", "logs", "num-abc", "num-111x", "night-777"]
                                         + ["nightly-202611%02d.log" % day for day in range(4, 10)] + ["nightly-%s.log" % today]))
 
+
 env.update(FRAME_SELFTEST_DRY="1", CANNED_EXIT="0")
 done = run()
 summary = json.load(open(summary_file))
@@ -201,6 +203,33 @@ check("S12: the dry run: the group quick, FRAME_ONLY number-test.sh, marked dry,
       (asked[0], asked[5], summary["dry"], summary["exit"], done.returncode), ("quick", "number-test.sh", True, 0, 0))
 check("S13: a second run on the same day goes on in the same log", open(log).read().count("==== frame-selftest "), 2)
 del env["FRAME_SELFTEST_DRY"], env["CANNED_EXIT"]
+
+# A FRAME_TEST_DIR elsewhere (say by mistake the photos), and a link to the
+# tests' own folder: names the tests give, old enough, yet nothing is deleted.
+elsewhere = os.path.join(base, "Pictures")
+for name in ("night-2024", "smoke-2026-12"):
+    os.makedirs(os.path.join(elsewhere, name, "album"))
+    os.utime(os.path.join(elsewhere, name), (old, old))
+for day in range(1, 10):
+    open(os.path.join(elsewhere, "nightly-202611%02d.log" % day), "w").close()
+env["FRAME_TEST_DIR"] = elsewhere
+done = run()
+check("S15: FRAME_TEST_DIR at another folder: its old night-2024 and smoke-2026-12 and its nine logs all stay; "
+      "the run says nothing was deleted",
+      (sorted(name for name in os.listdir(elsewhere) if not name.startswith("nightly-")),
+       len([name for name in os.listdir(elsewhere) if name.startswith("nightly-2026110")]),
+       "is not %s: nothing deleted" % cache in done.stdout.decode()),
+      (["night-2024", "smoke-2026-12"], 9, True))
+os.makedirs(os.path.join(cache, "num-999"))
+os.utime(os.path.join(cache, "num-999"), (old, old))
+link = os.path.join(base, "cache-link")
+os.symlink(cache, link)
+env["FRAME_TEST_DIR"] = link
+done = run()
+check("S16: FRAME_TEST_DIR a link to the tests' own folder: its old num-999 stays",
+      (os.path.isdir(os.path.join(cache, "num-999")), "nothing deleted" in done.stdout.decode()), (True, True))
+env["FRAME_TEST_DIR"] = cache
+os.rmdir(os.path.join(cache, "num-999"))
 
 env["FRAME_SELFTEST_TESTS"] = os.path.join(base, "none")
 done = run()

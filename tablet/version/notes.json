@@ -1,5 +1,19 @@
 [
   {
+    "version": "261205085443.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "5. Dezember 2026",
+    "kind": "fix",
+    "headline": "Selbsttest löscht nur in seinem eigenen Ordner",
+    "intro": "",
+    "items": [
+      {
+        "label": "Nur eigene Ordner",
+        "text": "Der Selbsttest löscht alte Testordner nur in seinem eigenen Ordner und nur seine eigenen, nie Fotos oder andere Ordner mit ähnlichem Namen."
+      }
+    ]
+  },
+  {
     "version": "261205084404.0.0",
     "scheme": "inspr-calver-3",
     "date": "5. Dezember 2026",
