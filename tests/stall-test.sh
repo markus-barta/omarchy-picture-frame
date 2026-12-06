@@ -109,10 +109,15 @@ check "W4: the sensor found and the pipes silent again: with a sweep and a batte
 mark=$(looks); step call:open:history wait:2 look:historySheet@h1 touch:stageTouch:0.05:0.05:0:0 wait:0.5 look:stageTouch@h2
 check "W5: the history open 2 s with its live reads waiting: it shows no live value yet, and a tap beside it closes it" \
       'lk["h1"]["shown"] and lk["h1"]["sensors"] == ["0x29 -"] and lk["h2"]["osd"] == ""'
-# The pipes answer again: the history's live read comes through.
+# Open it again while the pipes are still silent and leave it open; then they
+# answer. The reads that were waiting must come through into the open history,
+# with no new opening to start fresh ones.
+mark=$(looks); step call:open:history wait:2 look:historySheet@h3
+check "W6a: the history open again, the pipes still silent: no live value yet" \
+      'lk["h3"]["shown"] and lk["h3"]["sensors"] == ["0x29 -"]'
 answer
-mark=$(looks); step call:open:history wait:3 look:historySheet@h3
-check "W6: once they answer, the history shows the sensor live (4321 counts)" \
-      'lk["h3"]["shown"] and lk["h3"]["sensors"] == ["0x29 4321"]'
+mark=$(looks); step wait:3 look:historySheet@h4
+check "W6: once they answer, the history still open shows the sensor live (4321 counts)" \
+      'lk["h4"]["shown"] and lk["h4"]["sensors"] == ["0x29 4321"]'
 app_stop "the checks are done"
 app_wait

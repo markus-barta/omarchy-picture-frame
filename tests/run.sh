@@ -46,8 +46,8 @@ quick     90   1    redate-app-test.sh @app
 quick     90   5    photolayer-test.sh @app
 quick     90   3    hide-scope-test.sh @app
 quick     240  14   hold-test.sh @app
-quick     180  9    tap-test.sh @app
-quick     150  7    stall-test.sh @app
+quick     180  10   tap-test.sh @app
+quick     150  8    stall-test.sh @app
 quick     360  18   hide-sync-test.sh @app
 quick     240  8    meters-test.sh @app
 quick     200  9    history-test.sh @app
