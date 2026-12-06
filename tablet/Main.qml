@@ -57,9 +57,13 @@ Window {
         property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
         property bool brightnessAuto: false   // the brightness follows the room's light (where there is a light sensor)
         property int brightnessPace: 3        // how many seconds it takes to follow a change of the light (darker: half again as long)
-        property real autoRefLux: -1          // the light at which the brightness was last set by hand in automatic mode; -1: not yet
-        property real autoRefAt: -1           // the position set then
-        property bool autoAnchorDue: false    // set by hand since: the next anchor is due (kept over a restart)
+        property real autoRefLux: -1          // the anchor light: the light autoDay belongs to; -1: none yet
+        property real autoDay: -1             // the daytime brightness wished for at the anchor light; -1: none yet
+        property bool autoNeeded: false       // the wish changed, its light is not taken yet
+        property real autoLast: -1            // where the last glide settled (to start from after a restart); -1: none
+        property int autoVersion: 0           // 2: the state above is in this form (see autoStart, D9)
+        property real autoRefAt: -1           // release 43's anchor brightness: no longer used (see autoStart, D9)
+        property bool autoAnchorDue: false    // release 43's pending mark: no longer used (see autoStart, D9)
         // The photos left out, as file names in a JSON list, and of those the
         // ones left out on all devices ("" until first kept). Worked out from
         // the three below once there is a server; written in this form all the
@@ -165,7 +169,10 @@ Window {
     // On battery at 5 % or less: "Bitte laden" over the photo, as on the
     // e-ink frame, and the show and the slow zoom stand still until it
     // charges. A dark night still goes over it.
-    readonly property bool batteryCritical: onBattery && batteryPercent >= 0 && batteryPercent <= 5
+    // Set once per battery reading from the percent and the status together,
+    // so that a reading changing both (6 %, discharging to 5 %, charging)
+    // never passes through a critical state on its way.
+    property bool batteryCritical: false
     onBatteryCriticalChanged: {
         if (batteryCritical) {
             open("")
@@ -1262,6 +1269,7 @@ Window {
             const percent = parseInt(values.CAPACITY)
             if (isNaN(percent)) {
                 batteryPercent = -1
+                batteryCritical = false
                 return
             }
             batteryPercent = percent
@@ -1269,6 +1277,7 @@ Window {
             const status = values.STATUS || ""
             batteryState = status === "Discharging" ? "discharging" : status === "Charging" ? "charging"
                 : status === "Full" ? "full" : "idle"
+            batteryCritical = batteryState === "discharging" && percent >= 0 && percent <= 5
             if (batteryState !== "discharging") {
                 drain = []
                 batteryLeft = ""
@@ -1498,11 +1507,10 @@ Window {
                                       low: isNaN(raw) ? was.low : Math.min(raw, was.low === undefined ? raw : was.low),
                                       high: isNaN(raw) ? was.high : Math.max(raw, was.high === undefined ? raw : was.high) }
                         lightLive = live
+                        // for the history's chart only; the light that counts comes from the sweeps (readLux)
                         const values = lightSensors.map((one) => (live[one.dir] || {}).lux).filter((v) => v >= 0)
-                        if (values.length > 0) {
-                            lightLux = Math.max(...values)
-                            noteReading("light", [Date.now(), lightLux])
-                        }
+                        if (values.length > 0)
+                            noteReading("light", [Date.now(), Math.max(...values)])
                     })
                 })
             })
@@ -1595,8 +1603,9 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
-                // Automatic brightness moves it: its own value is the truth (rule R3).
-                if (brightnessKnown && autoActive)
+                // D7: automatic brightness moves it in daytime; its own value is the truth.
+                if (brightnessKnown && prefs.brightnessAuto && !nightNow && !nightDark && !batteryCritical
+                        && prefs.nightBlackAt < 0 && prefs.lowBatteryAt < 0)
                     return
                 if (prefs.nightBlackAt < 0 && prefs.lowBatteryAt >= 0) {
                     // "Bitte laden" kept the backlight low: what was asked for
@@ -1706,46 +1715,73 @@ Window {
         ? Math.min(0.9, 1 - brightnessAt / floorAt) : 0
 
     // ---- automatic brightness ----
-    // The brightness follows the room's light, from where it was last set by
-    // hand: the brightness set by hand at some light is the one wanted at that
-    // light (also with an uncalibrated sensor, which reads too low but in
-    // step). It follows the light's square root: a quarter of the light gives
-    // half the brightness. The light is read every second and smoothed over
-    // the pace chosen (darker: half again as long, as phones do), changes
-    // within 2 % of the rail are let be (so it never twitches); once it moves,
-    // it goes on until the light has settled, gliding at most a rail's 60 % per
-    // pace, never in a jump. Not at night, not on a low battery, not while a
-    // finger is on the rail. Steps go by the timer, not the clock, so a clock
-    // set meanwhile makes no jump; a glide is kept in the settings once it
-    // has settled, not at every step.
+    // Design note v5 on the ticket (rules D1 to D9). In short: one daytime
+    // wish (autoDay) at one anchor light (autoRefLux); a change by hand makes
+    // a new wish, whose light is taken at the next fresh reading (autoNeeded).
+    // The brightness follows the light's square root from the anchor,
+    // smoothed over the pace (darker: half again as long), with a dead band of
+    // 2 % of the rail and a capped glide in fixed 0.25 s steps (no clock).
+    // Night, "Bitte laden" and the night's level act on the output only and
+    // never on the wish. It runs (autoOn) once it may (autoActive) has held
+    // for a second after the start completed, and stops at once otherwise.
     property bool railHeld: false
+    property bool railMoved: false
     readonly property bool autoActive: prefs.brightnessAuto && lightSensors.length > 0 && brightnessKnown && brightnessMax > 0
         && !nightNow && !nightDark && !batteryCritical && prefs.nightBlackAt < 0 && !railHeld
+    property bool autoOn: false
+    property bool startDone: false      // the first readBrightness and checkNight have run
+    property int autoFreshAfter: 0      // a reading counts as fresh once lightSweeps is past this
     property real autoLog: NaN          // the smoothed light, as log10(1 + lux)
     property real autoTarget: -1        // where the brightness is heading
     property bool autoMoving: false
-    property bool autoGlided: false     // moved since the settings last kept the brightness
-    // Set by hand, or switched on: the brightness then is the one wanted at the
-    // light then, taken at the next reading while automatic brightness is in
-    // force (not the night's level, not before there is a reading).
-    // An anchor due (prefs.autoAnchorDue) is taken from a sweep that ended
-    // after it became due: counted in sweeps, not by the clock; after a start
-    // the first sweep (see the design note in the ticket: rules R1 to R4).
-    property int autoDueAfter: 0
-    function autoAnchorSoon() {
-        prefs.autoAnchorDue = true
-        autoDueAfter = lightSweeps
-    }
-    onAutoActiveChanged: { autoLog = NaN; autoMoving = false; autoKeep() }
+    property bool autoGlided: false     // moved since it last settled
     readonly property real autoStep: 0.25     // the tick's interval, in seconds
-    function autoTick() {
-        if (lightLux < 0)
+    onAutoActiveChanged: {
+        if (!autoActive) {
+            autoSteady.stop()
+            autoOn = false          // at once: nothing is saved here (D5)
+        } else if (startDone) {
+            autoSteady.restart()
+        }
+    }
+    onStartDoneChanged: if (startDone && autoActive) autoSteady.restart()
+    Timer {
+        id: autoSteady
+        interval: 1000
+        onTriggered: {
+            if (!win.autoActive || !win.startDone)
+                return
+            win.autoOn = true
+            win.autoFreshAfter = win.lightSweeps     // D3: from a reading after the resume
+            win.autoLog = NaN
+            win.autoMoving = false
+            win.autoGlided = false
+        }
+    }
+    // D1: a wish by hand in daytime (the output is already set).
+    function autoWish(value) {
+        if (!prefs.brightnessAuto)
             return
+        prefs.autoDay = Math.max(0, Math.min(1, value))
+        prefs.autoNeeded = true
+        autoFreshAfter = lightSweeps
+    }
+    function autoTick() {
+        if (lightLux < 0 || lightSweeps <= autoFreshAfter)
+            return      // D4: neither anchor nor glide before a fresh reading
         const light = Math.log(1 + lightLux) / Math.LN10
-        if (prefs.autoAnchorDue || prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
-            // a reading from before it was set (the light is read less often by hand) is not this light
-            if (!prefs.autoAnchorDue || lightSweeps > autoDueAfter)
-                autoAnchor()
+        if (prefs.autoNeeded || prefs.autoRefLux < 0 || prefs.autoDay < 0) {
+            // D4: the wish's light
+            if (prefs.autoDay < 0)
+                prefs.autoDay = brightnessAt
+            prefs.autoRefLux = lightLux
+            prefs.autoNeeded = false
+            setBrightness(prefs.autoDay)
+            prefs.autoLast = prefs.autoDay
+            autoLog = light
+            autoTarget = prefs.autoDay
+            autoMoving = false
+            autoGlided = false
             return
         }
         if (isNaN(autoLog))
@@ -1753,11 +1789,10 @@ Window {
         const pace = Math.max(1, prefs.brightnessPace) * (light < autoLog ? 1.5 : 1)
         autoLog += (light - autoLog) * (1 - Math.exp(-autoStep / pace))
         const factor = Math.pow(10, 0.5 * (autoLog - Math.log(1 + prefs.autoRefLux) / Math.LN10))
-        // At the light it was set at, the brightness set holds; one set all the
-        // way down (or nearly) still answers a change of the light, as if from
-        // a little above nothing.
-        const share = prefs.autoRefAt >= 0.02 ? prefs.autoRefAt * factor : prefs.autoRefAt + 0.02 * (factor - 1)
-        autoTarget = Math.max(Math.min(0.12, prefs.autoRefAt), Math.min(1, share))
+        // At the anchor light the wish holds; a wish all the way down (or
+        // nearly) still answers a change of the light, as if from a little above nothing.
+        const share = prefs.autoDay >= 0.02 ? prefs.autoDay * factor : prefs.autoDay + 0.02 * (factor - 1)
+        autoTarget = Math.max(Math.min(0.12, prefs.autoDay), Math.min(1, share))
         const off = autoTarget - brightnessAt
         if (!autoMoving && Math.abs(off) < 0.02)
             return
@@ -1767,40 +1802,53 @@ Window {
         brightnessAt = Math.max(0, Math.min(1, brightnessAt + Math.max(-most, Math.min(most, off))))
         applyBrightness()
         autoGlided = true
-        if (!autoMoving)
-            autoKeep()
+        if (!autoMoving) {
+            // D5: settled
+            autoGlided = false
+            prefs.autoLast = brightnessAt
+            prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+        }
     }
-    // What a glide reached goes into the settings as a brightness set does.
-    function autoKeep() {
-        if (!autoGlided)
-            return
-        autoGlided = false
-        prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
-    }
-    function autoAnchor() {
-        if (lightLux < 0)
-            return
-        prefs.autoAnchorDue = false
-        prefs.autoRefLux = lightLux
-        prefs.autoRefAt = brightnessAt
-        autoLog = Math.log(1 + lightLux) / Math.LN10
-        autoTarget = brightnessAt
-        autoMoving = false
-    }
-    // A brightness set by hand (the rail, the keys, the server): in automatic
-    // mode it is the one wanted at this light from now on.
+    // A brightness set by hand by the keys or the server (the rail calls
+    // autoWish itself on its release): the output, and in daytime the wish.
     function setBrightnessByHand(position) {
         setBrightness(position)
-        if (prefs.brightnessAuto)
-            autoAnchorSoon()
+        if (!nightNow && !nightDark)
+            autoWish(brightnessAt)
     }
+    // D2: switching on makes the daytime brightness the wish; switching off
+    // keeps the output where it is, as a brightness set keeps it.
     function setBrightnessAuto(on) {
         prefs.brightnessAuto = on
-        if (on)
-            autoAnchorSoon()
-        else
-            prefs.autoAnchorDue = false
+        if (on) {
+            const night = nightNow || nightDark
+            prefs.autoDay = night && prefs.dayLevel >= 0 ? prefs.dayLevel : brightnessAt
+            prefs.autoNeeded = true
+            autoFreshAfter = lightSweeps
+        } else if (!nightNow && !nightDark && brightnessKnown) {
+            setBrightness(brightnessAt)
+        }
     }
+    // D8 and D9, once the start has read the brightness and the night.
+    function autoStart() {
+        if (prefs.autoVersion < 2) {
+            // D9: release 43's anchor is dropped; automatic on counts as switched on now.
+            prefs.autoRefLux = -1
+            prefs.autoDay = -1
+            prefs.autoLast = -1
+            prefs.autoNeeded = false
+            prefs.autoVersion = 2
+            if (prefs.brightnessAuto)
+                setBrightnessAuto(true)
+        }
+        if (prefs.brightnessAuto && !nightNow && !nightDark && !batteryCritical && prefs.nightBlackAt < 0 && brightnessMax > 0) {
+            const start = prefs.autoNeeded ? prefs.autoDay : prefs.autoLast >= 0 ? prefs.autoLast : prefs.autoDay
+            if (start >= 0)
+                setBrightness(start)
+        }
+        startDone = true
+    }
+    onBrightnessKnownChanged: if (brightnessKnown && !startDone) Qt.callLater(autoStart)
     // ---- day and night ----
 
     // The night hours as kept: whole hours as "22-7", or to the quarter hour
@@ -2275,17 +2323,14 @@ Window {
             if (typeof value !== "number" || !(value >= 0 && value <= 1))
                 return false
             const position = Math.round(value * 100) / 100
-            if (Math.abs(position - dayBrightness) < 0.005) {
-                if (prefs.brightnessAuto && !nightNow)
-                    autoAnchorSoon()    // the brightness now is the one wanted: it holds
-                return true
-            }
+            // D1: also a value equal to the one in force is a wish
             if (nightNow) {
                 prefs.dayLevel = position   // in force from the morning
-                if (prefs.brightnessAuto)
-                    autoAnchorSoon()        // and wanted at the morning's light
+                autoWish(position)          // and the wish at the morning's light
             } else {
-                setBrightnessByHand(position)
+                if (Math.abs(position - dayBrightness) >= 0.005)
+                    setBrightness(position)
+                autoWish(position)
             }
             return true
         }
@@ -2717,8 +2762,8 @@ Window {
     // The light only while the bar shows it.
     Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: win.lightBase !== "" && win.osd === "bar"; onTriggered: win.readLight() }
     // Automatic brightness: the light every second, a step every 250 ms.
-    Timer { interval: 1000; repeat: true; running: win.autoActive; onTriggered: win.readLight() }
-    Timer { interval: 250; repeat: true; running: win.autoActive; onTriggered: win.autoTick() }
+    Timer { interval: 1000; repeat: true; running: win.autoOn; triggeredOnStart: true; onTriggered: win.readLight() }
+    Timer { interval: 250; repeat: true; running: win.autoOn; onTriggered: win.autoTick() }
     // The light also when the bar is down, for the history; the history every minute.
     Timer { interval: 60000; repeat: true; triggeredOnStart: true; running: win.lightBase !== ""; onTriggered: win.readLight() }
     Timer { interval: 60000; repeat: true; running: true; onTriggered: win.sampleHistory() }
@@ -3333,7 +3378,9 @@ Window {
             function setAt(position) { win.setBrightnessByHand(position) }
             readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
                 target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
-                ref: [prefs.autoRefLux, Math.round(prefs.autoRefAt * 1000) / 1000], raw: win.brightnessRaw })
+                ref: [prefs.autoRefLux, Math.round(prefs.autoDay * 1000) / 1000], raw: win.brightnessRaw,
+                on: win.autoOn, needed: prefs.autoNeeded, last: Math.round(prefs.autoLast * 1000) / 1000,
+                critical: win.batteryCritical, osd: win.osd })
         }
         // ---- brightness: a rail at the right edge, filled from the bottom ----
         Rectangle {
@@ -3366,16 +3413,20 @@ Window {
                 preventStealing: true
                 function follow(mouse) {
                     win.setBrightness(1 - (mouse.y - 14 - dimmer.inset - dimmer.least / 2) / dimmer.travel)
+                    win.railMoved = true
                 }
-                onPressed: (mouse) => { hideBar.stop(); win.railHeld = true; follow(mouse) }
-                onPositionChanged: (mouse) => follow(mouse)
-                onReleased: {
+                // Let go, or taken away after a move: at night the night's level, in daytime the wish (D1).
+                function done() {
                     win.railHeld = false
                     if (win.nightNow) prefs.nightLevel = win.brightnessAt
-                    else if (prefs.brightnessAuto) win.autoAnchorSoon()
+                    else if (win.railMoved && !win.nightDark) win.autoWish(win.brightnessAt)
+                    win.railMoved = false
                     win.touched()
                 }
-                onCanceled: { win.railHeld = false; win.touched() }
+                onPressed: (mouse) => { hideBar.stop(); win.railHeld = true; win.railMoved = false; follow(mouse) }
+                onPositionChanged: (mouse) => follow(mouse)
+                onReleased: done()
+                onCanceled: done()
             }
         }
 

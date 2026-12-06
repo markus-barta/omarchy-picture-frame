@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206143710.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T14:37:10Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Automatic rebuilt",
+  "headline_de": "Automatik neu gebaut",
+  "items": [
+    {
+      "pill_en": "What you set holds",
+      "pill_de": "Einstellung bleibt",
+      "benefit_en": "Automatic brightness keeps the brightness set by hand for daylight, over the night and a restart, and follows the room only after a fresh reading; switching off or opening the bar leaves it where it is.",
+      "benefit_de": "Die automatische Helligkeit merkt sich die von Hand eingestellte Helligkeit fürs Tageslicht, über Nacht und Neustart, und folgt dem Raum erst nach einer frischen Messung; abschalten oder die Leiste öffnen lässt sie, wo sie ist.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Battery without a flicker",
+      "pill_de": "Akku ohne Flackern",
+      "benefit_en": "When the battery changes level and charging at once (say 6 % on battery to 5 % charging), \"Bitte laden\" no longer shows for a moment.",
+      "benefit_de": "Wechselt der Akku zugleich Stand und Laden (etwa 6 % ohne Laden zu 5 % beim Laden), erscheint „Bitte laden“ nicht mehr für einen Augenblick.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

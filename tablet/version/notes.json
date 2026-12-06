@@ -1,5 +1,23 @@
 [
   {
+    "version": "261206143710.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Automatik neu gebaut",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellung bleibt",
+        "text": "Die automatische Helligkeit merkt sich die von Hand eingestellte Helligkeit fürs Tageslicht, über Nacht und Neustart, und folgt dem Raum erst nach einer frischen Messung; abschalten oder die Leiste öffnen lässt sie, wo sie ist."
+      },
+      {
+        "label": "Akku ohne Flackern",
+        "text": "Wechselt der Akku zugleich Stand und Laden (etwa 6 % ohne Laden zu 5 % beim Laden), erscheint „Bitte laden“ nicht mehr für einen Augenblick."
+      }
+    ]
+  },
+  {
     "version": "261206132202.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
