@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206132202.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T13:22:02Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Automatic firmly anchored",
+  "headline_de": "Automatik fest verankert",
+  "items": [
+    {
+      "pill_en": "Holds across a restart",
+      "pill_de": "Bleibt auch nach Neustart",
+      "benefit_en": "A brightness set by hand holds with automatic brightness across a restart, when the bar opens and when the server sends the same value; setting the clock no longer holds anything up.",
+      "benefit_de": "Eine Helligkeit von Hand bleibt mit der Automatik auch über einen Neustart, beim Öffnen der Leiste und wenn der Server denselben Wert schickt; die Uhr stellen bremst nichts mehr.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

@@ -61,9 +61,9 @@ check "A1: on at the start: the brightness found (0.716) is the one wanted at th
       'len(a) >= 4 and n["active"] and n["ref"] == [100, 0.716] and abs(n["at"] - 0.716) < 0.005'
 
 lux 25
-mark=$(seen); watch 36
-check "A2: a quarter of the light: it glides down to about half (0.363), never in a jump" \
-      'len(a) >= 36 and abs(a[-1]["at"] - 0.363) < 0.008 and max(abs(a[i]["at"] - a[i-1]["at"]) for i in range(1, len(a))) < 0.2 and any(0.42 < x["at"] < 0.68 for x in a)'
+mark=$(seen); watch 8; step bar; watch 28
+check "A2: a quarter of the light: it glides down to about half (0.363), never in a jump, also when the bar opens on the way" \
+      'len(a) >= 36 and abs(a[-1]["at"] - 0.363) < 0.008 and all(a[i]["at"] <= a[i-1]["at"] + 0.001 for i in range(1, len(a))) and max(abs(a[i]["at"] - a[i-1]["at"]) for i in range(1, len(a))) < 0.2 and any(0.42 < x["at"] < 0.68 for x in a)'
 
 lux 26
 mark=$(seen); watch 8
@@ -102,5 +102,36 @@ mark=$(seen); watch 24
 check "A10: then 16 times the light: it still rises" \
       'len(a) >= 24 and a[-1]["at"] > 0.05'
 
+# the server sends the brightness it has now, while the light changes: it holds
+mark=$(seen); step do:autoBrightness:setAt:0.5; watch 6
+check "A11a: set by hand (0.5 at 400 lx)" 'len(a) >= 6 and n["ref"] == [400, 0.5] and abs(n["at"] - 0.5) < 0.006'
+lux 100; hand '{"form":3,"for":"a","seq":3,"commands":[{"id":"b2","name":"set","by":'$(soon)',"args":{"brightness":0.5}}]}'
+mark=$(seen); watch 16
+check "A11: the server sends the brightness it has (0.5) as the light drops: it holds at the new light" \
+      'len(a) >= 16 and n["ref"] == [100, 0.5] and all(abs(x["at"] - 0.5) < 0.006 for x in a)'
+
+app_stop "the checks are done"
+app_wait
+
+# Over a restart: set by hand (0.3) by hand ("Von Hand"), switched to automatic while
+# no sensor answers (the anchor is due, not taken), then started again with a sensor:
+# it takes 0.3 at that light, not the anchor kept from before (0.716 at 100 lx).
+printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\nbrightnessScale=2\nbrightnessAuto=false\nbrightnessPace=2\nautoRefLux=100\nautoRefAt=0.716\n' > $R/config/picture-frame/frame.conf
+mkdir -p "$R/light2"
+: > "$R/more"; log=$R/run-b1.log
+app_hold run-b1 $log 60 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
+    photos=$P battery=$R/battery backlight=$R/backlight light=$R/light2 remote=$R/remote state=$R/state
+mark=0; step do:autoBrightness:setAt:0.3 do:brightnessMode:tap:0; watch 6
+check "B1a: no sensor: switched on, the anchor waits" 'len(a) >= 6 and not n["active"] and abs(n["at"] - 0.3) < 0.006'
+app_stop "the first run is done"
+app_wait
+grep -q '^autoAnchorDue=true' $R/config/picture-frame/frame.conf && echo "ok   B1b: the due anchor is kept in the settings" || echo "FAIL B1b: the due anchor is kept in the settings  | $(grep -E '^(autoAnchorDue|brightnessAuto)' $R/config/picture-frame/frame.conf | tr '\n' ' ')"
+lux 100
+: > "$R/more"; log=$R/run-b2.log
+app_hold run-b2 $log 60 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
+    photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
+mark=0; watch 12
+check "B1: started again with a sensor: it takes 0.3 at this light, not the anchor from before" \
+      'len(a) >= 12 and n["active"] and n["ref"] == [100, 0.3] and all(abs(x["at"] - 0.3) < 0.006 for x in a)'
 app_stop "the checks are done"
 app_wait
