@@ -43,6 +43,8 @@ other value, the night on a band from noon to noon, sliders and switches):
 | | Übergang (transition) | None, fade, slide, zoom, flip, random |
 | | Bewegung (motion) | Off, or a slow zoom while the photo is up (Ken Burns), weak, medium or strong (up to 1.25, 1.6 or 2.3 times). "Mehr" opens its own sheet, see below. |
 | Darstellung (display) | Anzeige (fit) | Fit, or fill the screen. Filling shows the part around the faces where they are known (see Faces); otherwise it keeps the upper part of a tall photo, where heads usually are. |
+| | Helligkeit (brightness) | Automatisch (follows the room's light, where there is a light sensor) or Von Hand (by hand). In automatic mode the brightness rail still works: where it is set is the brightness wanted at that light, and the frame follows from there by the square root of the light's change (a quarter of the light gives half the brightness). Small changes of the light are let be; larger ones glide. |
+| | Anpassung (pace) | 2, 3, 5 or 10 s: how long automatic brightness takes to follow a change of the light; darker takes half again as long |
 | | Ausrichtung (orientation) | 0°, 90°, 180°, 270° |
 | Datum (date) | Anzeigen (show) | Off, year, month or day the photo was taken, small in a corner |
 | | Dezent (faint) | Shows the date at half strength |
@@ -352,10 +354,11 @@ and moves the app folder and the tests aside. Photos and settings stay.
   the user to be allowed to (group `video` on Omarchy A). Without that, or
   without a battery, those controls do not appear. The iPad mini 4's light
   sensor (a CT821 on its third I2C bus) has no entry in Omarchy A's device
-  tree yet, so Linux does not see it; hence night hours instead of automatic
-  brightness. Where a light sensor shows up as an IIO device
+  tree yet (a patch is proposed upstream), so Linux does not see it without
+  it. Where a light sensor shows up as an IIO device
   (`/sys/bus/iio/devices/iio:device*/in_illuminance_input`), also after the
-  frame started, the bar's line shows the room's light.
+  frame started, the bar's line shows the room's light and automatic
+  brightness can follow it; the night hours work either way.
 
 ## Tests
 

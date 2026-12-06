@@ -24,7 +24,16 @@ Item {
     property bool fitted: false
     property string unit: ""
     readonly property real plotHeight: height - 18
-    readonly property var inView: points.filter((one) => one[0] >= now - span)
+    // what the span shows, and where nothing lies in it, the latest value that still holds
+    readonly property var inView: {
+        const shown = points.filter((one) => one[0] >= now - span)
+        if (shown.length === 0 && points.length > 0) {
+            const held = points[points.length - 1]
+            if (now - held[0] <= gap && now > held[0])
+                return [held]
+        }
+        return shown
+    }
     readonly property real fitLow: inView.length ? Math.min(...inView.map((one) => one[1])) : low
     readonly property real fitHigh: inView.length ? Math.max(...inView.map((one) => one[1])) : high
 

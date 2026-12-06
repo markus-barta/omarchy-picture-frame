@@ -1,5 +1,23 @@
 [
   {
+    "version": "261206124414.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "feature",
+    "headline": "Helligkeit folgt dem Raum",
+    "intro": "",
+    "items": [
+      {
+        "label": "Automatische Helligkeit",
+        "text": "In den Einstellungen wählbar: die Helligkeit folgt sanft dem Licht im Raum, wird dunkler, wenn es dunkler wird, und heller, wenn es heller wird; am Regler eingestellt gilt sie für das Licht gerade."
+      },
+      {
+        "label": "Tempo wählbar",
+        "text": "Wie schnell sie folgt: 2, 3, 5 oder 10 Sekunden, dunkler etwas langsamer; kleine Lichtschwankungen lässt sie aus."
+      }
+    ]
+  },
+  {
     "version": "261206122707.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
