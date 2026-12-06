@@ -1,5 +1,23 @@
 [
   {
+    "version": "261206120326.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "feature",
+    "headline": "Akku und Licht im Verlauf",
+    "intro": "",
+    "items": [
+      {
+        "label": "Verlauf auf Tippen",
+        "text": "Ein Tippen auf Akku oder Licht in der Zeile zeigt beide über die Zeit, von der letzten Minute bis zu den letzten 48 Stunden."
+      },
+      {
+        "label": "Lichtsensor live",
+        "text": "Dort zeigt jeder Lichtsensor seine Werte zweimal je Sekunde, um zu sehen, wo er sitzt und wie er reagiert."
+      }
+    ]
+  },
+  {
     "version": "261206112401.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",

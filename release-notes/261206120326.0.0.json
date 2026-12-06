@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206120326.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T12:03:26Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Battery and light over time",
+  "headline_de": "Akku und Licht im Verlauf",
+  "items": [
+    {
+      "pill_en": "History on a tap",
+      "pill_de": "Verlauf auf Tippen",
+      "benefit_en": "A tap on the battery or the light in the line shows both over time, from the last minute to the last 48 hours.",
+      "benefit_de": "Ein Tippen auf Akku oder Licht in der Zeile zeigt beide über die Zeit, von der letzten Minute bis zu den letzten 48 Stunden.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Light sensor live",
+      "pill_de": "Lichtsensor live",
+      "benefit_en": "There each light sensor shows its readings twice a second, to see where it sits and how it reacts.",
+      "benefit_de": "Dort zeigt jeder Lichtsensor seine Werte zweimal je Sekunde, um zu sehen, wo er sitzt und wie er reagiert.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

@@ -124,7 +124,7 @@ Window {
     property int pos: 0
     property int direction: 1       // the way the last change went
     property string wanted: ""      // URL waiting to come to the front
-    property string osd: ""         // "", "bar", "settings", "motion", "choice", "versions", "hidden" or "album"
+    property string osd: ""         // "", "bar", "settings", "motion", "choice", "versions", "hidden", "history" or "album"
     property int hiddenPage: 0
     property string syncLine: ""
     property string syncShort: ""   // for the bar's line: "Abgleich 12:12", or the day; "Abgleich fehlgeschlagen"
@@ -480,7 +480,7 @@ Window {
     // So does it where the status line of the open bar would come to lie on
     // it: a caption with names can be long, and a tall stage is narrow.
     readonly property bool captionUnderBar: osd === "bar" && note.visible && caption.x + caption.width + 12 > bar.x + note.x
-    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" || captionUnderBar ? 0 : 1
+    property real captionRoom: osd === "settings" || osd === "motion" || osd === "choice" || osd === "versions" || osd === "hidden" || osd === "history" || captionUnderBar ? 0 : 1
     Behavior on captionRoom { NumberAnimation { duration: 180 } }
     readonly property string currentUrl: order.length ? order[Math.min(pos, order.length - 1)] : ""
 
@@ -488,6 +488,7 @@ Window {
         Qt.callLater(afterLoad)     // the settings as loaded are what gets written (see starts)
         writeNightMark()        // a mark left by an earlier run is put right at once
         readBattery()
+        loadHistory()
         readVersion()
         carryOver()
         readBrightness()
@@ -1215,6 +1216,8 @@ Window {
         if (what === "bar") { hideBar.restart(); readBattery(); readBrightness(); readSync() } else hideBar.stop()
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
+        if (what === "history") { lightLive = ({}); historyNow = Date.now() }
+        if (what !== "bar" && what !== "history") lightLooking = false
     }
     // Ends the frame. On the screen that takes a hold (HoldArea), so that a
     // small hand can't end it with a tap; Esc on a keyboard ends it at once.
@@ -1257,6 +1260,7 @@ Window {
                 return
             }
             batteryPercent = percent
+            noteReading("battery", [Date.now(), percent, values.STATUS === "Charging" ? 1 : 0])
             const status = values.STATUS || ""
             batteryState = status === "Discharging" ? "discharging" : status === "Charging" ? "charging"
                 : status === "Full" ? "full" : "idle"
@@ -1355,50 +1359,165 @@ Window {
     }
     // ---- light ----
 
-    property string lightFile: ""   // the sensor's lux file, once found
+    // The light sensors found under lightBase: [{ dir, at }], at their I2C
+    // address ("0x29") from the device tree where it says.
+    property var lightSensors: []
     property real lightLux: -1      // -1: no sensor, or no reading yet
     // "Licht 3,4 lx", "Licht 120 lx", "Licht 1.240 lx"
-    readonly property string lightShort: lightLux < 0 ? ""
-        : (lightLux < 10 ? lightLux.toFixed(1).replace(".", ",") : Math.round(lightLux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
+    function luxText(lux) {
+        return (lux < 10 ? lux.toFixed(1).replace(".", ",") : Math.round(lux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
+    }
+    readonly property string lightShort: lightLux < 0 ? "" : luxText(lightLux)
     readonly property string lightLine: lightShort === "" ? "" : "Licht " + lightShort
-    property bool lightLooking: false   // a search for the sensor is under way: one at a time
     // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
     readonly property real lightLevel: lightLux < 0 ? 0 : Math.max(0, Math.min(1, Math.log(1 + lightLux) / Math.LN10 / 4))
+    // One search at a time; a search is numbered, and what an older one finds
+    // is dropped. Closing the bar ends a search that never finished.
+    property bool lightLooking: false
+    property int lightSearch: 0
     function readLight() {
         if (lightBase === "")
             return
-        if (lightFile === "") {
+        if (lightSensors.length === 0) {
             if (!lightLooking) {
                 lightLooking = true
-                findLight(0)
+                lightSearch += 1
+                findLight(0, [], lightSearch)
             }
             return
         }
-        readFile(lightFile, function(text) {
-            const lux = parseFloat(text)
-            if (isNaN(lux)) {       // gone, or not ready: look for it again next time
-                lightFile = ""
+        readLux(lightSensors, 0, [])
+    }
+    function findLight(n, found, search) {
+        if (search !== lightSearch)
+            return
+        if (n > 7) {
+            lightLooking = false
+            lightSensors = found
+            if (found.length === 0)
+                lightLux = -1
+            else
+                readLux(found, 0, [])
+            return
+        }
+        const dir = lightBase + "/iio:device" + n
+        readFile(dir + "/in_illuminance_input", function(text) {
+            if (isNaN(parseFloat(text)))
+                return findLight(n + 1, found, search)
+            readFile(dir + "/uevent", function(info) {
+                const at = (info.match(/^OF_FULLNAME=.*@([0-9a-fA-F]+)\s*$/m) || [])[1]
+                findLight(n + 1, found.concat([{ dir: dir, at: at ? "0x" + at.toUpperCase() : "" }]), search)
+            })
+        })
+    }
+    // The brighter of the sensors counts: another may face away or be shaded.
+    // None answering: they are gone, look for them again next time.
+    function readLux(sensors, i, values) {
+        if (i >= sensors.length) {
+            const good = values.filter((v) => !isNaN(v))
+            if (good.length === 0) {
+                lightSensors = []
                 lightLux = -1
                 return
             }
-            lightLux = Math.max(0, lux)
-        })
-    }
-    function findLight(n) {
-        if (n > 7) {
-            lightLooking = false
-            lightLux = -1
+            lightLux = Math.max(0, Math.max(...good))
+            noteReading("light", [Date.now(), lightLux])
             return
         }
-        const file = lightBase + "/iio:device" + n + "/in_illuminance_input"
-        readFile(file, function(text) {
-            const lux = parseFloat(text)
-            if (isNaN(lux))
-                return findLight(n + 1)
-            lightLooking = false
-            lightFile = file
-            lightLux = Math.max(0, lux)
+        readFile(sensors[i].dir + "/in_illuminance_input", function(text) {
+            readLux(sensors, i + 1, values.concat([parseFloat(text)]))
         })
+    }
+    // The sensors panel, live: dir -> { lux, both, ir, low, high }, both and
+    // ir the raw counts (all light, infrared), low and high of both since the
+    // panel opened.
+    property var lightLive: ({})
+    function readLightLive() {
+        for (const sensor of lightSensors) {
+            const dir = sensor.dir
+            readFile(dir + "/in_illuminance_input", function(lux) {
+                readFile(dir + "/in_illuminance_both_raw", function(both) {
+                    readFile(dir + "/in_illuminance_ir_raw", function(ir) {
+                        const live = Object.assign({}, lightLive)
+                        const was = live[dir] || {}
+                        const raw = parseInt(both)
+                        live[dir] = { lux: parseFloat(lux), both: raw, ir: parseInt(ir),
+                                      low: isNaN(raw) ? was.low : Math.min(raw, was.low === undefined ? raw : was.low),
+                                      high: isNaN(raw) ? was.high : Math.max(raw, was.high === undefined ? raw : was.high) }
+                        lightLive = live
+                    })
+                })
+            })
+        }
+        const values = lightSensors.map((sensor) => (lightLive[sensor.dir] || {}).lux).filter((v) => v >= 0)
+        if (values.length > 0) {
+            lightLux = Math.max(...values)
+            noteReading("light", [Date.now(), lightLux])
+        }
+    }
+
+    // ---- the history: the battery and the light over time ----
+    // Two speeds. Every minute a value of each, kept for 49 h in history.json
+    // in the state folder, so that a restart of the frame keeps them:
+    // { battery: [[ms, percent, charging 0/1]], light: [[ms, lux]] }; written
+    // every 5 minutes. And every single reading of the last 15 minutes, only in
+    // memory: twice a second while the history is open, for the short views.
+    // A file cut off by a crash reads as none; the history then starts anew.
+    property var history: ({ battery: [], light: [] })
+    property var recent: ({ battery: [], light: [] })
+    property real historyNow: Date.now()
+    property real historySpan: 24 * 3600 * 1000     // the view chosen in the history panel
+    readonly property var historyViews: [[60000, "1 Min"], [600000, "10 Min"], [3600000, "1 Std"], [21600000, "6 Std"], [86400000, "24 Std"], [172800000, "48 Std"]]
+    // What a view draws: the readings for the short views, the minutes for the long.
+    function historyOf(kind) {
+        return historySpan <= 15 * 60000 ? recent[kind] : history[kind]
+    }
+    function loadHistory() {
+        const request = new XMLHttpRequest()
+        request.onreadystatechange = function() {
+            if (request.readyState !== XMLHttpRequest.DONE)
+                return
+            try {
+                const kept = JSON.parse(request.responseText)
+                const fine = (list) => Array.isArray(list) ? list.filter((one) => Array.isArray(one) && one.length >= 2
+                    && typeof one[0] === "number" && typeof one[1] === "number") : []
+                history = { battery: fine(kept.battery), light: fine(kept.light) }
+            } catch (error) {
+                // none yet, or cut off: start anew
+            }
+        }
+        request.open("GET", stateDir + "/history.json")
+        request.send()
+    }
+    // A reading as it comes: into the last 15 minutes.
+    function noteReading(kind, entry) {
+        const now = entry[0]
+        const list = recent[kind].filter((one) => one[0] <= now && now - one[0] <= 15 * 60000)
+        list.push(entry)
+        const next = Object.assign({}, recent)
+        next[kind] = list
+        recent = next
+        if (osd === "history")
+            historyNow = now
+    }
+    property int historyMinutes: 0
+    function sampleHistory() {
+        const now = Date.now()
+        const kept = (list) => list.filter((one) => one[0] <= now && now - one[0] <= 49 * 3600 * 1000)
+        const battery = kept(history.battery)
+        if (batteryPercent >= 0)
+            battery.push([now, batteryPercent, batteryState === "charging" ? 1 : 0])
+        const light = kept(history.light)
+        if (lightLux >= 0)
+            light.push([now, Math.round(lightLux * 10) / 10])
+        history = { battery: battery, light: light }
+        historyNow = now
+        historyMinutes += 1
+        if (historyMinutes % 5 === 0) {
+            const request = new XMLHttpRequest()
+            request.open("PUT", stateDir + "/history.json")
+            request.send(JSON.stringify(history))
+        }
     }
 
     readonly property string batteryShort: batteryPercent < 0 ? "" : batteryState === "full" ? "Akku voll" : "Akku " + batteryPercent + " %"
@@ -2438,6 +2557,13 @@ Window {
     Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
     // The light only while the bar shows it.
     Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: win.lightBase !== "" && win.osd === "bar"; onTriggered: win.readLight() }
+    // The light also when the bar is down, for the history; the history every minute.
+    Timer { interval: 60000; repeat: true; triggeredOnStart: true; running: win.lightBase !== ""; onTriggered: win.readLight() }
+    Timer { interval: 60000; repeat: true; running: true; onTriggered: win.sampleHistory() }
+    // While the history is open, its charts move on with the time.
+    Timer { interval: 1000; repeat: true; running: win.osd === "history"; onTriggered: win.historyNow = Date.now() }
+    // The history panel reads the sensors twice a second (a reading takes their 0.5 s).
+    Timer { interval: 500; repeat: true; triggeredOnStart: true; running: win.osd === "history"; onTriggered: win.readLightLive() }
     Timer { interval: 1000; repeat: true; running: win.remoteDir !== ""; onTriggered: win.remoteTick() }
     // The backlight is written at most every 50 ms while the slider moves.
     Timer {
@@ -2695,7 +2821,7 @@ Window {
             property real startY: 0
             onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
             onReleased: (mouse) => {
-                if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden") {
+                if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden" || win.osd === "history") {
                     win.open("")
                     return
                 }
@@ -2995,10 +3121,21 @@ Window {
                     visible: note.hint === ""
                     Repeater {
                         model: win.barParts
-                        Row {
+                        // A part with a meter opens the history: its tap area
+                        // reaches past the small line, so a finger finds it.
+                        Item {
                             id: part
                             required property var modelData
                             required property int index
+                            objectName: "barPart-" + (modelData.meter || index)
+                            width: partRow.implicitWidth; height: partRow.implicitHeight
+                            MouseArea {
+                                anchors { fill: parent; leftMargin: part.index > 0 ? 14 : -10; rightMargin: -10; topMargin: -14; bottomMargin: -10 }
+                                enabled: !!part.modelData.meter
+                                onClicked: win.open("history")
+                            }
+                        Row {
+                            id: partRow
                             spacing: 6
                             Text {
                                 visible: part.index > 0
@@ -3020,6 +3157,7 @@ Window {
                                 color: part.modelData.warn ? "#FF9A8A" : Qt.rgba(1, 1, 1, 0.68)
                                 font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                             }
+                        }
                         }
                     }
                 }
@@ -3071,7 +3209,7 @@ Window {
             anchors.centerIn: parent
             width: Math.max(parent.width, parent.height); height: width
             color: "black"
-            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden" ? 0.5 : 0
+            opacity: win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden" || win.osd === "history" ? 0.5 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
@@ -3425,6 +3563,122 @@ Window {
                         anchors { fill: parent; topMargin: -10; bottomMargin: -12 }
                         onClicked: win.open("versions")
                     }
+                }
+            }
+        }
+
+        // ---- the last day: battery and light, and the sensors live ----
+        Rectangle {
+            id: historySheet
+            objectName: "historySheet"
+            readonly property var look: ({ shown: win.osd === "history", span: win.historySpan,
+                battery: win.historyOf("battery").length, light: win.historyOf("light").length,
+                sensors: win.lightSensors.map((sensor) => sensor.at + " " + (win.lightLive[sensor.dir] ? win.lightLive[sensor.dir].both : "-")) })
+            anchors.centerIn: parent
+            width: Math.min(stage.width - 48, 704)
+            height: historyBody.height + 44
+            radius: 30
+            color: Qt.rgba(0.07, 0.07, 0.08, 0.94)
+            border { width: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+            opacity: win.osd === "history" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            MouseArea { anchors.fill: parent }
+
+            Column {
+                id: historyBody
+                x: 24; y: 20
+                width: parent.width - 48
+                spacing: 12
+
+                Item {
+                    width: parent.width; height: 44
+                    Text {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Verlauf"
+                        color: "#FFFFFF"
+                        font.family: serif.name; font.pixelSize: 30; font.italic: true; font.weight: Font.Medium
+                    }
+                    Chip {
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        label: "Fertig"; primary: true
+                        onTapped: win.open("")
+                    }
+                }
+                Segmented {
+                    objectName: "historyView"
+                    limit: historyBody.width
+                    options: win.historyViews
+                    value: win.historySpan
+                    onPicked: (choice) => { win.historySpan = choice; win.historyNow = Date.now() }
+                }
+                // the battery
+                Row {
+                    x: 6; spacing: 8
+                    BarMeter { anchors.verticalCenter: parent.verticalCenter; kind: "battery"; level: win.batteryPercent / 100
+                        warn: win.batteryState === "discharging" && win.batteryPercent >= 0 && win.batteryPercent <= 15; charging: win.batteryState === "charging" }
+                    Text { text: win.batteryLine !== "" ? win.batteryLine : "Akku unbekannt"; color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 15 }
+                }
+                HistoryChart {
+                    width: parent.width; height: 110
+                    points: win.historyOf("battery"); low: 0; high: 100; now: win.historyNow; span: win.historySpan
+                    gap: Math.max(win.historySpan / 30, 75000)     // the battery is read every 30 s
+                }
+                // the light, where there is a sensor or was one
+                Row {
+                    visible: win.lightSensors.length > 0 || win.history.light.length > 0
+                    x: 6; spacing: 8
+                    BarMeter { anchors.verticalCenter: parent.verticalCenter; kind: "light"; level: win.lightLevel }
+                    Text { text: win.lightLine !== "" ? win.lightLine : "Licht: kein Sensor"; color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 15 }
+                }
+                HistoryChart {
+                    visible: win.lightSensors.length > 0 || win.history.light.length > 0
+                    width: parent.width; height: 110
+                    points: win.historyOf("light"); low: 0; high: 10000; logScale: true; now: win.historyNow; span: win.historySpan
+                    fitted: win.historySpan <= 3600000; unit: "lx"
+                }
+                // each sensor, live: to find where it sits and how it reacts
+                Repeater {
+                    model: win.osd === "history" ? win.lightSensors : []
+                    Column {
+                        id: sensorRow
+                        required property var modelData
+                        readonly property var live: win.lightLive[modelData.dir] || ({})
+                        width: historyBody.width; spacing: 4
+                        Item {
+                            width: parent.width; height: 20
+                            Text {
+                                x: 6
+                                text: "Sensor " + (sensorRow.modelData.at || "?") + "   " + (sensorRow.live.lux >= 0 ? win.luxText(sensorRow.live.lux) : "…")
+                                color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 14
+                            }
+                            Text {
+                                anchors.right: parent.right
+                                text: sensorRow.live.both >= 0 ? "roh " + sensorRow.live.both + " · IR " + sensorRow.live.ir
+                                    + " · seit Öffnen " + sensorRow.live.low + "–" + sensorRow.live.high : ""
+                                color: Qt.rgba(1, 1, 1, 0.5); font.family: "Adwaita Sans"; font.pixelSize: 12
+                            }
+                        }
+                        // the raw count on a log scale up to the sensor's 65 535
+                        Rectangle {
+                            x: 6; width: parent.width - 12; height: 6; radius: 3
+                            color: Qt.rgba(1, 1, 1, 0.12)
+                            Rectangle {
+                                height: parent.height; radius: parent.radius
+                                width: sensorRow.live.both >= 0 ? Math.max(parent.height, parent.width * Math.min(1, Math.log(1 + sensorRow.live.both) / Math.log(65536))) : 0
+                                color: Qt.rgba(1, 1, 1, 0.8)
+                                Behavior on width { NumberAnimation { duration: 300 } }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: win.lightSensors.length > 0
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "Live, zweimal je Sekunde. Fahr mit dem Finger am oberen Rand entlang: wo der Rohwert fällt, sitzt der Sensor. Ohne die Werkskalibrierung zeigen die Lux zu wenig."
+                    color: Qt.rgba(1, 1, 1, 0.45); font.family: "Adwaita Sans"; font.pixelSize: 12
                 }
             }
         }
