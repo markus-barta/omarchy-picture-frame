@@ -326,8 +326,8 @@ live = power_folder("power-live", "1", "Charging")
 env.update(FRAME_SELFTEST_TESTS=sleepy, FRAME_SELFTEST_POWER=live, FRAME_SELFTEST_EVERY="1", PIDS=pids_file)
 fresh()
 process = subprocess.Popen([sys.executable, wrapper], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-end = time.time() + 20
-while time.time() < end and not (os.path.exists(pids_file) and len(open(pids_file).read().split()) >= 4):
+end = time.monotonic() + 20
+while time.monotonic() < end and not (os.path.exists(pids_file) and len(open(pids_file).read().split()) >= 4):
     time.sleep(0.2)
 pids = [int(pid) for pid in open(pids_file).read().split()] if os.path.exists(pids_file) else []
 session = pids[-1] if pids else -1
@@ -347,13 +347,13 @@ with open(os.path.join(live, "lightning", "online"), "w") as handle:
     handle.write("0\n")
 with open(os.path.join(live, "battery", "status"), "w") as handle:
     handle.write("Discharging\n")
-pulled = time.time()
+pulled = time.monotonic()
 try:
     process.wait(timeout=60)
 except subprocess.TimeoutExpired:
     process.kill()
     process.wait()
-took = time.time() - pulled
+took = time.monotonic() - pulled
 found = re.findall(r"^self-test summary: (.*)$", process.stdout.read().decode("utf-8", "replace"), re.M)
 summary = json.loads(found[-1]) if found else {}
 

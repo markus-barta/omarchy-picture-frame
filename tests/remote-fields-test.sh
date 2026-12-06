@@ -55,9 +55,9 @@ def wrong(at, s):
     elif s["next_at"] is not None and not (number(s["next_at"]) and at - 1.5 <= s["next_at"] <= at + seconds + 2):
         found.append("next_at %r, %.1f s from now" % (s["next_at"], s["next_at"] - at if number(s["next_at"]) else 0))
     return found
-end = time.time() + 8
+end = time.monotonic() + 8
 seen = []
-while time.time() < end:
+while time.monotonic() < end:
     try:
         seen.append((time.time(), json.load(open(path))))
     except Exception:

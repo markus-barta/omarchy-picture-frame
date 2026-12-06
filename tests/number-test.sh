@@ -18,7 +18,7 @@ look() {
     python3 - "$R/remote/state.json" "$1" "$2" <<'PY'
 import json, sys, time
 path, name, expr = sys.argv[1:4]
-end = time.time() + 20
+end = time.monotonic() + 20
 s, ok, why = {}, False, "no state.json yet"
 while True:
     try:
@@ -27,7 +27,7 @@ while True:
         ok = bool(eval(expr))
     except Exception as error:
         why = "%s: %s" % (type(error).__name__, error)
-    if ok or time.time() > end:
+    if ok or time.monotonic() > end:
         break
     time.sleep(0.25)
 settings = s.get("settings") or {}

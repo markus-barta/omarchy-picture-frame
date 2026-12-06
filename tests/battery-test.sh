@@ -27,8 +27,8 @@ sleep 8
 # sampled for six seconds: during a change next_at is empty for a moment
 python3 - "$R/remote/state.json" <<'PY'
 import json, sys, time
-end = time.time() + 6; seen = False
-while time.time() < end and not seen:
+end = time.monotonic() + 6; seen = False
+while time.monotonic() < end and not seen:
     seen = json.load(open(sys.argv[1])).get("next_at") is not None
     time.sleep(0.3)
 print("%s B1: on battery at 40 %%: the show runs (a next photo announced)" % ("ok  " if seen else "FAIL"))
@@ -78,12 +78,12 @@ battery Charging 4
 # the battery is read every 30 s: within 45 s the show goes on and the photo changes
 python3 - "$R/remote/state.json" "$id0" <<'PY'
 import json, sys, time
-start = time.time(); end = start + 45
-while time.time() < end:
+start = time.monotonic(); end = start + 45
+while time.monotonic() < end:
     s = json.load(open(sys.argv[1]))
     if s["photo"]["id"] != sys.argv[2]:
         time.sleep(1.5); h = json.load(open(sys.argv[1])).get("held", "missing")
-        print("%s B4: charging: the show goes on (the next photo after %.0f s), held %r" % ("ok  " if h is None else "FAIL", time.time() - start, h)); break
+        print("%s B4: charging: the show goes on (the next photo after %.0f s), held %r" % ("ok  " if h is None else "FAIL", time.monotonic() - start, h)); break
     time.sleep(0.5)
 else:
     print("FAIL B4: charging: no next photo within 45 s")

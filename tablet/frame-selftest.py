@@ -273,8 +273,8 @@ def stop_run(process, grace=GRACE):
     """SIGTERM to every process of the run, SIGKILL to those left after the grace."""
     session = process.pid
     signal_all(session, signal.SIGTERM)
-    deadline = time.time() + grace
-    while time.time() < deadline:
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
         left = session_members(session)
         # Without /proc nothing tells what is left: the whole grace, then SIGKILL.
         if left is not None and not left and process.poll() is not None:

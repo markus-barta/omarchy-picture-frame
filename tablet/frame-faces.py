@@ -193,7 +193,7 @@ def main():
     # seen in. Those of MIN_SCORE come out the same as with that as the floor,
     # as only a find of a better score can put one aside.
     detector = cv2.FaceDetectorYN.create(args.model, "", (LONG_SIDE, LONG_SIDE), SEEN_SCORE, 0.3, 50)
-    started, with_faces = time.time(), 0
+    started, with_faces = time.monotonic(), 0
     for count, name in enumerate(todo, 1):
         try:
             result = look(cv2, detector, os.path.join(folder, name))
@@ -210,7 +210,7 @@ def main():
         json.dump(dict(focus, **{"~format": FORMAT}), handle, separators=(",", ":"))
     os.replace(args.out + ".new", args.out)
     print("faces: %d new photos looked at in %.0f s, %d with faces; %d photos known"
-          % (len(todo), time.time() - started, with_faces, len(focus)), flush=True)
+          % (len(todo), time.monotonic() - started, with_faces, len(focus)), flush=True)
     return 0
 
 

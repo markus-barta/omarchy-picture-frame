@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206100723.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Wartezeiten zeitfest",
+    "intro": "",
+    "items": [
+      {
+        "label": "Uhr stellt nichts",
+        "text": "Wird die Uhr des Geräts gestellt, verlängert oder verkürzt das keine Wartezeit des Selbsttests mehr."
+      }
+    ]
+  },
+  {
     "version": "261205110052.0.0",
     "scheme": "inspr-calver-3",
     "date": "5. Dezember 2026",
