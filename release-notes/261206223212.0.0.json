@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206223212.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T22:32:12Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Self-test checks taps and freezes",
+  "headline_de": "Selbsttest prüft Tippen und Stocken",
+  "items": [
+    {
+      "pill_en": "Checked more closely",
+      "pill_de": "Gründlicher geprüft",
+      "benefit_en": "The frame's nightly self-test now also checks that taps get through while the battery and the light sensor keep it waiting, the history open too.",
+      "benefit_de": "Der nächtliche Selbsttest des Rahmens prüft jetzt auch, dass Antippen ankommt, während Akku und Lichtsensor auf sich warten lassen – auch bei offenem Verlauf.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

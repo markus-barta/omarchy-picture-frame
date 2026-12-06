@@ -29,8 +29,10 @@ import json, sys, time
 log, mark, name, expr = sys.argv[1:5]
 mark = int(mark)
 def fwd(l):
+    assert l["of"] >= 2, "fewer than two photos: forward and back cannot be told from staying"
     return l["at"] % l["of"] + 1
 def back(l):
+    assert l["of"] >= 2, "fewer than two photos: forward and back cannot be told from staying"
     return (l["at"] - 2) % l["of"] + 1
 end = time.monotonic() + 20
 ok, lk, why = False, {}, ""
@@ -57,12 +59,12 @@ app_hold tap $R/run.log 150 app=$app out=$R/out size=1024x768 shots=0 steps=phot
     photos=$P backlight=$R/backlight remote=$R/remote state=$R/state
 
 # Each touch is followed by 1.5 s for a new photo to come in, then a look.
-touch() { step "touch:stageTouch:$1:$2" wait:1.5 "look:stageTouch@$3"; }
+touch() { step "touch:stageTouch:${1/,/:}:${2/,/:}" wait:1.5 "look:stageTouch@$3"; }
 
 mark=$(looks); step wait:2 look:stageTouch@start
 touch 0.5,0.5 14.5,0 t1
 check "P1: a tap in the middle that slid 14.5 px sideways (measured on the frame) opens the bar; the photo stays" \
-      'lk["t1"]["osd"] == "bar" and lk["t1"]["at"] == lk["start"]["at"] > 0'
+      'lk["start"]["of"] >= 2 and lk["t1"]["osd"] == "bar" and lk["t1"]["at"] == lk["start"]["at"] > 0'
 mark=$(looks); step look:stageTouch@before; touch 0.5,0.4 -5.5,-27.5 t2
 check "P2: a tap in the middle that slid 28 px up (measured on the frame) closes the bar; the photo stays" \
       'lk["before"]["osd"] == "bar" and lk["t2"]["osd"] == "" and lk["t2"]["at"] == lk["before"]["at"]'
@@ -72,7 +74,7 @@ check "P3: a still tap in the middle opens the bar" \
 mark=$(looks); step look:stageTouch@before; touch 0.5,0.4 -40,2 t4
 check "P4: a tap in the middle that slid 40 px sideways (measured on the frame), short of a swipe, closes the bar; the photo stays" \
       'lk["before"]["osd"] == "bar" and lk["t4"]["osd"] == "" and lk["t4"]["at"] == lk["before"]["at"]'
-mark=$(looks); step touch:stageTouch:0.5,0.4:0,0 wait:1.5 look:stageTouch@before; touch 0.5,0.3 0,80 t5
+mark=$(looks); step touch:stageTouch:0.5:0.4:0:0 wait:1.5 look:stageTouch@before; touch 0.5,0.3 0,80 t5
 check "P5: a drag of 80 px down: nothing, the bar stays open on the same photo" \
       'lk["before"]["osd"] == "bar" and lk["t5"]["osd"] == "bar" and lk["t5"]["at"] == lk["before"]["at"]'
 mark=$(looks); step look:stageTouch@before; touch 0.6,0.4 -60,5 t6
@@ -85,7 +87,7 @@ mark=$(looks); step look:stageTouch@before; touch 0.24,0.15 35,0 t8
 check "P8: a tap that went down on the left quarter and slid 35 px into the middle counts where it went down: the photo before" \
       'lk["t8"]["at"] == back(lk["before"])'
 mark=$(looks); step look:stageTouch@before; touch 0.85,0.15 0,0 t9
-step touch:stageTouch:0.24,0.15:0,0 wait:1.5 look:stageTouch@back
+step touch:stageTouch:0.24:0.15:0:0 wait:1.5 look:stageTouch@back
 check "P9: a still tap on the right quarter and one on the left: forward one photo and back to the same one" \
       'lk["t9"]["at"] == fwd(lk["before"]) and lk["back"]["at"] == lk["before"]["at"]'
 app_stop "the checks are done"

@@ -3,10 +3,12 @@
 # Files that wait on hardware never stall the slideshow. On the tablet the
 # battery's uevent takes 0.2 to 0.3 s to read and a light sensor that has gone
 # to sleep 0.5 s; read on the app's own thread, each froze taps and fades that
-# long. Here both are named pipes that nobody writes until the checks are
-# done: a read of either waits for as long as the test wants. The app must
-# still take taps meanwhile (harness touch:, look:stageTouch), and once the
-# pipes answer, the battery and the light come through.
+# long. Here both are named pipes that nobody writes until the test lets
+# them answer: a read of either waits for as long as the test wants. The app
+# must still take taps meanwhile (harness touch:, look:stageTouch), before
+# the sensor is found and after: while a sweep of the found sensor, a
+# battery read and the history's live reads all wait. Once the pipes answer,
+# the battery, the light and the live reads come through.
 # Own settings, state, stand-in backlight, battery and sensor; the photos are only read.
 # usage: stall-test.sh <app folder>     (folders: see frame-env.sh)
 app=$(cd "${1:?usage: stall-test.sh <app folder>}" && pwd) || exit 1
@@ -18,18 +20,38 @@ printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\
     > $R/config/picture-frame/frame.conf
 mkfifo "$R/battery/uevent" "$R/light/iio:device0/in_illuminance_input"
 printf 'OF_FULLNAME=/soc/i2c@0/light@29\n' > "$R/light/iio:device0/uevent"
+echo 4321 > "$R/light/iio:device0/in_illuminance_both_raw"; echo 123 > "$R/light/iio:device0/in_illuminance_ir_raw"
 : > "$R/more"
 step() { printf '%s\n' "$@" >> "$R/more"; }
 looks() { local n; n=$(grep -c 'harness: look ' "$R/run.log" 2>/dev/null); echo "${n:-0}"; }
-# The pipes answer, as often as they are read, while $R/feed is there.
-feed() {
-    touch "$R/feed"
-    ( while [ -e "$R/feed" ]; do
-          timeout 1 sh -c "printf 'POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=64\n' > '$R/battery/uevent'"
-      done ) &
-    ( while [ -e "$R/feed" ]; do
-          timeout 1 sh -c "echo 182 > '$R/light/iio:device0/in_illuminance_input'"
-      done ) &
+# answer: from now on both files answer at once. A read already waiting on
+# a pipe gets its text from the pipe (written before the pipe is swapped for
+# a plain file with that text, so it is there when the read wakes); every
+# read after that finds the plain file. hush: both are silent pipes again.
+answer() {
+    python3 - "$R/battery/uevent" 'POWER_SUPPLY_STATUS=Discharging
+POWER_SUPPLY_CAPACITY=64
+' "$R/light/iio:device0/in_illuminance_input" '182
+' <<'PY2'
+import os, stat, sys, time
+held = []
+for path, text in zip(sys.argv[1::2], sys.argv[2::2]):
+    if stat.S_ISFIFO(os.stat(path).st_mode):
+        fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)   # wakes a waiting read
+        os.write(fd, text.encode())
+        held.append(fd)
+    with open(path + ".new", "w") as handle:
+        handle.write(text)
+    os.replace(path + ".new", path)
+time.sleep(0.5)
+for fd in held:
+    os.close(fd)        # the waiting read ends here, with its text
+PY2
+}
+hush() {
+    for path in "$R/battery/uevent" "$R/light/iio:device0/in_illuminance_input"; do
+        mkfifo "$path.new" && mv "$path.new" "$path"
+    done
 }
 # check <name> <python expression>: waits up to 20 s for it to hold. In it:
 #   lk   label -> what look:<item>@label showed since the mark
@@ -62,21 +84,35 @@ PY
 app_hold stall $R/run.log 90 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
     photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
 
-# The app reads the battery as it starts and the light every minute and
-# whenever the bar opens: from here on, reads of both pipes are waiting.
-mark=$(looks); step wait:2 look:stageTouch@start touch:stageTouch:0.5,0.5:0,0 wait:0.5 look:stageTouch@t1 \
-                    touch:stageTouch:0.5,0.5:0,0 wait:0.5 look:stageTouch@t2
+# The app reads the battery as it starts and looks for the sensor every
+# minute and whenever the bar opens: from here on, reads of both pipes wait.
+mark=$(looks); step wait:2 look:stageTouch@start touch:stageTouch:0.5:0.5:0:0 wait:0.5 look:stageTouch@t1 \
+                    touch:stageTouch:0.5:0.5:0:0 wait:0.5 look:stageTouch@t2
 check "W1: with the battery and the light sensor not answering, a tap opens the bar and the next closes it" \
       'lk["start"]["osd"] == "" and lk["t1"]["osd"] == "bar" and lk["t2"]["osd"] == ""'
-mark=$(looks); step touch:stageTouch:0.85,0.5:0,0 wait:1.5 look:stageTouch@t3
+mark=$(looks); step touch:stageTouch:0.85:0.5:0:0 wait:1.5 look:stageTouch@t3
 check "W2: still not answering: a tap on the right quarter brings the next photo" \
       'lk["t3"]["at"] == 2'
-# Now the pipes answer; the bar opens again and shows what they said.
-feed
-mark=$(looks); step wait:1 touch:stageTouch:0.5,0.5:0,0 wait:3 look:barNote@note
+# Now they answer; the bar opens again and shows what they said.
+answer
+mark=$(looks); step wait:1 touch:stageTouch:0.5:0.5:0:0 wait:3 look:barNote@note
 check "W3: once they answer, the bar shows the battery (64 %) and the light (182 lx)" \
       '"Licht 182 lx" in lk["note"]["text"] and lk["note"]["meters"] == ["battery 0.64", "light 0.57"]'
+# Silent again, with the sensor known: the bar's opening sweeps it and reads
+# the battery, the history reads it live every half second; all of that waits.
+mark=$(looks); step touch:stageTouch:0.5:0.5:0:0 wait:2 look:stageTouch@quiet
+check "W4a: the bar closed again (the step before the pipes go silent)" 'lk["quiet"]["osd"] == ""'
+hush
+mark=$(looks); step touch:stageTouch:0.5:0.5:0:0 wait:1 look:stageTouch@b1 touch:stageTouch:0.5:0.5:0:0 wait:0.5 look:stageTouch@b2
+check "W4: the sensor found and the pipes silent again: with a sweep and a battery read waiting, a tap opens the bar and the next closes it" \
+      'lk["b1"]["osd"] == "bar" and lk["b2"]["osd"] == ""'
+mark=$(looks); step call:open:history wait:2 look:historySheet@h1 touch:stageTouch:0.05:0.05:0:0 wait:0.5 look:stageTouch@h2
+check "W5: the history open 2 s with its live reads waiting: it shows no live value yet, and a tap beside it closes it" \
+      'lk["h1"]["shown"] and lk["h1"]["sensors"] == ["0x29 -"] and lk["h2"]["osd"] == ""'
+# The pipes answer again: the history's live read comes through.
+answer
+mark=$(looks); step call:open:history wait:3 look:historySheet@h3
+check "W6: once they answer, the history shows the sensor live (4321 counts)" \
+      'lk["h3"]["shown"] and lk["h3"]["sensors"] == ["0x29 4321"]'
 app_stop "the checks are done"
 app_wait
-rm -f "$R/feed"
-wait
