@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206122707.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T12:27:07Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "History without outliers",
+  "headline_de": "Verlauf ohne Ausreißer",
+  "items": [
+    {
+      "pill_en": "Values stay current",
+      "pill_de": "Werte bleiben aktuell",
+      "benefit_en": "In the history no late old reading overwrites a newer one, and the last reading stays visible even when it lies just before the chosen span.",
+      "benefit_de": "Im Verlauf überschreibt kein verspäteter alter Messwert einen neueren, und der zuletzt gemessene Wert bleibt sichtbar, auch wenn er knapp vor dem gewählten Zeitraum liegt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

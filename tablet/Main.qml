@@ -1404,6 +1404,7 @@ Window {
             lightSearched = Date.now()
             lightSensors = found
             if (found.length === 0) {
+                lightRead += 1      // a read under way for the sensors before no longer counts
                 lightLux = -1
             } else {
                 lightRead += 1
@@ -1449,17 +1450,20 @@ Window {
     // earlier one is dropped; a sensor still answering is not asked again.
     property var lightLive: ({})
     property int lightOpening: 0
-    property var lightAsking: ({})     // dir -> true while its reads are under way
+    property var lightAsking: ({})     // dir -> the opening whose reads are under way
     function readLightLive() {
         const opening = lightOpening
         for (const sensor of lightSensors) {
             const dir = sensor.dir
-            if (lightAsking[dir])
+            if (lightAsking[dir] !== undefined)
                 continue
             const asking = Object.assign({}, lightAsking)
-            asking[dir] = true
+            asking[dir] = opening
             lightAsking = asking
+            // only the opening that set the mark takes it away
             const done = function() {
+                if (lightAsking[dir] !== opening)
+                    return
                 const left = Object.assign({}, lightAsking)
                 delete left[dir]
                 lightAsking = left

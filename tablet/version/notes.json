@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206122707.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Verlauf ohne Ausreißer",
+    "intro": "",
+    "items": [
+      {
+        "label": "Werte bleiben aktuell",
+        "text": "Im Verlauf überschreibt kein verspäteter alter Messwert einen neueren, und der zuletzt gemessene Wert bleibt sichtbar, auch wenn er knapp vor dem gewählten Zeitraum liegt."
+      }
+    ]
+  },
+  {
     "version": "261206121944.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
