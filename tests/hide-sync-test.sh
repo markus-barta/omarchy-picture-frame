@@ -67,10 +67,10 @@ def state():
 
 def until(test, limit=10):
     """Waits until test() is true, at most `limit` s; its last value."""
-    end = time.time() + limit
+    end = time.monotonic() + limit
     while True:
         value = test()
-        if value or time.time() > end:
+        if value or time.monotonic() > end:
             return value
         time.sleep(0.2)
 

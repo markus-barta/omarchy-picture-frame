@@ -52,9 +52,9 @@ hand '{"form":3,"for":"c","seq":4,"commands":[{"id":"c3","name":"next","by":'$(s
 python3 - "$R/remote/state.json" "$R/config/picture-frame/frame.conf" "$last" <<'PY'
 import json, re, sys, time
 state, conf, before = sys.argv[1:4]
-end = time.time() + 10
+end = time.monotonic() + 10
 shown = kept = None
-while time.time() < end:
+while time.monotonic() < end:
     try:
         shown = (json.load(open(state)).get("photo") or {}).get("id")
     except Exception:

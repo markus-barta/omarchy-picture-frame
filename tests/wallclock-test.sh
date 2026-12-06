@@ -35,9 +35,9 @@ printf '[General]\nauto=true\nrotation=0\nshuffle=false\ndate=month\nseconds=10\
 run run1 60 "photo,$(printf 'call:advanceTick,%.0s' $(seq 1 40))photo" "$R/remote" "$R/state"
 python3 - "$R/remote/state.json" <<'PY'
 import json, sys, time
-end = time.time() + 46
+end = time.monotonic() + 46
 last = None; due = None; seen = []
-while time.time() < end:
+while time.monotonic() < end:
     try:
         s = json.load(open(sys.argv[1]))
     except Exception:
@@ -76,8 +76,8 @@ hand '{"form":3,"for":"w","seq":1,"commands":[]}'; sleep 2.4
 hand '{"form":3,"for":"w","seq":2,"commands":[{"id":"w1","name":"next","by":'$(soon)'}]}'
 woke=$(python3 - "$R/remote2/state.json" <<'PY'
 import json, sys, time
-end = time.time() + 6
-while time.time() < end:
+end = time.monotonic() + 6
+while time.monotonic() < end:
     try:
         if json.load(open(sys.argv[1])).get("screen") != "off":
             print("%.3f" % time.time()); break

@@ -54,8 +54,8 @@ sleep 75
 look "N8: outside the night hours a wake ends night now: still light past the one-minute wake, the show runs" 's.get("screen") == "on" and b == "1126" and s.get("next_at")'
 python3 - "$R/state.json" <<'PY'
 import json, sys, time
-end = time.time() + 45
-while time.time() < end:
+end = time.monotonic() + 45
+while time.monotonic() < end:
     try:
         if json.load(open(sys.argv[1])).get("screen") == "off":
             break

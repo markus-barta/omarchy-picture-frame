@@ -45,7 +45,7 @@ def hidden():
     return json.loads(value.replace('\\"', '"'))
 def stem(name):
     return name.rsplit(".", 1)[0]
-end = time.time() + 20
+end = time.monotonic() + 20
 ok, lk, why, s, quit = False, {}, "", {}, False
 while True:
     try:
@@ -64,7 +64,7 @@ while True:
         why = ""
     except Exception as error:
         ok, why = False, " | %s: %s" % (type(error).__name__, error)
-    if ok or time.time() > end:
+    if ok or time.monotonic() > end:
         break
     time.sleep(0.25)
 try:

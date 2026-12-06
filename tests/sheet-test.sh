@@ -41,7 +41,7 @@ mark = int(mark)
 def kept(key):
     found = re.search(r"^%s=(.*)$" % key, open(conf_file).read(), re.M)
     return found.group(1) if found else None
-end = time.time() + 20
+end = time.monotonic() + 20
 ok, s, st, lk, why = False, {}, {}, {}, ""
 while True:
     try:
@@ -55,7 +55,7 @@ while True:
         why = ""
     except Exception as error:
         ok, why = False, " | %s: %s" % (type(error).__name__, error)
-    if ok or time.time() > end:
+    if ok or time.monotonic() > end:
         break
     time.sleep(0.25)
 shown = {key: st.get(key) for key in ("interval", "night", "night_wake", "night_brightness", "motion_time")}
