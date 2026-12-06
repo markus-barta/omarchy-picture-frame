@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206112401.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Zeile passt immer",
+    "intro": "",
+    "items": [
+      {
+        "label": "Passt hochkant",
+        "text": "Ist der Bildschirm zu schmal für alles, wird die Zeile unter der Leiste kürzer, statt über den Rand hinauszulaufen; Akku und Licht bleiben mit ihren Anzeigen."
+      }
+    ]
+  },
+  {
     "version": "261206111113.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
