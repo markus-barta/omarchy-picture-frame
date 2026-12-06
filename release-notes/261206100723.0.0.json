@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206100723.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T10:07:23Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Waits keep time",
+  "headline_de": "Wartezeiten zeitfest",
+  "items": [
+    {
+      "pill_en": "Clock steps harmless",
+      "pill_de": "Uhr stellt nichts",
+      "benefit_en": "When the device's clock is set, no wait of the self-test runs longer or shorter because of it.",
+      "benefit_de": "Wird die Uhr des Geräts gestellt, verlängert oder verkürzt das keine Wartezeit des Selbsttests mehr.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
