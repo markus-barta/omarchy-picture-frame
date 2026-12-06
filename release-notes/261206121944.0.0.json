@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206121944.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T12:19:44Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "History more exact",
+  "headline_de": "Verlauf genauer",
+  "items": [
+    {
+      "pill_en": "History without gaps",
+      "pill_de": "Verlauf lückenlos",
+      "benefit_en": "The history shows the light continuously over 10 minutes too, and a light sensor that comes later is found.",
+      "benefit_de": "Der Verlauf zeigt das Licht auch über 10 Minuten durchgehend, und ein später hinzukommender Lichtsensor wird gefunden.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

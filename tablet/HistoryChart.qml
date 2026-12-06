@@ -62,41 +62,53 @@ Item {
                 const gx = Math.round(chart.xAt(chart.now - q * chart.span / 4)) + 0.5
                 ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke()
             }
-            const pts = chart.points
-            // the last value holds until now, where it was read recently
+            // What the span shows: its points, and the one before it, from which
+            // the line comes in at the left edge (it is held from there).
+            const all = chart.points
+            const from = chart.now - chart.span
+            let first = all.findIndex((one) => one[0] >= from)
+            if (first < 0)
+                first = all.length
+            const before = first > 0 && first < all.length && all[first][0] - all[first - 1][0] <= chart.gap ? all[first - 1] : null
+            const pts = all.slice(first)
             const last = pts.length > 0 ? pts[pts.length - 1] : null
             const holds = last !== null && chart.now - last[0] <= chart.gap && chart.now > last[0]
+            const joined = (i) => i > 0 ? pts[i][0] - pts[i - 1][0] <= chart.gap : before !== null
             // the marked stretches, as a band under the line
             ctx.fillStyle = chart.markInk
+            if (before !== null && before[2] && pts.length > 0)
+                ctx.fillRect(0, 0, Math.max(1, chart.xAt(pts[0][0])), height)
             for (let i = 0; i + 1 < pts.length; i++) {
-                if (pts[i][2] && pts[i + 1][0] - pts[i][0] <= chart.gap) {
+                if (pts[i][2] && joined(i + 1)) {
                     const x0 = chart.xAt(pts[i][0]), x1 = chart.xAt(pts[i + 1][0])
                     ctx.fillRect(x0, 0, Math.max(1, x1 - x0), height)
                 }
             }
-            // the line, broken where the frame was off
+            if (holds && last[2])
+                ctx.fillRect(chart.xAt(last[0]), 0, Math.max(1, chart.xAt(chart.now) - chart.xAt(last[0])), height)
+            // the line, broken where the frame was off; a point on its own gets a dot
             ctx.strokeStyle = chart.ink
             ctx.lineWidth = 2
             ctx.lineJoin = "round"
             ctx.beginPath()
+            if (before !== null && pts.length > 0)
+                ctx.moveTo(0, chart.yAt(before[1]))
             for (let i = 0; i < pts.length; i++) {
                 const px = chart.xAt(pts[i][0]), py = chart.yAt(pts[i][1])
-                if (i === 0 || pts[i][0] - pts[i - 1][0] > chart.gap)
-                    ctx.moveTo(px, py)
-                else
+                if (joined(i))
                     ctx.lineTo(px, py)
+                else
+                    ctx.moveTo(px, py)
             }
             if (holds)
                 ctx.lineTo(chart.xAt(chart.now), chart.yAt(last[1]))
             ctx.stroke()
-            if (holds && last[2]) {
-                ctx.fillStyle = chart.markInk
-                ctx.fillRect(chart.xAt(last[0]), 0, Math.max(1, chart.xAt(chart.now) - chart.xAt(last[0])), height)
-            }
-            // a lone point that does not hold still shows
-            if (pts.length === 1 && !holds) {
-                ctx.fillStyle = chart.ink
-                ctx.beginPath(); ctx.arc(chart.xAt(pts[0][0]), chart.yAt(pts[0][1]), 2.5, 0, 2 * Math.PI); ctx.fill()
+            ctx.fillStyle = chart.ink
+            for (let i = 0; i < pts.length; i++) {
+                const alone = !joined(i) && !(i + 1 < pts.length && joined(i + 1)) && !(i === pts.length - 1 && holds)
+                if (alone) {
+                    ctx.beginPath(); ctx.arc(chart.xAt(pts[i][0]), chart.yAt(pts[i][1]), 2.5, 0, 2 * Math.PI); ctx.fill()
+                }
             }
         }
     }

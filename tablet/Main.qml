@@ -1216,7 +1216,7 @@ Window {
         if (what === "bar") { hideBar.restart(); readBattery(); readBrightness(); readSync() } else hideBar.stop()
         if (what === "settings") { readSync(); syncPoll.start() } else syncPoll.stop()
         if (what === "hidden") hiddenPage = 0
-        if (what === "history") { lightLive = ({}); historyNow = Date.now() }
+        if (what === "history") { lightOpening += 1; lightLive = ({}); lightAsking = ({}); historyNow = Date.now(); searchLight() }
         if (what !== "bar" && what !== "history") lightLooking = false
     }
     // Ends the frame. On the screen that takes a hold (HoldArea), so that a
@@ -1372,32 +1372,43 @@ Window {
     // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
     readonly property real lightLevel: lightLux < 0 ? 0 : Math.max(0, Math.min(1, Math.log(1 + lightLux) / Math.LN10 / 4))
     // One search at a time; a search is numbered, and what an older one finds
-    // is dropped. Closing the bar ends a search that never finished.
+    // is dropped. Closing the bar ends a search that never finished. A search
+    // runs again every 5 minutes and when the history opens, so that a sensor
+    // that comes later is found too, also when another one answers already.
     property bool lightLooking: false
     property int lightSearch: 0
+    property real lightSearched: 0     // when the last search ended (ms)
+    function searchLight() {
+        if (lightLooking || lightBase === "")
+            return
+        lightLooking = true
+        lightSearch += 1
+        findLight(0, [], lightSearch)
+    }
     function readLight() {
         if (lightBase === "")
             return
-        if (lightSensors.length === 0) {
-            if (!lightLooking) {
-                lightLooking = true
-                lightSearch += 1
-                findLight(0, [], lightSearch)
-            }
-            return
+        if (lightSensors.length === 0 || Date.now() - lightSearched > 5 * 60000 || Date.now() < lightSearched) {
+            searchLight()
+            if (lightSensors.length === 0)
+                return
         }
-        readLux(lightSensors, 0, [])
+        lightRead += 1
+        readLux(lightSensors, 0, [], lightRead)
     }
     function findLight(n, found, search) {
         if (search !== lightSearch)
             return
         if (n > 7) {
             lightLooking = false
+            lightSearched = Date.now()
             lightSensors = found
-            if (found.length === 0)
+            if (found.length === 0) {
                 lightLux = -1
-            else
-                readLux(found, 0, [])
+            } else {
+                lightRead += 1
+                readLux(found, 0, [], lightRead)
+            }
             return
         }
         const dir = lightBase + "/iio:device" + n
@@ -1411,8 +1422,12 @@ Window {
         })
     }
     // The brighter of the sensors counts: another may face away or be shaded.
-    // None answering: they are gone, look for them again next time.
-    function readLux(sensors, i, values) {
+    // None answering: they are gone, look for them again next time. Reads are
+    // numbered too: only the latest one's outcome counts.
+    property int lightRead: 0
+    function readLux(sensors, i, values, read) {
+        if (read !== lightRead)
+            return
         if (i >= sensors.length) {
             const good = values.filter((v) => !isNaN(v))
             if (good.length === 0) {
@@ -1425,19 +1440,36 @@ Window {
             return
         }
         readFile(sensors[i].dir + "/in_illuminance_input", function(text) {
-            readLux(sensors, i + 1, values.concat([parseFloat(text)]))
+            readLux(sensors, i + 1, values.concat([parseFloat(text)]), read)
         })
     }
-    // The sensors panel, live: dir -> { lux, both, ir, low, high }, both and
-    // ir the raw counts (all light, infrared), low and high of both since the
-    // panel opened.
+    // The history's sensors, live: dir -> { lux, both, ir, low, high }, both
+    // and ir the raw counts (all light, infrared), low and high of both since
+    // the history opened. Each opening is numbered, and an answer from an
+    // earlier one is dropped; a sensor still answering is not asked again.
     property var lightLive: ({})
+    property int lightOpening: 0
+    property var lightAsking: ({})     // dir -> true while its reads are under way
     function readLightLive() {
+        const opening = lightOpening
         for (const sensor of lightSensors) {
             const dir = sensor.dir
+            if (lightAsking[dir])
+                continue
+            const asking = Object.assign({}, lightAsking)
+            asking[dir] = true
+            lightAsking = asking
+            const done = function() {
+                const left = Object.assign({}, lightAsking)
+                delete left[dir]
+                lightAsking = left
+            }
             readFile(dir + "/in_illuminance_input", function(lux) {
                 readFile(dir + "/in_illuminance_both_raw", function(both) {
                     readFile(dir + "/in_illuminance_ir_raw", function(ir) {
+                        done()
+                        if (opening !== lightOpening)
+                            return
                         const live = Object.assign({}, lightLive)
                         const was = live[dir] || {}
                         const raw = parseInt(both)
@@ -1445,14 +1477,14 @@ Window {
                                       low: isNaN(raw) ? was.low : Math.min(raw, was.low === undefined ? raw : was.low),
                                       high: isNaN(raw) ? was.high : Math.max(raw, was.high === undefined ? raw : was.high) }
                         lightLive = live
+                        const values = lightSensors.map((one) => (live[one.dir] || {}).lux).filter((v) => v >= 0)
+                        if (values.length > 0) {
+                            lightLux = Math.max(...values)
+                            noteReading("light", [Date.now(), lightLux])
+                        }
                     })
                 })
             })
-        }
-        const values = lightSensors.map((sensor) => (lightLive[sensor.dir] || {}).lux).filter((v) => v >= 0)
-        if (values.length > 0) {
-            lightLux = Math.max(...values)
-            noteReading("light", [Date.now(), lightLux])
         }
     }
 
@@ -2526,7 +2558,7 @@ Window {
         advance.restart()
         advanceFrom = Date.now()
     }
-    Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.osd = "" }
+    Timer { id: hideBar; interval: 6000; onTriggered: if (win.osd === "bar") win.open("") }
     // A new day moves the time range on.
     Timer {
         id: dayCheck
@@ -3637,6 +3669,7 @@ Window {
                     width: parent.width; height: 110
                     points: win.historyOf("light"); low: 0; high: 10000; logScale: true; now: win.historyNow; span: win.historySpan
                     fitted: win.historySpan <= 3600000; unit: "lx"
+                    gap: Math.max(win.historySpan / 30, 75000)     // with the history closed, the light is read every 60 s
                 }
                 // each sensor, live: to find where it sits and how it reacts
                 Repeater {
