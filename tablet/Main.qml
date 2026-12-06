@@ -59,6 +59,7 @@ Window {
         property int brightnessPace: 3        // how many seconds it takes to follow a change of the light (darker: half again as long)
         property real autoRefLux: -1          // the light at which the brightness was last set by hand in automatic mode; -1: not yet
         property real autoRefAt: -1           // the position set then
+        property bool autoAnchorDue: false    // set by hand since: the next anchor is due (kept over a restart)
         // The photos left out, as file names in a JSON list, and of those the
         // ones left out on all devices ("" until first kept). Worked out from
         // the three below once there is a server; written in this form all the
@@ -1408,7 +1409,7 @@ Window {
         readLux(lightSensors, 0, [], lightRead)
     }
     property bool lightSweeping: false
-    property real lightReadAt: 0        // when the last sweep ended
+    property int lightSweeps: 0         // sweeps ended since the start
     property real lightSweepAt: 0
     function findLight(n, found, search) {
         if (search !== lightSearch)
@@ -1445,7 +1446,7 @@ Window {
             return
         if (i >= sensors.length) {
             lightSweeping = false
-            lightReadAt = Date.now()
+            lightSweeps += 1
             const good = values.filter((v) => !isNaN(v))
             if (good.length === 0) {
                 lightSensors = []
@@ -1594,6 +1595,9 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
+                // Automatic brightness moves it: its own value is the truth (rule R3).
+                if (brightnessKnown && autoActive)
+                    return
                 if (prefs.nightBlackAt < 0 && prefs.lowBatteryAt >= 0) {
                     // "Bitte laden" kept the backlight low: what was asked for
                     // is what stood before. Written anew: low again while the
@@ -1724,18 +1728,23 @@ Window {
     // Set by hand, or switched on: the brightness then is the one wanted at the
     // light then, taken at the next reading while automatic brightness is in
     // force (not the night's level, not before there is a reading).
-    property bool autoAnchorDue: false
-    property real autoAnchorSince: 0    // when it became due: it waits for a reading taken after this
-    onAutoAnchorDueChanged: if (autoAnchorDue) autoAnchorSince = Date.now()
+    // An anchor due (prefs.autoAnchorDue) is taken from a sweep that ended
+    // after it became due: counted in sweeps, not by the clock; after a start
+    // the first sweep (see the design note in the ticket: rules R1 to R4).
+    property int autoDueAfter: 0
+    function autoAnchorSoon() {
+        prefs.autoAnchorDue = true
+        autoDueAfter = lightSweeps
+    }
     onAutoActiveChanged: { autoLog = NaN; autoMoving = false; autoKeep() }
     readonly property real autoStep: 0.25     // the tick's interval, in seconds
     function autoTick() {
         if (lightLux < 0)
             return
         const light = Math.log(1 + lightLux) / Math.LN10
-        if (autoAnchorDue || prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
-            // a reading from before (the light is read less often by hand) is not this light
-            if (!autoAnchorDue || lightReadAt > autoAnchorSince || lightReadAt < autoAnchorSince - 600000)
+        if (prefs.autoAnchorDue || prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
+            // a reading from before it was set (the light is read less often by hand) is not this light
+            if (!prefs.autoAnchorDue || lightSweeps > autoDueAfter)
                 autoAnchor()
             return
         }
@@ -1771,7 +1780,7 @@ Window {
     function autoAnchor() {
         if (lightLux < 0)
             return
-        autoAnchorDue = false
+        prefs.autoAnchorDue = false
         prefs.autoRefLux = lightLux
         prefs.autoRefAt = brightnessAt
         autoLog = Math.log(1 + lightLux) / Math.LN10
@@ -1783,11 +1792,14 @@ Window {
     function setBrightnessByHand(position) {
         setBrightness(position)
         if (prefs.brightnessAuto)
-            autoAnchorDue = true
+            autoAnchorSoon()
     }
     function setBrightnessAuto(on) {
         prefs.brightnessAuto = on
-        autoAnchorDue = on
+        if (on)
+            autoAnchorSoon()
+        else
+            prefs.autoAnchorDue = false
     }
     // ---- day and night ----
 
@@ -2263,12 +2275,15 @@ Window {
             if (typeof value !== "number" || !(value >= 0 && value <= 1))
                 return false
             const position = Math.round(value * 100) / 100
-            if (Math.abs(position - dayBrightness) < 0.005)
+            if (Math.abs(position - dayBrightness) < 0.005) {
+                if (prefs.brightnessAuto && !nightNow)
+                    autoAnchorSoon()    // the brightness now is the one wanted: it holds
                 return true
+            }
             if (nightNow) {
                 prefs.dayLevel = position   // in force from the morning
                 if (prefs.brightnessAuto)
-                    autoAnchorDue = true    // and wanted at the morning's light
+                    autoAnchorSoon()        // and wanted at the morning's light
             } else {
                 setBrightnessByHand(position)
             }
@@ -3357,7 +3372,7 @@ Window {
                 onReleased: {
                     win.railHeld = false
                     if (win.nightNow) prefs.nightLevel = win.brightnessAt
-                    else if (prefs.brightnessAuto) win.autoAnchorDue = true
+                    else if (prefs.brightnessAuto) win.autoAnchorSoon()
                     win.touched()
                 }
                 onCanceled: { win.railHeld = false; win.touched() }

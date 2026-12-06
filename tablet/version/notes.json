@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206132202.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Automatik fest verankert",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bleibt auch nach Neustart",
+        "text": "Eine Helligkeit von Hand bleibt mit der Automatik auch über einen Neustart, beim Öffnen der Leiste und wenn der Server denselben Wert schickt; die Uhr stellen bremst nichts mehr."
+      }
+    ]
+  },
+  {
     "version": "261206130504.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
