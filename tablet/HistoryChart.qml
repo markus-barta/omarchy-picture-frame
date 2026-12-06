@@ -71,6 +71,23 @@ Item {
                 first = all.length
             const before = first > 0 && first < all.length && all[first][0] - all[first - 1][0] <= chart.gap ? all[first - 1] : null
             const pts = all.slice(first)
+            // nothing inside the span, but the latest value still holds: from the left edge to now
+            if (pts.length === 0 && all.length > 0) {
+                const held = all[all.length - 1]
+                if (chart.now - held[0] <= chart.gap && chart.now > held[0]) {
+                    if (held[2]) {
+                        ctx.fillStyle = chart.markInk
+                        ctx.fillRect(0, 0, chart.xAt(chart.now), height)
+                    }
+                    ctx.strokeStyle = chart.ink
+                    ctx.lineWidth = 2
+                    ctx.beginPath()
+                    ctx.moveTo(0, chart.yAt(held[1]))
+                    ctx.lineTo(chart.xAt(chart.now), chart.yAt(held[1]))
+                    ctx.stroke()
+                }
+                return
+            }
             const last = pts.length > 0 ? pts[pts.length - 1] : null
             const holds = last !== null && chart.now - last[0] <= chart.gap && chart.now > last[0]
             const joined = (i) => i > 0 ? pts[i][0] - pts[i - 1][0] <= chart.gap : before !== null
