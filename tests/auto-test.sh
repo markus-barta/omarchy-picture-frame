@@ -107,8 +107,20 @@ mark=$(seen); step do:autoBrightness:setAt:0.5; watch 6
 check "A11a: set by hand (0.5 at 400 lx)" 'len(a) >= 6 and n["ref"] == [400, 0.5] and abs(n["at"] - 0.5) < 0.006'
 lux 100; hand '{"form":3,"for":"a","seq":3,"commands":[{"id":"b2","name":"set","by":'$(soon)',"args":{"brightness":0.5}}]}'
 mark=$(seen); watch 16
+# (the frame reads its inbox now and then: the light may drop a glide step before the command is read)
 check "A11: the server sends the brightness it has (0.5) as the light drops: it holds at the new light" \
-      'len(a) >= 16 and n["ref"] == [100, 0.5] and all(abs(x["at"] - 0.5) < 0.006 for x in a)'
+      'len(a) >= 16 and n["ref"] == [100, 0.5] and all(abs(x["at"] - 0.5) < 0.08 for x in a) and all(abs(x["at"] - 0.5) < 0.006 for x in a[6:])'
+
+# "night now" with the bar just opened, while a glide below the floor is under
+# way: the night keeps the brightness reached, not the one last kept (0.3), and
+# the wake brings it back
+mark=$(seen); step do:autoBrightness:setAt:0.3; watch 6
+check "C3a: set by hand below the floor (0.3 at 100 lx)" 'len(a) >= 6 and n["ref"] == [100, 0.3] and abs(n["at"] - 0.3) < 0.006'
+lux 400
+mark=$(seen); watch 3; step look:autoBrightness do:autoBrightness:nightNowRead; watch 6; step do:autoBrightness:wake; watch 3
+check "C3: night now mid-glide below the floor, the backlight read during the fade: the night keeps the brightness reached, and the wake brings it back" \
+      'len(a) >= 13 and 0.36 < a[3]["at"] < 0.55 and a[9]["black"] > 0.36 and abs(a[9]["black"] - a[3]["at"]) < 0.08 and min(x["at"] for x in a[10:]) > a[9]["black"] - 0.006'
+lux 100
 
 # switched off in the middle of a glide up from below the floor: the brightness
 # stays where it was, also when the bar opens (its veil is kept as set)
