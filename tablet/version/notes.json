@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206223212.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Selbsttest prüft Tippen und Stocken",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gründlicher geprüft",
+        "text": "Der nächtliche Selbsttest des Rahmens prüft jetzt auch, dass Antippen ankommt, während Akku und Lichtsensor auf sich warten lassen – auch bei offenem Verlauf."
+      }
+    ]
+  },
+  {
     "version": "261206215740.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
