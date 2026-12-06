@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206130504.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T13:05:04Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Automatic minds what you set",
+  "headline_de": "Automatik hört aufs Einstellen",
+  "items": [
+    {
+      "pill_en": "What you set holds",
+      "pill_de": "Einstellung bleibt",
+      "benefit_en": "With automatic brightness, every brightness set by hand, also by keys or the server, holds for the light at the time instead of being turned back; it follows the light more reliably and without a jump.",
+      "benefit_de": "Ist die Helligkeit automatisch, gilt jede Einstellung von Hand, auch über Tasten oder den Server, für das Licht gerade, statt zurückgeregelt zu werden; die Automatik folgt dem Licht zuverlässiger und ohne Sprung.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
