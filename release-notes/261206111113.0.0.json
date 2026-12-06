@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206111113.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T11:11:13Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Battery and light at a glance",
+  "headline_de": "Akku und Licht auf einen Blick",
+  "items": [
+    {
+      "pill_en": "Battery at a glance",
+      "pill_de": "Akku auf einen Blick",
+      "benefit_en": "In the line under the bar, a small battery shows how full it is: green while charging, red when it runs low.",
+      "benefit_de": "In der Zeile unter der Leiste zeigt eine kleine Batterie, wie voll der Akku ist: grün beim Laden, rot wenn er knapp wird.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Room brightness",
+      "pill_de": "Raumhelligkeit",
+      "benefit_en": "Where the device has a light sensor, the line also shows how bright the room is, in steps from dark to daylight.",
+      "benefit_de": "Hat das Gerät einen Lichtsensor, zeigt die Zeile auch, wie hell der Raum ist, mit Stufen von dunkel bis Tageslicht.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

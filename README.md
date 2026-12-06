@@ -18,7 +18,7 @@ on an iPad), where it runs on an iPad mini 4. It has only been tried there.
 | --- | --- |
 | Tap the left or right edge, or swipe | Previous or next photo |
 | Tap a dark screen at night | Wakes the frame for the wake time (see Nacht) |
-| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. Quit takes a hold of 2 s, so that a small hand can't end the frame with a tap: a ring fills around the button meanwhile, and a tap only shows "Zum Beenden halten" in the line under the bar; the same goes for "Bilderrahmen beenden" at the foot of the settings. Leaving a photo out asks where: "Nur auf diesem Gerät" (this frame only, taken by itself after 5 s) or "Auf allen Geräten" (every frame in the house, through the server); "Rückgängig" takes it back for a few seconds more. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes) and when the album was last synced. At the right edge a brightness rail: drag up for brighter. |
+| Tap the middle | The bar: previous, pause or play, next, the album, leave this photo out, the moon, settings, quit. Quit takes a hold of 2 s, so that a small hand can't end the frame with a tap: a ring fills around the button meanwhile, and a tap only shows "Zum Beenden halten" in the line under the bar; the same goes for "Bilderrahmen beenden" at the foot of the settings. Leaving a photo out asks where: "Nur auf diesem Gerät" (this frame only, taken by itself after 5 s) or "Auf allen Geräten" (every frame in the house, through the server); "Rückgängig" takes it back for a few seconds more. The moon starts the night now, dark until the morning, also outside the night hours; a tap ends it (outside the night hours the frame then stays light), and during a wake in the night hours the moon sends the frame back into the night. Under it a quiet line, as on the e-ink frame, with the place in the album, when the next photo comes ("nächstes um 15:42", for a wait of a minute or more), the battery (percent, the time left while on battery, the time to full while charging, told once the charge has risen for three minutes), the room's light where the tablet has a light sensor ("Licht 182 lx") and when the album was last synced. The battery and the light each have a small meter, to see at a glance how full the battery is (green while charging, red when low) and how bright the room is (a dark room a quarter, daylight full). At the right edge a brightness rail: drag up for brighter. |
 
 With names given at install (`--names "Anna,Ben"`), the bar also shows
 those names: a tap sets a name on the photo on screen, a second takes it off.
@@ -350,9 +350,12 @@ and moves the app folder and the tests aside. Photos and settings stay.
   with a still photo; drawn at the screen's rate it was about 3 W more.
 - Brightness is set by writing the backlight in `/sys` directly, which needs
   the user to be allowed to (group `video` on Omarchy A). Without that, or
-  without a battery, those controls do not appear. There is no light sensor
-  on the iPad mini 4 under Omarchy A, hence night hours instead of automatic
-  brightness.
+  without a battery, those controls do not appear. The iPad mini 4's light
+  sensor (a CT821 on its third I2C bus) has no entry in Omarchy A's device
+  tree yet, so Linux does not see it; hence night hours instead of automatic
+  brightness. Where a light sensor shows up as an IIO device
+  (`/sys/bus/iio/devices/iio:device*/in_illuminance_input`), also after the
+  frame started, the bar's line shows the room's light.
 
 ## Tests
 

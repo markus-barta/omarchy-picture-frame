@@ -105,6 +105,10 @@ Window {
     // The battery and the backlight of the tablet in /sys, or "" where there is none.
     readonly property string batteryDir: given("battery")
     readonly property string backlightDir: given("backlight")
+    // Where the light sensor may appear: a folder of IIO devices (on the tablet
+    // /sys/bus/iio/devices), or "" for none. It is looked for while the bar is
+    // up, so a sensor that comes later is found too.
+    readonly property string lightBase: given("light")
     // The boot clock, sleep included; another file only for tests.
     readonly property string uptimeFile: given("uptime") !== "" ? given("uptime") : "/proc/uptime"
     // Photos are decoded no larger than the screen's longer side in real pixels.
@@ -1287,9 +1291,18 @@ Window {
         })
     }
     // The quiet line under the bar's controls: where you are in the album,
-    // when the next photo comes, the battery, the last sync.
-    readonly property string barLine: [order.length ? (pos + 1) + " / " + order.length : "", nextLine, batteryLine, syncShort]
-        .filter((part) => part !== "").join("   ·   ")
+    // when the next photo comes, the battery, the light, the last sync. Each
+    // part with a meter says how full it is (0 to 1) and whether it warns.
+    readonly property var barParts: [
+        { text: order.length ? (pos + 1) + " / " + order.length : "" },
+        { text: nextLine },
+        { text: batteryLine, meter: "battery", level: batteryPercent / 100,
+          warn: batteryState === "discharging" && batteryPercent >= 0 && batteryPercent <= 15,
+          charging: batteryState === "charging" },
+        { text: lightLine, meter: "light", level: lightLevel },
+        { text: syncShort }
+    ].filter((part) => part.text !== "")
+    readonly property string barLine: barParts.map((part) => part.text).join("   ·   ")
     // "ca. 5 h", "ca. 2,5 h", "ca. 40 min"
     function aboutTime(minutes) {
         if (minutes >= 90) {
@@ -1316,6 +1329,47 @@ Window {
         const rise = charge - kept[0][1]
         batteryFull = span >= 180000 && rise > 0 ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
     }
+    // ---- light ----
+
+    property string lightFile: ""   // the sensor's lux file, once found
+    property real lightLux: -1      // -1: no sensor, or no reading yet
+    // "Licht 3,4 lx", "Licht 120 lx", "Licht 1.240 lx"
+    readonly property string lightLine: lightLux < 0 ? ""
+        : "Licht " + (lightLux < 10 ? lightLux.toFixed(1).replace(".", ",") : Math.round(lightLux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
+    // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
+    readonly property real lightLevel: lightLux < 0 ? 0 : Math.max(0, Math.min(1, Math.log(1 + lightLux) / Math.LN10 / 4))
+    function readLight() {
+        if (lightBase === "")
+            return
+        if (lightFile === "") {
+            findLight(0)
+            return
+        }
+        readFile(lightFile, function(text) {
+            const lux = parseFloat(text)
+            if (isNaN(lux)) {       // gone, or not ready: look for it again next time
+                lightFile = ""
+                lightLux = -1
+                return
+            }
+            lightLux = Math.max(0, lux)
+        })
+    }
+    function findLight(n) {
+        if (n > 7) {
+            lightLux = -1
+            return
+        }
+        const file = lightBase + "/iio:device" + n + "/in_illuminance_input"
+        readFile(file, function(text) {
+            const lux = parseFloat(text)
+            if (isNaN(lux))
+                return findLight(n + 1)
+            lightFile = file
+            lightLux = Math.max(0, lux)
+        })
+    }
+
     readonly property string batteryLine: batteryPercent < 0 ? ""
         : batteryState === "full" ? "Akku voll"
         : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt" + (batteryFull !== "" ? ", " + batteryFull : "")
@@ -2350,6 +2404,8 @@ Window {
         }
     }
     Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
+    // The light only while the bar shows it.
+    Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: win.lightBase !== "" && win.osd === "bar"; onTriggered: win.readLight() }
     Timer { interval: 1000; repeat: true; running: win.remoteDir !== ""; onTriggered: win.remoteTick() }
     // The backlight is written at most every 50 ms while the slider moves.
     Timer {
@@ -2879,21 +2935,60 @@ Window {
                 }
             }
             // Under the controls and quieter than them: where you are in the
-            // album, and how the battery is doing.
+            // album, how the battery is doing and how bright the room is, the
+            // battery and the light each with a meter to see at a glance.
             Rectangle {
                 id: note
                 objectName: "barNote"
-                readonly property var look: ({ text: status.text })
+                readonly property string hint: quitButton.hinting ? "Zum Beenden halten" : ""
+                readonly property var look: ({ text: hint !== "" ? hint : win.barLine,
+                    meters: win.barParts.filter((part) => part.meter).map((part) => part.meter + " " + part.level.toFixed(2)
+                        + (part.warn ? " warn" : "") + (part.charging ? " charging" : "")) })
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
-                visible: status.text !== ""
-                width: status.implicitWidth + 28; height: 28; radius: 14
+                visible: hint !== "" || win.barParts.length > 0
+                width: (hint !== "" ? hintText.implicitWidth : parts.implicitWidth) + 28; height: 28; radius: 14
                 color: Qt.rgba(0.07, 0.07, 0.08, 0.5)
                 Text {
-                    id: status
+                    id: hintText
                     anchors.centerIn: parent
-                    text: quitButton.hinting ? "Zum Beenden halten" : win.barLine
+                    visible: note.hint !== ""
+                    text: note.hint
                     color: Qt.rgba(1, 1, 1, 0.68)
                     font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
+                }
+                Row {
+                    id: parts
+                    anchors.centerIn: parent
+                    visible: note.hint === ""
+                    Repeater {
+                        model: win.barParts
+                        Row {
+                            id: part
+                            required property var modelData
+                            required property int index
+                            spacing: 6
+                            Text {
+                                visible: part.index > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "·"
+                                leftPadding: 12; rightPadding: 6   // with the row's 6: the same space on both sides
+                                color: Qt.rgba(1, 1, 1, 0.68)
+                                font.family: "Adwaita Sans"; font.pixelSize: 13
+                            }
+                            BarMeter {
+                                visible: !!part.modelData.meter
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: part.modelData.meter || ""
+                                level: part.modelData.level || 0; warn: !!part.modelData.warn; charging: !!part.modelData.charging
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: part.modelData.text
+                                color: part.modelData.warn ? "#FF9A8A" : Qt.rgba(1, 1, 1, 0.68)
+                                font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -114,6 +114,10 @@ backlight=
 for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ] && [ -r "$light/max_brightness" ]; then backlight=$light; break; fi
 done
+# Where a light sensor would appear. The folder comes only with the sensor's
+# driver, so it may be missing now; the frame looks there while its bar is up.
+sensors=
+[ -d /sys/bus ] && sensors=/sys/bus/iio/devices
 
 # Where a server for settings and commands is named, a client beside the frame
 # (frame-remote.py) hands them in through files; the slideshow is told the
@@ -124,7 +128,7 @@ if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/remote.json" ]; then
     mkdir -p "$remote"
 fi
 
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "names=$names" "remote=$remote" &
+QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
 child=$!
 wait "$child"
 status=$?

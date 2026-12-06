@@ -1,5 +1,23 @@
 [
   {
+    "version": "261206111113.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "feature",
+    "headline": "Akku und Licht auf einen Blick",
+    "intro": "",
+    "items": [
+      {
+        "label": "Akku auf einen Blick",
+        "text": "In der Zeile unter der Leiste zeigt eine kleine Batterie, wie voll der Akku ist: grün beim Laden, rot wenn er knapp wird."
+      },
+      {
+        "label": "Raumhelligkeit",
+        "text": "Hat das Gerät einen Lichtsensor, zeigt die Zeile auch, wie hell der Raum ist, mit Stufen von dunkel bis Tageslicht."
+      }
+    ]
+  },
+  {
     "version": "261206100723.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
