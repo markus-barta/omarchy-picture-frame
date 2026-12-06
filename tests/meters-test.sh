@@ -20,7 +20,7 @@ step() { printf '%s\n' "$@" >> "$R/more"; }
 # check <name> <python expression on n, the bar note's last look since the
 # mark>: waits up to 20 s for it to hold.
 check() {
-    python3 - "$R/run.log" "$mark" "$1" "$2" <<'PY'
+    python3 - "$log" "$mark" "$1" "$2" <<'PY'
 import json, sys, time
 log, mark, name, expr = sys.argv[1:5]
 mark = int(mark)
@@ -42,7 +42,8 @@ print("%s %s  | %r%s" % ("ok  " if ok else "FAIL", name, n, " | " + why if why a
 PY
 }
 # how many looks at the bar note so far: the mark for the next check
-notes() { local n; n=$(grep -c 'harness: look barNote ' "$R/run.log" 2>/dev/null); echo "${n:-0}"; }
+notes() { local n; n=$(grep -c 'harness: look barNote ' "$log" 2>/dev/null); echo "${n:-0}"; }
+log=$R/run.log      # the run's log that check and notes read
 
 app_hold run $R/run.log 150 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
     photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
@@ -80,3 +81,23 @@ check "M6: the sensor gone: the light leaves the line, the battery stays" \
 
 app_stop "the checks are done"
 app_wait
+
+# Portrait, everything at once (the next photo, charging, light, a failed
+# sync): the line gets shorter to stay on the screen, the meters stay.
+printf '[General]\nauto=true\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\n' > $R/config/picture-frame/frame.conf
+printf '{"ok": false, "at": "%s", "photos": 0}\n' "$(date -Iseconds)" > "$R/state/last-sync.json"
+battery Charging 80; lux 2400
+for size in 640x900 768x1024; do
+    : > "$R/more"; log=$R/run-$size.log     # a log of its own: the run before left its stop mark beside its log
+    app_hold run-$size $log 90 app=$app out=$R/out size=$size shots=0 steps=photo more=$R/more \
+        photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
+    mark=0; step bar wait:3 look:barNote
+    case $size in
+    640x900) check "M7: 640 wide: shorter (battery and light in a word, no sync), within the screen, both meters" \
+        'n["short"] >= 1 and n["width"] <= n["screen"] - 32 and "Abgleich" not in n["text"] and "Akku 80 %" in n["text"] and "2.400 lx" in n["text"] and n["meters"] == ["battery 0.80 charging", "light 0.85"]' ;;
+    *) check "M8: 768 wide (the iPad upright): within the screen, both meters" \
+        'n["width"] <= n["screen"] - 32 and n["meters"] == ["battery 0.80 charging", "light 0.85"]' ;;
+    esac
+    app_stop "the checks are done"
+    app_wait
+done

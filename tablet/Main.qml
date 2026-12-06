@@ -1293,15 +1293,39 @@ Window {
     // The quiet line under the bar's controls: where you are in the album,
     // when the next photo comes, the battery, the light, the last sync. Each
     // part with a meter says how full it is (0 to 1) and whether it warns.
-    readonly property var barParts: [
-        { text: order.length ? (pos + 1) + " / " + order.length : "" },
-        { text: nextLine },
-        { text: batteryLine, meter: "battery", level: batteryPercent / 100,
-          warn: batteryState === "discharging" && batteryPercent >= 0 && batteryPercent <= 15,
-          charging: batteryState === "charging" },
-        { text: lightLine, meter: "light", level: lightLevel },
-        { text: syncShort }
-    ].filter((part) => part.text !== "")
+    // Where the screen is too narrow for all of it (portrait, everything at
+    // once), it gets shorter: first the battery and the light in a word or a
+    // number (the meters say the rest) and no sync, then also no next photo.
+    function lineParts(short) {
+        return [
+            { text: order.length ? (pos + 1) + " / " + order.length : "" },
+            { text: short >= 2 ? "" : nextLine },
+            { text: short >= 1 ? batteryShort : batteryLine, meter: "battery", level: batteryPercent / 100,
+              warn: batteryState === "discharging" && batteryPercent >= 0 && batteryPercent <= 15,
+              charging: batteryState === "charging" },
+            { text: short >= 1 ? lightShort : lightLine, meter: "light", level: lightLevel },
+            { text: short >= 1 ? "" : syncShort }
+        ].filter((part) => part.text !== "")
+    }
+    // How wide the line's parts are drawn (see the note under the bar): each
+    // text, a meter of about 23 and the row's 6 before it, and between parts
+    // the dot with its paddings and the row's 6.
+    FontMetrics { id: lineFont; font.family: "Adwaita Sans"; font.pixelSize: 13 }
+    function lineWidth(parts) {
+        let width = 0
+        for (let i = 0; i < parts.length; i++) {
+            width += lineFont.advanceWidth(parts[i].text) + 0.6 * parts[i].text.length
+            if (parts[i].meter)
+                width += 23 + 6
+            if (i > 0)
+                width += 12 + lineFont.advanceWidth("·") + 6 + 6
+        }
+        return width
+    }
+    // The room for the line: the screen less a margin, and the note's padding.
+    readonly property real lineRoom: stage.width - 32 - 28
+    readonly property int lineShort: lineWidth(lineParts(0)) <= lineRoom ? 0 : lineWidth(lineParts(1)) <= lineRoom ? 1 : 2
+    readonly property var barParts: lineParts(lineShort)
     readonly property string barLine: barParts.map((part) => part.text).join("   ·   ")
     // "ca. 5 h", "ca. 2,5 h", "ca. 40 min"
     function aboutTime(minutes) {
@@ -1334,15 +1358,20 @@ Window {
     property string lightFile: ""   // the sensor's lux file, once found
     property real lightLux: -1      // -1: no sensor, or no reading yet
     // "Licht 3,4 lx", "Licht 120 lx", "Licht 1.240 lx"
-    readonly property string lightLine: lightLux < 0 ? ""
-        : "Licht " + (lightLux < 10 ? lightLux.toFixed(1).replace(".", ",") : Math.round(lightLux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
+    readonly property string lightShort: lightLux < 0 ? ""
+        : (lightLux < 10 ? lightLux.toFixed(1).replace(".", ",") : Math.round(lightLux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
+    readonly property string lightLine: lightShort === "" ? "" : "Licht " + lightShort
+    property bool lightLooking: false   // a search for the sensor is under way: one at a time
     // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
     readonly property real lightLevel: lightLux < 0 ? 0 : Math.max(0, Math.min(1, Math.log(1 + lightLux) / Math.LN10 / 4))
     function readLight() {
         if (lightBase === "")
             return
         if (lightFile === "") {
-            findLight(0)
+            if (!lightLooking) {
+                lightLooking = true
+                findLight(0)
+            }
             return
         }
         readFile(lightFile, function(text) {
@@ -1357,6 +1386,7 @@ Window {
     }
     function findLight(n) {
         if (n > 7) {
+            lightLooking = false
             lightLux = -1
             return
         }
@@ -1365,11 +1395,13 @@ Window {
             const lux = parseFloat(text)
             if (isNaN(lux))
                 return findLight(n + 1)
+            lightLooking = false
             lightFile = file
             lightLux = Math.max(0, lux)
         })
     }
 
+    readonly property string batteryShort: batteryPercent < 0 ? "" : batteryState === "full" ? "Akku voll" : "Akku " + batteryPercent + " %"
     readonly property string batteryLine: batteryPercent < 0 ? ""
         : batteryState === "full" ? "Akku voll"
         : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt" + (batteryFull !== "" ? ", " + batteryFull : "")
@@ -2943,7 +2975,8 @@ Window {
                 readonly property string hint: quitButton.hinting ? "Zum Beenden halten" : ""
                 readonly property var look: ({ text: hint !== "" ? hint : win.barLine,
                     meters: win.barParts.filter((part) => part.meter).map((part) => part.meter + " " + part.level.toFixed(2)
-                        + (part.warn ? " warn" : "") + (part.charging ? " charging" : "")) })
+                        + (part.warn ? " warn" : "") + (part.charging ? " charging" : "")),
+                    short: win.lineShort, width: Math.round(width), screen: Math.round(stage.width) })
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
                 visible: hint !== "" || win.barParts.length > 0
                 width: (hint !== "" ? hintText.implicitWidth : parts.implicitWidth) + 28; height: 28; radius: 14

@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206112401.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T11:24:01Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "The line always fits",
+  "headline_de": "Zeile passt immer",
+  "items": [
+    {
+      "pill_en": "Fits upright",
+      "pill_de": "Passt hochkant",
+      "benefit_en": "Where the screen is too narrow for all of it, the line under the bar gets shorter instead of running off the edges; the battery and the light keep their meters.",
+      "benefit_de": "Ist der Bildschirm zu schmal für alles, wird die Zeile unter der Leiste kürzer, statt über den Rand hinauszulaufen; Akku und Licht bleiben mit ihren Anzeigen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
