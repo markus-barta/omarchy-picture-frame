@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206151349.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Nacht behält die Helligkeit",
+    "intro": "",
+    "items": [
+      {
+        "label": "Richtig nach der Nacht",
+        "text": "Mit automatischer Helligkeit kommt nach der Nacht die zuletzt erreichte Helligkeit zurück, auch wenn die Nacht mitten im sanften Nachregeln beginnt."
+      }
+    ]
+  },
+  {
     "version": "261206143710.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",

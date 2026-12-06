@@ -1603,9 +1603,13 @@ Window {
                 const raw = parseInt(now)
                 if (isNaN(raw) || brightnessGap.running)
                     return
-                // D7: automatic brightness moves it in daytime; its own value is the truth.
-                if (brightnessKnown && prefs.brightnessAuto && !nightNow && !nightDark && !batteryCritical
-                        && prefs.nightBlackAt < 0 && prefs.lowBatteryAt < 0)
+                // D7: with automatic brightness on, the frame's own value is the
+                // truth once known: a glide is not kept in the settings at every
+                // step, so the backlight and dimAt may lag behind it. Also at night
+                // and on a low battery (a read landing in the fade into the dark
+                // would take the value last kept instead of the one reached);
+                // only the values those recorded (below) are taken back.
+                if (brightnessKnown && prefs.brightnessAuto && prefs.nightBlackAt < 0 && prefs.lowBatteryAt < 0)
                     return
                 if (prefs.nightBlackAt < 0 && prefs.lowBatteryAt >= 0) {
                     // "Bitte laden" kept the backlight low: what was asked for
@@ -3376,11 +3380,14 @@ Window {
             objectName: "autoBrightness"
             // as a hand on the rail does: set, then let go
             function setAt(position) { win.setBrightnessByHand(position) }
+            // "night now" with a read of the backlight landing during the fade (as one the bar started just before)
+            function nightNowRead() { win.nightNowAsked(); win.readBrightness() }
+            function wake() { win.wakeNight() }
             readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
                 target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
                 ref: [prefs.autoRefLux, Math.round(prefs.autoDay * 1000) / 1000], raw: win.brightnessRaw,
                 on: win.autoOn, needed: prefs.autoNeeded, last: Math.round(prefs.autoLast * 1000) / 1000,
-                critical: win.batteryCritical, osd: win.osd })
+                critical: win.batteryCritical, osd: win.osd, black: Math.round(prefs.nightBlackAt * 1000) / 1000 })
         }
         // ---- brightness: a rail at the right edge, filled from the bottom ----
         Rectangle {

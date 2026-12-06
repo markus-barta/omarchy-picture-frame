@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206151349.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T15:13:49Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "The night keeps the brightness",
+  "headline_de": "Nacht behält die Helligkeit",
+  "items": [
+    {
+      "pill_en": "Right after the night",
+      "pill_de": "Richtig nach der Nacht",
+      "benefit_en": "With automatic brightness, the brightness last reached comes back after the night, also when the night begins in the middle of a gentle adjustment.",
+      "benefit_de": "Mit automatischer Helligkeit kommt nach der Nacht die zuletzt erreichte Helligkeit zurück, auch wenn die Nacht mitten im sanften Nachregeln beginnt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
