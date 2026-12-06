@@ -1397,9 +1397,19 @@ Window {
             if (lightSensors.length === 0)
                 return
         }
+        // one sweep at a time: two sensors take about a second, and a new one
+        // every second would drop each before it ends; a sweep stuck for 5 s
+        // gives way
+        if (lightSweeping && Date.now() - lightSweepAt < 5000 && Date.now() >= lightSweepAt)
+            return
         lightRead += 1
+        lightSweeping = true
+        lightSweepAt = Date.now()
         readLux(lightSensors, 0, [], lightRead)
     }
+    property bool lightSweeping: false
+    property real lightReadAt: 0        // when the last sweep ended
+    property real lightSweepAt: 0
     function findLight(n, found, search) {
         if (search !== lightSearch)
             return
@@ -1434,6 +1444,8 @@ Window {
         if (read !== lightRead)
             return
         if (i >= sensors.length) {
+            lightSweeping = false
+            lightReadAt = Date.now()
             const good = values.filter((v) => !isNaN(v))
             if (good.length === 0) {
                 lightSensors = []
@@ -1691,63 +1703,91 @@ Window {
 
     // ---- automatic brightness ----
     // The brightness follows the room's light, from where it was last set by
-    // hand: the rail set at some light is the brightness wanted at that light
-    // (also with an uncalibrated sensor, which reads too low but in step).
-    // It follows the light's square root: a quarter of the light gives half
-    // the brightness. The light is read every second and smoothed over the
-    // pace chosen (darker: half again as long, as phones do), changes within
-    // 2 % of the rail are let be (so it never twitches); once it moves, it
-    // goes on until the light has settled, gliding at most a rail's 60 % per
-    // pace, never in a jump. Not at night, not on a low
-    // battery, not while a finger is on the rail.
+    // hand: the brightness set by hand at some light is the one wanted at that
+    // light (also with an uncalibrated sensor, which reads too low but in
+    // step). It follows the light's square root: a quarter of the light gives
+    // half the brightness. The light is read every second and smoothed over
+    // the pace chosen (darker: half again as long, as phones do), changes
+    // within 2 % of the rail are let be (so it never twitches); once it moves,
+    // it goes on until the light has settled, gliding at most a rail's 60 % per
+    // pace, never in a jump. Not at night, not on a low battery, not while a
+    // finger is on the rail. Steps go by the timer, not the clock, so a clock
+    // set meanwhile makes no jump; a glide is kept in the settings once it
+    // has settled, not at every step.
     property bool railHeld: false
     readonly property bool autoActive: prefs.brightnessAuto && lightSensors.length > 0 && brightnessKnown && brightnessMax > 0
         && !nightNow && !nightDark && !batteryCritical && prefs.nightBlackAt < 0 && !railHeld
     property real autoLog: NaN          // the smoothed light, as log10(1 + lux)
     property real autoTarget: -1        // where the brightness is heading
     property bool autoMoving: false
-    property real autoTickAt: 0
-    onAutoActiveChanged: { autoLog = NaN; autoTickAt = 0; autoMoving = false }
+    property bool autoGlided: false     // moved since the settings last kept the brightness
+    // Set by hand, or switched on: the brightness then is the one wanted at the
+    // light then, taken at the next reading while automatic brightness is in
+    // force (not the night's level, not before there is a reading).
+    property bool autoAnchorDue: false
+    property real autoAnchorSince: 0    // when it became due: it waits for a reading taken after this
+    onAutoAnchorDueChanged: if (autoAnchorDue) autoAnchorSince = Date.now()
+    onAutoActiveChanged: { autoLog = NaN; autoMoving = false; autoKeep() }
+    readonly property real autoStep: 0.25     // the tick's interval, in seconds
     function autoTick() {
-        const now = Date.now()
-        const dt = autoTickAt > 0 && now > autoTickAt ? Math.min(2, (now - autoTickAt) / 1000) : 0.25
-        autoTickAt = now
         if (lightLux < 0)
             return
         const light = Math.log(1 + lightLux) / Math.LN10
-        if (isNaN(autoLog))
-            autoLog = light
-        if (prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
-            autoAnchor()        // the first time: the brightness set now is right for this light
+        if (autoAnchorDue || prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
+            // a reading from before (the light is read less often by hand) is not this light
+            if (!autoAnchorDue || lightReadAt > autoAnchorSince || lightReadAt < autoAnchorSince - 600000)
+                autoAnchor()
             return
         }
+        if (isNaN(autoLog))
+            autoLog = light
         const pace = Math.max(1, prefs.brightnessPace) * (light < autoLog ? 1.5 : 1)
-        autoLog += (light - autoLog) * (1 - Math.exp(-dt / pace))
-        const share = prefs.autoRefAt * Math.pow(10, 0.5 * (autoLog - Math.log(1 + prefs.autoRefLux) / Math.LN10))
-        autoTarget = Math.max(0.12, Math.min(1, share))
+        autoLog += (light - autoLog) * (1 - Math.exp(-autoStep / pace))
+        const factor = Math.pow(10, 0.5 * (autoLog - Math.log(1 + prefs.autoRefLux) / Math.LN10))
+        // At the light it was set at, the brightness set holds; one set all the
+        // way down (or nearly) still answers a change of the light, as if from
+        // a little above nothing.
+        const share = prefs.autoRefAt >= 0.02 ? prefs.autoRefAt * factor : prefs.autoRefAt + 0.02 * (factor - 1)
+        autoTarget = Math.max(Math.min(0.12, prefs.autoRefAt), Math.min(1, share))
         const off = autoTarget - brightnessAt
         if (!autoMoving && Math.abs(off) < 0.02)
             return
         // once moving, it goes on while the light still settles, and stops close to where it settles
         autoMoving = Math.abs(off) > 0.004 || Math.abs(light - autoLog) > 0.005
-        const most = 0.6 / Math.max(1, prefs.brightnessPace) * dt
-        setBrightness(brightnessAt + Math.max(-most, Math.min(most, off)))
+        const most = 0.6 / Math.max(1, prefs.brightnessPace) * autoStep
+        brightnessAt = Math.max(0, Math.min(1, brightnessAt + Math.max(-most, Math.min(most, off))))
+        applyBrightness()
+        autoGlided = true
+        if (!autoMoving)
+            autoKeep()
     }
-    // Where the brightness is set by hand in automatic mode: this is now the
-    // brightness wanted at this light.
+    // What a glide reached goes into the settings as a brightness set does.
+    function autoKeep() {
+        if (!autoGlided)
+            return
+        autoGlided = false
+        prefs.dimAt = brightnessAt < floorAt ? brightnessAt : -1
+    }
     function autoAnchor() {
         if (lightLux < 0)
             return
+        autoAnchorDue = false
         prefs.autoRefLux = lightLux
         prefs.autoRefAt = brightnessAt
         autoLog = Math.log(1 + lightLux) / Math.LN10
         autoTarget = brightnessAt
         autoMoving = false
     }
+    // A brightness set by hand (the rail, the keys, the server): in automatic
+    // mode it is the one wanted at this light from now on.
+    function setBrightnessByHand(position) {
+        setBrightness(position)
+        if (prefs.brightnessAuto)
+            autoAnchorDue = true
+    }
     function setBrightnessAuto(on) {
         prefs.brightnessAuto = on
-        if (on)
-            autoAnchor()
+        autoAnchorDue = on
     }
     // ---- day and night ----
 
@@ -2225,10 +2265,13 @@ Window {
             const position = Math.round(value * 100) / 100
             if (Math.abs(position - dayBrightness) < 0.005)
                 return true
-            if (nightNow)
+            if (nightNow) {
                 prefs.dayLevel = position   // in force from the morning
-            else
-                setBrightness(position)
+                if (prefs.brightnessAuto)
+                    autoAnchorDue = true    // and wanted at the morning's light
+            } else {
+                setBrightnessByHand(position)
+            }
             return true
         }
         const choices = remoteChoices[name]
@@ -2763,8 +2806,8 @@ Window {
         // Each key keeps a wake going (touched()), also those handled here.
         Keys.onLeftPressed: { win.touched(); win.osd === "album" ? albumView.turn(-1) : win.previous() }
         Keys.onRightPressed: { win.touched(); win.osd === "album" ? albumView.turn(1) : win.next() }
-        Keys.onUpPressed: { win.touched(); win.setBrightness(win.brightnessAt + 0.1) }
-        Keys.onDownPressed: { win.touched(); win.setBrightness(win.brightnessAt - 0.1) }
+        Keys.onUpPressed: { win.touched(); win.setBrightnessByHand(win.brightnessAt + 0.1) }
+        Keys.onDownPressed: { win.touched(); win.setBrightnessByHand(win.brightnessAt - 0.1) }
         Keys.onSpacePressed: { win.touched(); win.setAuto(!prefs.auto) }
         Keys.onEscapePressed: { win.touched(); win.osd === "" ? Qt.quit() : win.open("") }
         Keys.onReturnPressed: { win.touched(); win.open(win.osd === "" ? "bar" : win.osd === "bar" ? "settings" : "") }
@@ -3272,7 +3315,7 @@ Window {
         Item {
             objectName: "autoBrightness"
             // as a hand on the rail does: set, then let go
-            function setAt(position) { win.setBrightness(position); if (prefs.brightnessAuto) win.autoAnchor() }
+            function setAt(position) { win.setBrightnessByHand(position) }
             readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
                 target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
                 ref: [prefs.autoRefLux, Math.round(prefs.autoRefAt * 1000) / 1000], raw: win.brightnessRaw })
@@ -3314,7 +3357,7 @@ Window {
                 onReleased: {
                     win.railHeld = false
                     if (win.nightNow) prefs.nightLevel = win.brightnessAt
-                    else if (prefs.brightnessAuto) win.autoAnchor()
+                    else if (prefs.brightnessAuto) win.autoAnchorDue = true
                     win.touched()
                 }
                 onCanceled: { win.railHeld = false; win.touched() }

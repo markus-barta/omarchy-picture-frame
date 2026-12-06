@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206130504.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Automatik hört aufs Einstellen",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einstellung bleibt",
+        "text": "Ist die Helligkeit automatisch, gilt jede Einstellung von Hand, auch über Tasten oder den Server, für das Licht gerade, statt zurückgeregelt zu werden; die Automatik folgt dem Licht zuverlässiger und ohne Sprung."
+      }
+    ]
+  },
+  {
     "version": "261206124414.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",

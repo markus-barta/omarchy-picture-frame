@@ -4,7 +4,8 @@
 # was last set by hand (the square root of the light's change), smoothed over
 # the pace chosen, never in a jump; small changes of the light are let be;
 # set by hand in automatic mode, that brightness holds for the light then;
-# by hand ("Von Hand") it does not follow. Reads what it does (look:
+# by hand ("Von Hand") it does not follow; set from the server or all the
+# way down, it still behaves. Reads what it does (look:
 # autoBrightness: active, at, target, lux, ref). Own settings, state,
 # stand-in battery, backlight and sensor; the photos are only read.
 # usage: auto-test.sh <app folder>     (folders: see frame-env.sh)
@@ -47,8 +48,12 @@ print("%s %s  | %r%s" % ("ok  " if ok else "FAIL", name, n, " | " + why if why a
 PY
 }
 watch() { local i; for i in $(seq 1 "$1"); do step wait:0.5 look:autoBrightness; done; }
+soon() { awk '{ printf "%.3f", $1 + 20 }' /proc/uptime; }
+hand() { printf '%s' "$1" > "$R/remote/inbox.new" && mv "$R/remote/inbox.new" "$R/remote/inbox.json"; }
 
-app_hold run $log 150 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
+# the first inbox after a start is taken as done: one without commands first
+hand '{"form":3,"for":"a","seq":1,"commands":[]}'
+app_hold run $log 180 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
     photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
 
 mark=$(seen); watch 4
@@ -77,6 +82,25 @@ check "A5: set by hand in automatic mode (0.5 at 400 lx): that holds for this li
 mark=$(seen); step do:brightnessMode:tap:1; lux 25; watch 10
 check "A6: by hand (Von Hand): the light changes, the brightness stays" \
       'len(a) >= 10 and not n["active"] and all(abs(x["at"] - 0.5) < 0.006 for x in a)'
+
+# back to automatic: the brightness then (0.5) is the one wanted at this light (25 lx)
+mark=$(seen); step do:brightnessMode:tap:0; watch 6
+check "A7: switched on again: it starts from the brightness then, at the light then" \
+      'len(a) >= 6 and n["active"] and n["ref"] == [25, 0.5] and all(abs(x["at"] - 0.5) < 0.006 for x in a)'
+
+# the server sets 0.3: set by hand, it holds at this light
+mark=$(seen); hand '{"form":3,"for":"a","seq":2,"commands":[{"id":"b1","name":"set","by":'$(soon)',"args":{"brightness":0.3}}]}'; watch 10
+check "A8: set from the server (0.3): it holds, it is not glided back" \
+      'len(a) >= 10 and n["ref"] == [25, 0.3] and abs(n["at"] - 0.3) < 0.006 and all(abs(x["at"] - 0.3) < 0.006 for x in a[4:])'
+
+# all the way down by hand, then much brighter: it still answers the light
+mark=$(seen); step do:autoBrightness:setAt:0; watch 6
+check "A9: set all the way down: it holds there, wanted at this light" \
+      'len(a) >= 6 and n["ref"] == [25, 0] and n["at"] == 0'
+lux 400
+mark=$(seen); watch 24
+check "A10: then 16 times the light: it still rises" \
+      'len(a) >= 24 and a[-1]["at"] > 0.05'
 
 app_stop "the checks are done"
 app_wait
