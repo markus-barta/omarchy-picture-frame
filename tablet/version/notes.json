@@ -1,5 +1,19 @@
 [
   {
+    "version": "261206121944.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Verlauf genauer",
+    "intro": "",
+    "items": [
+      {
+        "label": "Verlauf lückenlos",
+        "text": "Der Verlauf zeigt das Licht auch über 10 Minuten durchgehend, und ein später hinzukommender Lichtsensor wird gefunden."
+      }
+    ]
+  },
+  {
     "version": "261206120326.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",

@@ -93,5 +93,13 @@ check historySheet "H7: the 48 Std view draws the minutes from the file" \
 mark=$(seen historySheet); step photo wait:1 look:historySheet
 check historySheet "H6: closed (as a tap beside it does), it is gone" 'not n["shown"]'
 
+# a sensor that comes later, while the others answer: found when the history opens again
+sensor 2 3c 50 20000
+mark=$(seen historySheet); step bar wait:1 press:barPart-light release:barPart-light wait:2.5 look:historySheet
+check historySheet "H8: a sensor that comes later is found, also when others answer already" \
+      'n["shown"] and len(n["sensors"]) == 3 and any(one.startswith("0x3C ") for one in n["sensors"])'
+mark=$(seen barNote); step photo wait:1 bar wait:2.5 look:barNote
+check barNote "H9: and it counts where it is the brightest (Licht 50 lx)" '"Licht 50 lx" in n["text"]'
+
 app_stop "the checks are done"
 app_wait
