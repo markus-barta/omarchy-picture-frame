@@ -1,9 +1,9 @@
 {
   "version_scheme": "inspr-calver-3",
-  "version": "261206122707.0.0",
+  "version": "261206124414.0.0",
   "release_channel": "stable",
-  "release_sequence": 40,
-  "reserved_at": "2026-12-06T12:27:07Z",
+  "release_sequence": 41,
+  "reserved_at": "2026-12-06T12:44:14Z",
   "legacy": {
     "present": false,
     "note": "This project has no legacy releases. There is no last_legacy_version, first_calendar_version, or mixed-era compatibility window."

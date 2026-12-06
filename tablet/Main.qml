@@ -55,6 +55,10 @@ Window {
         property real nightManualUntil: 0     // "night now": dark until this moment (ms of the wall clock); 0: not
         property real nightBlackAt: -1        // the brightness before the night turned the backlight off; -1: it is not off
         property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
+        property bool brightnessAuto: false   // the brightness follows the room's light (where there is a light sensor)
+        property int brightnessPace: 3        // how many seconds it takes to follow a change of the light (darker: half again as long)
+        property real autoRefLux: -1          // the light at which the brightness was last set by hand in automatic mode; -1: not yet
+        property real autoRefAt: -1           // the position set then
         // The photos left out, as file names in a JSON list, and of those the
         // ones left out on all devices ("" until first kept). Worked out from
         // the three below once there is a server; written in this form all the
@@ -1684,6 +1688,67 @@ Window {
     readonly property real floorAt: 0.55
     readonly property real veil: brightnessMax > 0 && brightnessAt < floorAt
         ? Math.min(0.9, 1 - brightnessAt / floorAt) : 0
+
+    // ---- automatic brightness ----
+    // The brightness follows the room's light, from where it was last set by
+    // hand: the rail set at some light is the brightness wanted at that light
+    // (also with an uncalibrated sensor, which reads too low but in step).
+    // It follows the light's square root: a quarter of the light gives half
+    // the brightness. The light is read every second and smoothed over the
+    // pace chosen (darker: half again as long, as phones do), changes within
+    // 2 % of the rail are let be (so it never twitches); once it moves, it
+    // goes on until the light has settled, gliding at most a rail's 60 % per
+    // pace, never in a jump. Not at night, not on a low
+    // battery, not while a finger is on the rail.
+    property bool railHeld: false
+    readonly property bool autoActive: prefs.brightnessAuto && lightSensors.length > 0 && brightnessKnown && brightnessMax > 0
+        && !nightNow && !nightDark && !batteryCritical && prefs.nightBlackAt < 0 && !railHeld
+    property real autoLog: NaN          // the smoothed light, as log10(1 + lux)
+    property real autoTarget: -1        // where the brightness is heading
+    property bool autoMoving: false
+    property real autoTickAt: 0
+    onAutoActiveChanged: { autoLog = NaN; autoTickAt = 0; autoMoving = false }
+    function autoTick() {
+        const now = Date.now()
+        const dt = autoTickAt > 0 && now > autoTickAt ? Math.min(2, (now - autoTickAt) / 1000) : 0.25
+        autoTickAt = now
+        if (lightLux < 0)
+            return
+        const light = Math.log(1 + lightLux) / Math.LN10
+        if (isNaN(autoLog))
+            autoLog = light
+        if (prefs.autoRefLux < 0 || prefs.autoRefAt < 0) {
+            autoAnchor()        // the first time: the brightness set now is right for this light
+            return
+        }
+        const pace = Math.max(1, prefs.brightnessPace) * (light < autoLog ? 1.5 : 1)
+        autoLog += (light - autoLog) * (1 - Math.exp(-dt / pace))
+        const share = prefs.autoRefAt * Math.pow(10, 0.5 * (autoLog - Math.log(1 + prefs.autoRefLux) / Math.LN10))
+        autoTarget = Math.max(0.12, Math.min(1, share))
+        const off = autoTarget - brightnessAt
+        if (!autoMoving && Math.abs(off) < 0.02)
+            return
+        // once moving, it goes on while the light still settles, and stops close to where it settles
+        autoMoving = Math.abs(off) > 0.004 || Math.abs(light - autoLog) > 0.005
+        const most = 0.6 / Math.max(1, prefs.brightnessPace) * dt
+        setBrightness(brightnessAt + Math.max(-most, Math.min(most, off)))
+    }
+    // Where the brightness is set by hand in automatic mode: this is now the
+    // brightness wanted at this light.
+    function autoAnchor() {
+        if (lightLux < 0)
+            return
+        prefs.autoRefLux = lightLux
+        prefs.autoRefAt = brightnessAt
+        autoLog = Math.log(1 + lightLux) / Math.LN10
+        autoTarget = brightnessAt
+        autoMoving = false
+    }
+    function setBrightnessAuto(on) {
+        prefs.brightnessAuto = on
+        if (on)
+            autoAnchor()
+    }
     // ---- day and night ----
 
     // The night hours as kept: whole hours as "22-7", or to the quarter hour
@@ -2593,6 +2658,9 @@ Window {
     Timer { interval: 30000; repeat: true; running: win.batteryDir !== ""; onTriggered: win.readBattery() }
     // The light only while the bar shows it.
     Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: win.lightBase !== "" && win.osd === "bar"; onTriggered: win.readLight() }
+    // Automatic brightness: the light every second, a step every 250 ms.
+    Timer { interval: 1000; repeat: true; running: win.autoActive; onTriggered: win.readLight() }
+    Timer { interval: 250; repeat: true; running: win.autoActive; onTriggered: win.autoTick() }
     // The light also when the bar is down, for the history; the history every minute.
     Timer { interval: 60000; repeat: true; triggeredOnStart: true; running: win.lightBase !== ""; onTriggered: win.readLight() }
     Timer { interval: 60000; repeat: true; running: true; onTriggered: win.sampleHistory() }
@@ -3200,6 +3268,15 @@ Window {
             }
         }
 
+        // For the tests: what the automatic brightness does.
+        Item {
+            objectName: "autoBrightness"
+            // as a hand on the rail does: set, then let go
+            function setAt(position) { win.setBrightness(position); if (prefs.brightnessAuto) win.autoAnchor() }
+            readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
+                target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
+                ref: [prefs.autoRefLux, Math.round(prefs.autoRefAt * 1000) / 1000], raw: win.brightnessRaw })
+        }
         // ---- brightness: a rail at the right edge, filled from the bottom ----
         Rectangle {
             id: dimmer
@@ -3232,10 +3309,15 @@ Window {
                 function follow(mouse) {
                     win.setBrightness(1 - (mouse.y - 14 - dimmer.inset - dimmer.least / 2) / dimmer.travel)
                 }
-                onPressed: (mouse) => { hideBar.stop(); follow(mouse) }
+                onPressed: (mouse) => { hideBar.stop(); win.railHeld = true; follow(mouse) }
                 onPositionChanged: (mouse) => follow(mouse)
-                onReleased: { if (win.nightNow) prefs.nightLevel = win.brightnessAt; win.touched() }
-                onCanceled: win.touched()
+                onReleased: {
+                    win.railHeld = false
+                    if (win.nightNow) prefs.nightLevel = win.brightnessAt
+                    else if (prefs.brightnessAuto) win.autoAnchor()
+                    win.touched()
+                }
+                onCanceled: { win.railHeld = false; win.touched() }
             }
         }
 
@@ -3371,6 +3453,32 @@ Window {
                                     options: [[false, "Einpassen"], [true, "Füllen"]]
                                     value: prefs.fill
                                     onPicked: (choice) => prefs.fill = choice
+                                }
+                            }
+                            SettingRow {
+                                id: brightRow
+                                icon: "sun"; label: "Helligkeit"
+                                note: win.lightSensors.length === 0 ? "Ohne Lichtsensor nur von Hand"
+                                    : prefs.brightnessAuto ? "Folgt dem Raumlicht" : ""
+                                Segmented {
+                                    objectName: "brightnessMode"
+                                    limit: brightRow.room
+                                    options: [[true, "Automatisch"], [false, "Von Hand"]]
+                                    value: prefs.brightnessAuto
+                                    onPicked: (choice) => win.setBrightnessAuto(choice)
+                                }
+                            }
+                            SettingRow {
+                                id: brightPaceRow
+                                icon: "timer"; label: "Anpassung"; note: "Dunkler etwas langsamer"
+                                opacity: prefs.brightnessAuto ? 1 : 0.4
+                                Segmented {
+                                    objectName: "brightnessPace"
+                                    enabled: prefs.brightnessAuto
+                                    limit: brightPaceRow.room
+                                    options: [[2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"]]
+                                    value: prefs.brightnessPace
+                                    onPicked: (choice) => prefs.brightnessPace = choice
                                 }
                             }
                             SettingRow {

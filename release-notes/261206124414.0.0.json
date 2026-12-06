@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206124414.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T12:44:14Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "feature",
+  "headline_en": "Brightness follows the room",
+  "headline_de": "Helligkeit folgt dem Raum",
+  "items": [
+    {
+      "pill_en": "Automatic brightness",
+      "pill_de": "Automatische Helligkeit",
+      "benefit_en": "To choose in the settings: the brightness follows the room's light gently, darker as it gets darker and brighter as it gets brighter; set on the rail, it holds for the light at the time.",
+      "benefit_de": "In den Einstellungen wählbar: die Helligkeit folgt sanft dem Licht im Raum, wird dunkler, wenn es dunkler wird, und heller, wenn es heller wird; am Regler eingestellt gilt sie für das Licht gerade.",
+      "group": "features"
+    },
+    {
+      "pill_en": "Pace to choose",
+      "pill_de": "Tempo wählbar",
+      "benefit_en": "How fast it follows: 2, 3, 5 or 10 seconds, darker a little slower; small changes of the light are let be.",
+      "benefit_de": "Wie schnell sie folgt: 2, 3, 5 oder 10 Sekunden, dunkler etwas langsamer; kleine Lichtschwankungen lässt sie aus.",
+      "group": "features"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
