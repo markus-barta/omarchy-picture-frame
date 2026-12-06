@@ -110,6 +110,24 @@ mark=$(seen); watch 16
 check "A11: the server sends the brightness it has (0.5) as the light drops: it holds at the new light" \
       'len(a) >= 16 and n["ref"] == [100, 0.5] and all(abs(x["at"] - 0.5) < 0.006 for x in a)'
 
+# switched off in the middle of a glide up from below the floor: the brightness
+# stays where it was, also when the bar opens (its veil is kept as set)
+mark=$(seen); step do:autoBrightness:setAt:0.3; watch 6
+check "C2a: set by hand below the floor (0.3 at 100 lx)" 'len(a) >= 6 and n["ref"] == [100, 0.3] and abs(n["at"] - 0.3) < 0.006'
+lux 400
+mark=$(seen); watch 4; step do:brightnessMode:tap:1; watch 3; step bar; watch 6
+check "C2: switched off mid-glide (on its way up): it stays there, also when the bar opens" \
+      'len(a) >= 13 and not n["active"] and a[-1]["at"] > 0.32 and max(x["at"] for x in a[-8:]) - min(x["at"] for x in a[-8:]) < 0.006'
+
+# a battery reading that changes percent and status at once never passes through "critical"
+printf 'POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=6\n' > "$R/battery/uevent"
+mark=$(seen); step bar; watch 3
+check "C1a: 6 %, discharging: not critical, the bar open" 'len(a) >= 3 and not n["critical"] and n["osd"] == "bar"'
+printf 'POWER_SUPPLY_STATUS=Charging\nPOWER_SUPPLY_CAPACITY=5\n' > "$R/battery/uevent"
+mark=$(seen); step bar; watch 3
+check "C1: then 5 %, charging in one reading: never critical on the way (the bar stays open)" \
+      'len(a) >= 3 and not any(x["critical"] for x in a) and n["osd"] == "bar"'
+
 app_stop "the checks are done"
 app_wait
 
@@ -125,7 +143,7 @@ mark=0; step do:autoBrightness:setAt:0.3 do:brightnessMode:tap:0; watch 6
 check "B1a: no sensor: switched on, the anchor waits" 'len(a) >= 6 and not n["active"] and abs(n["at"] - 0.3) < 0.006'
 app_stop "the first run is done"
 app_wait
-grep -q '^autoAnchorDue=true' $R/config/picture-frame/frame.conf && echo "ok   B1b: the due anchor is kept in the settings" || echo "FAIL B1b: the due anchor is kept in the settings  | $(grep -E '^(autoAnchorDue|brightnessAuto)' $R/config/picture-frame/frame.conf | tr '\n' ' ')"
+grep -q '^autoNeeded=true' $R/config/picture-frame/frame.conf && grep -q '^autoDay=0.3$' $R/config/picture-frame/frame.conf && echo "ok   B1b: the wish (0.3) and that its light is due are kept in the settings" || echo "FAIL B1b: the wish (0.3) and that its light is due are kept in the settings  | $(grep -E '^(autoNeeded|autoDay|brightnessAuto)' $R/config/picture-frame/frame.conf | tr '\n' ' ')"
 lux 100
 : > "$R/more"; log=$R/run-b2.log
 app_hold run-b2 $log 60 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \

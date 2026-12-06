@@ -12,10 +12,24 @@ echo 1465 > $R/backlight/brightness; echo 2047 > $R/backlight/max_brightness
 battery() { printf 'POWER_SUPPLY_STATUS=%s\nPOWER_SUPPLY_CAPACITY=%s\n' "$1" "$2" > "$R/battery/uevent"; }
 battery Discharging 40
 printf '[General]\nauto=true\nrotation=%s\nshuffle=false\ndate=day\nseconds=5\nfill=false\nbrightnessScale=2\n' $rot > $R/config/picture-frame/frame.conf
+# state.json as a test reads it: the app rewrites it (empty for a moment), so a read waits up to 3 s for a whole one
+cat > $R/state.py <<'PY'
+import json, time
+def state(path):
+    end = time.monotonic() + 3
+    while True:
+        try:
+            return json.load(open(path))
+        except ValueError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.05)
+PY
 look() {
-    python3 - "$R/remote/state.json" "$1" "$2" <<'PY'
+    PYTHONPATH=$R python3 - "$R/remote/state.json" "$1" "$2" <<'PY'
 import json, sys
-s = json.load(open(sys.argv[1]))
+from state import state
+s = state(sys.argv[1])
 ok = eval(sys.argv[3])
 print("%s %s  | next_at %s | battery %s | photo %s" % ("ok  " if ok else "FAIL", sys.argv[2], s.get("next_at"), s.get("battery"), s["position"]["index"]))
 PY
@@ -25,30 +39,32 @@ app_hold run $R/run.log 150 app=$app out=$R/out size=1024x768 steps=$(printf 'ph
     photos=$P battery=$R/battery backlight=$R/backlight names=A,B remote=$R/remote state=$R/state
 sleep 8
 # sampled for six seconds: during a change next_at is empty for a moment
-python3 - "$R/remote/state.json" <<'PY'
+PYTHONPATH=$R python3 - "$R/remote/state.json" <<'PY'
 import json, sys, time
+from state import state
 end = time.monotonic() + 6; seen = False
 while time.monotonic() < end and not seen:
-    seen = json.load(open(sys.argv[1])).get("next_at") is not None
+    seen = state(sys.argv[1]).get("next_at") is not None
     time.sleep(0.3)
 print("%s B1: on battery at 40 %%: the show runs (a next photo announced)" % ("ok  " if seen else "FAIL"))
 PY
 battery Discharging 4
 sleep 34          # the battery is read every 30 s
-p=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["position"]["index"])' $R/remote/state.json)
+p=$(PYTHONPATH=$R python3 -c 'import sys; from state import state; print(state(sys.argv[1])["position"]["index"])' $R/remote/state.json)
 look "B2: at 4 % on battery: the show stands (no next photo announced), held: battery" 's.get("next_at") is None and s["battery"]["percent"] == 4 and s.get("held") == "battery"'
 sleep 12
 look "B3: twelve seconds later at a five-second interval: the same photo" "s['position']['index'] == $p"
 # a next and a resume from outside at 4 %: nothing moves, no next photo announced
 soon() { awk '{ printf "%.3f", $1 + 20 }' /proc/uptime; }
 hand() { printf '%s' "$1" > "$R/remote/inbox.new" && mv "$R/remote/inbox.new" "$R/remote/inbox.json"; }
-id0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["photo"]["id"])' $R/remote/state.json)
+id0=$(PYTHONPATH=$R python3 -c 'import sys; from state import state; print(state(sys.argv[1])["photo"]["id"])' $R/remote/state.json)
 hand '{"form":3,"for":"b","seq":1,"commands":[]}'; sleep 2.4
 hand '{"form":3,"for":"b","seq":2,"commands":[{"id":"b1","name":"next","by":'$(soon)'},{"id":"b2","name":"resume","by":'$(soon)'}]}'
 sleep 4
-python3 - "$R/remote/state.json" "$id0" <<'PY'
+PYTHONPATH=$R python3 - "$R/remote/state.json" "$id0" <<'PY'
 import json, sys
-s = json.load(open(sys.argv[1]))
+from state import state
+s = state(sys.argv[1])
 ok = s["photo"]["id"] == sys.argv[2] and s.get("next_at") is None and "b1" in s.get("done", [])
 print("%s B5: a next and a resume from outside at 4 %%: the same photo on screen, no next announced  | photo %s | next_at %s | done %s" % ("ok  " if ok else "FAIL", s["photo"]["id"][:8], s.get("next_at"), s.get("done")))
 PY
@@ -76,13 +92,14 @@ sleep 12
 light "B7: started again at 4 %: still low, and the low light was not taken for the brightness asked for" 'raw <= 170 and low is not None and abs(low - 1465 / 2047) < 0.01 and (dim is None or dim < 0)'
 battery Charging 4
 # the battery is read every 30 s: within 45 s the show goes on and the photo changes
-python3 - "$R/remote/state.json" "$id0" <<'PY'
+PYTHONPATH=$R python3 - "$R/remote/state.json" "$id0" <<'PY'
 import json, sys, time
+from state import state
 start = time.monotonic(); end = start + 45
 while time.monotonic() < end:
-    s = json.load(open(sys.argv[1]))
+    s = state(sys.argv[1])
     if s["photo"]["id"] != sys.argv[2]:
-        time.sleep(1.5); h = json.load(open(sys.argv[1])).get("held", "missing")
+        time.sleep(1.5); h = state(sys.argv[1]).get("held", "missing")
         print("%s B4: charging: the show goes on (the next photo after %.0f s), held %r" % ("ok  " if h is None else "FAIL", time.monotonic() - start, h)); break
     time.sleep(0.5)
 else:

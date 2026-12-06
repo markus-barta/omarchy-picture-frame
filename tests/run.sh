@@ -49,7 +49,7 @@ quick     240  14   hold-test.sh @app
 quick     360  18   hide-sync-test.sh @app
 quick     240  8    meters-test.sh @app
 quick     200  9    history-test.sh @app
-quick     420  15   auto-test.sh @app
+quick     480  19   auto-test.sh @app
 quick     180  4    selftest-dry-test.sh @app
 python    180  144  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
