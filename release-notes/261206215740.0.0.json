@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261206215740.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-06T21:57:40Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Responds at once",
+  "headline_de": "Reagiert sofort",
+  "items": [
+    {
+      "pill_en": "Taps count",
+      "pill_de": "Tippen zählt",
+      "benefit_en": "A quick tap on the photo now counts even when the finger slides a few millimetres; until now it then did nothing, and only a second, steadier tap opened the bar. A tap counts where the finger lands.",
+      "benefit_de": "Ein schnelles Antippen des Fotos zählt jetzt auch, wenn der Finger dabei ein paar Millimeter rutscht; bisher blieb es dann ohne Wirkung, und erst ein zweites, ruhigeres Tippen öffnete die Leiste. Ein Tippen zählt dort, wo der Finger aufsetzt.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "No more freezing",
+      "pill_de": "Kein Stocken",
+      "benefit_en": "The battery and the light sensor are read on the side: the bar appears at once instead of up to a second later, and fades no longer stutter once a minute.",
+      "benefit_de": "Akku und Lichtsensor werden nebenher gelesen: Die Leiste erscheint gleich, statt bis zu einer Sekunde später, und Überblendungen stocken nicht mehr einmal in der Minute.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

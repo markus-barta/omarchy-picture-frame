@@ -32,7 +32,11 @@
 //                            item's right edge; the next step straight after
 //   release:<name>           the finger up where it went down; the next
 //                            step straight after
-//   shot:<label>             a picture now, without the wait before it
+//   touch:<name>:<fx>,<fy>:<dx>,<dy>
+//                            a whole touch: down at that share of the item's
+//                            width and height, slid dx, dy px in three moves,
+//                            up there; the next step straight after
+//   shot:<label>            a picture now, without the wait before it
 // more=<file>: further steps, one a line, that the test appends while the
 // app runs (with stop=, the app waits for them after its steps).
 //
@@ -230,6 +234,24 @@ Item {
                 sent = pointer.mouseRelease(item, pressedAt.x, pressedAt.y, Qt.LeftButton, Qt.NoModifier, -1)
             }
             console.log("harness: " + kind + " " + name + " " + (item ? (sent ? "sent" : "NOT sent") : "no such item"))
+            at += 1
+            Qt.callLater(next)
+            return
+        }
+        // "touch:name:fx,fy:dx,dy": a finger down at that share of the item's
+        // width and height, slid dx, dy px in three moves, let go there.
+        if (what.startsWith("touch:")) {
+            const parts = what.split(":"), item = named(parts[1], win.contentItem)
+            const at0 = parts[2].split(",").map(Number), by = parts[3].split(",").map(Number)
+            let sent = false
+            if (item) {
+                const x0 = item.width * at0[0], y0 = item.height * at0[1]
+                sent = pointer.mousePress(item, x0, y0, Qt.LeftButton, Qt.NoModifier, -1)
+                for (let i = 1; i <= 3; i++)
+                    sent = pointer.mouseMove(item, x0 + by[0] * i / 3, y0 + by[1] * i / 3, -1, Qt.LeftButton, Qt.NoModifier) && sent
+                sent = pointer.mouseRelease(item, x0 + by[0], y0 + by[1], Qt.LeftButton, Qt.NoModifier, -1) && sent
+            }
+            console.log("harness: touch " + parts.slice(1).join(":") + " " + (item ? (sent ? "sent" : "NOT sent") : "no such item"))
             at += 1
             Qt.callLater(next)
             return

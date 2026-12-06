@@ -953,6 +953,27 @@ Window {
     }
     function next() { step(1) }
     function previous() { step(-1) }
+    // What a touch on the photo was, from where the finger went down (x0, y0)
+    // to where it let go (x1, y1), on a stage w wide: "next" or "previous"
+    // (a swipe, or a tap on the right or left quarter), "middle" (a tap in the
+    // middle), or "" (nothing). A swipe is a clear move sideways: more than
+    // 48 px, half as much again sideways as up or down. Anything else that
+    // stays within those 48 px is a tap, where it went down: a quick tap on
+    // this screen often slides a few millimetres (measured: up to 40 px), and
+    // a slide just short of a swipe is still meant as something. Only a
+    // longer drag that is no swipe does nothing.
+    function stageGesture(x0, y0, x1, y1, w) {
+        const dx = x1 - x0, dy = y1 - y0
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5)
+            return dx < 0 ? "next" : "previous"
+        if (Math.sqrt(dx * dx + dy * dy) > 48)
+            return ""
+        if (x0 < w * 0.26)
+            return "previous"
+        if (x0 > w * 0.74)
+            return "next"
+        return "middle"
+    }
     // Straight to one photo, as the album overview asks for it.
     function jumpTo(url) {
         const at = order.indexOf(url)
@@ -1253,13 +1274,59 @@ Window {
         request.open("GET", "file://" + path)
         request.send()
     }
+    // A file whose read waits on hardware, read on a worker thread: the
+    // battery's uevent asks its gauge (0.2 to 0.3 s on the tablet), a light
+    // sensor that has gone to sleep takes 0.5 s to answer. Read here, on the
+    // app's own thread, each froze the slideshow that long: a late tap, a
+    // stutter in a fade, the bar a second late. then(text) runs on the app's
+    // thread, with "" where the file could not be read, in the order asked.
+    function readSlow(path, then) {
+        slowAsked += 1
+        slowWaiting[slowAsked] = then
+        const message = { id: slowAsked, path: path }
+        const worker = slowHolder.item
+        if (worker && worker.ready)
+            worker.sendMessage(message)
+        else
+            slowQueued.push(message)
+    }
+    property int slowAsked: 0
+    property var slowWaiting: ({})       // id -> then
+    property var slowQueued: []         // asked before the worker was ready
+    Loader {
+        id: slowHolder
+        sourceComponent: WorkerScript {
+            source: "slow-read.mjs"
+            onReadyChanged: {
+                if (!ready)
+                    return
+                const queued = win.slowQueued
+                win.slowQueued = []
+                for (const message of queued)
+                    sendMessage(message)
+            }
+            onMessage: (answer) => {
+                const then = win.slowWaiting[answer.id]
+                delete win.slowWaiting[answer.id]
+                if (then)
+                    then(answer.text)
+            }
+        }
+    }
+    // The worker goes before the rest as the app quits: one still there when
+    // the QML engine goes hung or crashed the quit about every second time
+    // (seen with the window made by the test harness).
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { slowHolder.active = false }
+    }
 
     // ---- battery ----
 
     function readBattery() {
         if (batteryDir === "")
             return
-        readFile(batteryDir + "/uevent", function(text) {
+        readSlow(batteryDir + "/uevent", function(text) {
             const values = {}
             for (const line of text.split("\n")) {
                 const at = line.indexOf("=")
@@ -1437,10 +1504,10 @@ Window {
             return
         }
         const dir = lightBase + "/iio:device" + n
-        readFile(dir + "/in_illuminance_input", function(text) {
+        readSlow(dir + "/in_illuminance_input", function(text) {
             if (isNaN(parseFloat(text)))
                 return findLight(n + 1, found, search)
-            readFile(dir + "/uevent", function(info) {
+            readSlow(dir + "/uevent", function(info) {
                 const at = (info.match(/^OF_FULLNAME=.*@([0-9a-fA-F]+)\s*$/m) || [])[1]
                 findLight(n + 1, found.concat([{ dir: dir, at: at ? "0x" + at.toUpperCase() : "" }]), search)
             })
@@ -1466,7 +1533,7 @@ Window {
             noteReading("light", [Date.now(), lightLux])
             return
         }
-        readFile(sensors[i].dir + "/in_illuminance_input", function(text) {
+        readSlow(sensors[i].dir + "/in_illuminance_input", function(text) {
             readLux(sensors, i + 1, values.concat([parseFloat(text)]), read)
         })
     }
@@ -1494,9 +1561,9 @@ Window {
                 delete left[dir]
                 lightAsking = left
             }
-            readFile(dir + "/in_illuminance_input", function(lux) {
-                readFile(dir + "/in_illuminance_both_raw", function(both) {
-                    readFile(dir + "/in_illuminance_ir_raw", function(ir) {
+            readSlow(dir + "/in_illuminance_input", function(lux) {
+                readSlow(dir + "/in_illuminance_both_raw", function(both) {
+                    readSlow(dir + "/in_illuminance_ir_raw", function(ir) {
                         done()
                         if (opening !== lightOpening)
                             return
@@ -3027,25 +3094,25 @@ Window {
         }
 
         MouseArea {
+            objectName: "stageTouch"
             anchors.fill: parent
             property real startX: 0
             property real startY: 0
+            // For the tests: what is open, and where in the play order the
+            // photo on screen is (1 to of).
+            readonly property var look: ({ osd: win.osd, at: win.pos + 1, of: win.order.length })
             onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
             onReleased: (mouse) => {
                 if (win.osd === "settings" || win.osd === "motion" || win.osd === "choice" || win.osd === "versions" || win.osd === "hidden" || win.osd === "history") {
                     win.open("")
                     return
                 }
-                const dx = mouse.x - startX, dy = mouse.y - startY
-                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-                    if (dx < 0) win.next(); else win.previous()
-                    return
-                }
-                if (Math.abs(dx) > 14 || Math.abs(dy) > 14)
+                const gesture = win.stageGesture(startX, startY, mouse.x, mouse.y, width)
+                if (gesture === "")
                     return
                 if (win.order.length === 0) win.open(win.osd === "" ? "settings" : "")
-                else if (mouse.x < width * 0.26) win.previous()
-                else if (mouse.x > width * 0.74) win.next()
+                else if (gesture === "previous") win.previous()
+                else if (gesture === "next") win.next()
                 else win.open(win.osd === "bar" ? "" : "bar")
             }
         }

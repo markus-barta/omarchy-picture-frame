@@ -1,5 +1,23 @@
 [
   {
+    "version": "261206215740.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "6. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Reagiert sofort",
+    "intro": "",
+    "items": [
+      {
+        "label": "Tippen zählt",
+        "text": "Ein schnelles Antippen des Fotos zählt jetzt auch, wenn der Finger dabei ein paar Millimeter rutscht; bisher blieb es dann ohne Wirkung, und erst ein zweites, ruhigeres Tippen öffnete die Leiste. Ein Tippen zählt dort, wo der Finger aufsetzt."
+      },
+      {
+        "label": "Kein Stocken",
+        "text": "Akku und Lichtsensor werden nebenher gelesen: Die Leiste erscheint gleich, statt bis zu einer Sekunde später, und Überblendungen stocken nicht mehr einmal in der Minute."
+      }
+    ]
+  },
+  {
     "version": "261206151349.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",
