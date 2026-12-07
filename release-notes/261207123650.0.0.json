@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207123650.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T12:36:50Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Always ends",
+  "headline_de": "Endet immer",
+  "items": [
+    {
+      "pill_en": "Always ends",
+      "pill_de": "Endet immer",
+      "benefit_en": "If the frame ends right after it starts, it now still comes to a clean end and allows sleep, instead of waiting for its stay-awake check to stop on its own.",
+      "benefit_de": "Endet der Rahmen gleich nach dem Start, kommt er jetzt trotzdem sauber zum Ende und gibt das Einschlafen frei, statt darauf zu warten, dass seine Wach-Prüfung von selbst aufhört.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

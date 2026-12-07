@@ -1,5 +1,19 @@
 [
   {
+    "version": "261207123650.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Endet immer",
+    "intro": "",
+    "items": [
+      {
+        "label": "Endet immer",
+        "text": "Endet der Rahmen gleich nach dem Start, kommt er jetzt trotzdem sauber zum Ende und gibt das Einschlafen frei, statt darauf zu warten, dass seine Wach-Prüfung von selbst aufhört."
+      }
+    ]
+  },
+  {
     "version": "261207122508.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",

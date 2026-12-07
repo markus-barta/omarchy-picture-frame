@@ -59,7 +59,7 @@ python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
 python    120  48   selftest-test.py @app/frame-selftest.py
 python    30   9    shell-awake-test.sh @app/shell-awake
-python    90   6    launcher-awake-test.sh @app
+python    90   7    launcher-awake-test.sh @app
 pictures  300  6    sheet-pictures.sh @app @before
 tablet    600  11   sandbox-test.sh @app
 PLAN
