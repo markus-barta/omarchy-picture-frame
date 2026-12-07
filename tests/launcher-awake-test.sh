@@ -8,9 +8,13 @@
 # (OPS ticket; T1 to T35, N1, U0). One case (T0) goes through `picture-frame
 # run`. HOME and the XDG folders are the test's own, the stand-ins come first
 # on the PATH: the real shell and the real backlight are never touched.
-# Every stand-in process writes "<pid> <starttime>"; leftovers are looked for
-# before the clean-up, and the clean-up opens a pidfd, checks the start time,
-# and only then signals through that same pidfd. Linux only (pidfd).
+# Every process of a case carries T_CASE=<its folder> in its environment
+# (handed down to whatever it starts): leftovers are found by scanning /proc
+# for it, before the clean-up, whether or not a process wrote itself down.
+# Stand-ins also write "<pid> <starttime> <tag>" (app, helper, desc) for the
+# checks that follow one process. Every signal the test sends goes through a
+# pidfd opened first, after the start time read through it still matches;
+# never by a bare number. Linux only (pidfd).
 # usage: launcher-awake-test.sh <app folder>
 # CASES="T1 T5 …" runs only those cases (the guard-removal sweep uses it).
 app=$(cd "${1:?usage: launcher-awake-test.sh <app folder>}" && pwd) || exit 1
@@ -20,19 +24,19 @@ B="$T/bin"; mkdir -p "$B"
 SLEEP=$(PATH=/usr/bin:/bin command -v sleep) || { echo "FAIL no sleep"; exit 1; }
 
 # rec: the identity of the process that runs it, for leftovers and the clean-up
-REC='rec() { local line rest; read -r line < /proc/$$/stat; rest=${line##*) }; set -- $rest; echo "$$ ${20}" >> "$T_IDS"; }'
+REC='rec() { local line rest; read -r line < /proc/$$/stat; rest=${line##*) }; set -- $rest; echo "$$ ${20} ${TAG:-x}" >> "$T_IDS"; }'
 
 cat > "$B/qml6" <<STUB
 #!/bin/bash
 $REC
-rec
+TAG=app rec
 echo "app start \$EPOCHREALTIME \$*" >> "\$T_CALLS"
 if [ -n "\$T_APP_IGNORE_TERM" ]; then trap '' TERM; echo "app ignoring TERM" >> "\$T_CALLS"; exec $SLEEP 600; fi
 s=
 trap 'echo "app got TERM \$EPOCHREALTIME" >> "\$T_CALLS"; [ -n "\$s" ] && kill "\$s" 2>/dev/null; exit 0' TERM
 echo "app ready" >> "\$T_CALLS"
 if [ -n "\$T_APP_QUICK" ]; then echo "app exit \$EPOCHREALTIME" >> "\$T_CALLS"; exit "\${T_APP_CODE:-0}"; fi
-$SLEEP "\${T_APP_LIFE:-600}" & s=\$!
+bash -c '$REC; TAG=app-sleep rec; exec $SLEEP "\$0"' "\${T_APP_LIFE:-600}" & s=\$!
 wait "\$s"; s=
 echo "app exit \$EPOCHREALTIME" >> "\$T_CALLS"
 [ -n "\$T_APP_SEGV" ] && kill -SEGV \$\$
@@ -53,8 +57,9 @@ apply() {
     echo "write \$1 \$EPOCHREALTIME" >> "\$T_CALLS"
 }
 if [ "\$1" = __writer ]; then
-    rec; $SLEEP "\$3"; apply "\$2"; exit 0
+    TAG=writer rec; $SLEEP "\$3"; apply "\$2"; exit 0
 fi
+TAG=qs rec
 queue() {
     local delay; delay=\$(cat "\$Sh/delay" 2>/dev/null || echo 0)
     if [ "\$delay" = 0 ]; then apply "\$1"; return; fi
@@ -82,61 +87,92 @@ STUB
 cat > "$B/helper" <<STUB
 #!/bin/bash
 $REC
-rec
+TAG=helper rec
 mode=\$1
 behaviour=\$(cat "\$T_HELPERDIR/\$mode" 2>/dev/null || echo real)
-descendant() { bash -c '$REC; rec; exec $SLEEP 600' & }
+descendant() { bash -c '$REC; TAG=desc rec; exec $SLEEP 600' & }
 case \$behaviour in
 real) exec "\$T_REAL_HELPER" "\$@" ;;
 stall) descendant; echo "helper \$mode stall \$EPOCHREALTIME" >> "\$T_CALLS"; exec $SLEEP 600 ;;
 quick) descendant; echo "helper \$mode quick \$EPOCHREALTIME" >> "\$T_CALLS"; $SLEEP 0.2; exit 0 ;;
 esac
 STUB
-chmod +x "$B/qml6" "$B/qs" "$B/helper"
+# The old fallback must never be used any more: the stand-in only writes down a call.
+cat > "$B/omarchy-toggle-idle" <<'STUB'
+#!/bin/sh
+echo "toggle $*" >> "$T_CALLS"
+exit 1
+STUB
+chmod +x "$B/qml6" "$B/qs" "$B/helper" "$B/omarchy-toggle-idle"
 
-# The identity tools: alive <pid> <start> (running, not a zombie), and the
-# clean-up in the note's order: pidfd, then the start time, then the signal.
+# The identity tools (ids.py):
+#   left <case folder>        processes carrying T_CASE=<that folder>, zombies aside
+#   alive <ids file> <tag>    how many written-down processes with that tag still run
+#   signal <pid> <start> <SIG>  through a pidfd, only if the start time still matches
+#   clean <test folder>       KILL every process whose T_CASE lies in the test folder
+#                             (pidfd first, then the start time, then the signal)
 cat > "$T/ids.py" <<'PY'
 import os, signal, sys
 def stat(pid):
     with open("/proc/%s/stat" % pid) as handle:
         fields = handle.read().rsplit(")", 1)[1].split()
     return fields[0], fields[19]
-mode, files = sys.argv[1], sys.argv[2:]
-left = []
-for name in files:
+def case_of(pid):
     try:
-        lines = open(name).read().split("\n")
+        with open("/proc/%s/environ" % pid, "rb") as handle:
+            for item in handle.read().split(b"\0"):
+                if item.startswith(b"T_CASE="):
+                    return item[7:].decode(errors="replace")
     except OSError:
-        continue
-    for line in lines:
-        if not line.strip():
-            continue
-        pid, start = line.split()
-        if mode == "left":
+        pass
+    return None
+def scan(match):
+    for pid in os.listdir("/proc"):
+        if pid.isdigit() and int(pid) != os.getpid():
+            case = case_of(pid)
+            if case is not None and match(case):
+                try:
+                    state, start = stat(pid)
+                except (OSError, IndexError):
+                    continue
+                yield pid, state, start
+def through_pidfd(pid, start, sig):
+    try:
+        fd = os.pidfd_open(int(pid))
+    except OSError:
+        return False
+    try:
+        if stat(pid)[1] != start:
+            return False
+        signal.pidfd_send_signal(fd, sig)
+        return True
+    except (OSError, IndexError):
+        return False
+    finally:
+        os.close(fd)
+mode = sys.argv[1]
+if mode == "left":
+    left = [pid for pid, state, start in scan(lambda case: case == sys.argv[2]) if state != "Z"]
+    print(" ".join(left))
+    sys.exit(1 if left else 0)
+if mode == "alive":
+    count = 0
+    for line in open(sys.argv[2]).read().split("\n"):
+        parts = line.split()
+        if len(parts) == 3 and parts[2] == sys.argv[3]:
             try:
-                state, now = stat(pid)
+                state, start = stat(parts[0])
             except (OSError, IndexError):
                 continue
-            if now == start and state != "Z":
-                left.append(pid)
-        else:  # clean
-            try:
-                fd = os.pidfd_open(int(pid))
-            except OSError:
-                continue
-            try:
-                state, now = stat(pid)
-                if now == start:
-                    signal.pidfd_send_signal(fd, signal.SIGKILL)
-            except (OSError, IndexError):
-                pass
-            finally:
-                os.close(fd)
-if mode == "left" and left:
-    print(" ".join(left)); sys.exit(1)
+            count += start == parts[1] and state != "Z"
+    print(count)
+if mode == "signal":
+    sys.exit(0 if through_pidfd(sys.argv[2], sys.argv[3], getattr(signal, "SIG" + sys.argv[4])) else 1)
+if mode == "clean":
+    for pid, state, start in list(scan(lambda case: case.startswith(sys.argv[2] + "/"))):
+        through_pidfd(pid, start, signal.SIGKILL)
 PY
-cleanup() { python3 "$T/ids.py" clean "$T"/*/ids 2>/dev/null; }
+cleanup() { python3 "$T/ids.py" clean "$T" 2>/dev/null; }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
@@ -156,7 +192,7 @@ begin() {
 }
 # launch: the supervisor in the background, the app being the qml6 stand-in
 launch() {
-    env -i HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" \
+    env -i T_CASE="$C" HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" \
         XDG_RUNTIME_DIR="$C/run" T_CALLS="$C/calls" T_IDS="$C/ids" T_SHELLDIR="$C/shell" T_HELPERDIR="$C/helper" \
         T_REAL_HELPER="$app/shell-awake" FRAME_AWAKE_HELPER="$helper" FRAME_VERIFY_AT="$verify_at" \
         FRAME_TERM_GRACE="$grace" FRAME_HOLD_DEADLINE="$hold_dl" FRAME_VERIFY_DEADLINE="$verify_dl" \
@@ -165,12 +201,14 @@ launch() {
         -- "$B/qml6" "photos=$C/photos" > "$C/out" 2> "$C/err" &
     pid=$!
     t0=$(now)
-    local line rest; read -r line < /proc/$pid/stat; rest=${line##*) }; set -- $rest; echo "$pid ${20}" >> "$C/ids"
+    local line rest; read -r line < /proc/$pid/stat; rest=${line##*) }; set -- $rest; pid_start=${20}
 }
-term() { kill -TERM "$pid"; t_term=$(now); }
+# send <SIG>: to the supervisor, through a pidfd (ids.py signal)
+send() { python3 "$T/ids.py" signal "$pid" "$pid_start" "$1"; }
+term() { send TERM; t_term=$(now); }
 # finish <seconds>: waits for the supervisor to end; ended=yes|no, code, t_end
 finish() {
-    if until_or "$1" 'gone $pid'; then ended=yes; else ended=no; kill -KILL "$pid" 2>/dev/null; fi
+    if until_or "$1" 'gone $pid'; then ended=yes; else ended=no; send KILL; fi
     t_end=$(now)
     wait "$pid"; code=$?
 }
@@ -179,7 +217,8 @@ count() { grep -c -F -- "$1" "$C/calls"; }
 first() { grep -F -- "$1" "$C/calls" | head -1 | awk '{ print $NF }'; }
 marked() { [ -f "$C/home/.local/state/omarchy/indicators/stay-awake" ]; }
 state() { cat "$C/shell/state"; }
-none_left() { python3 "$T/ids.py" left "$C/ids" > "$C/left"; }
+none_left() { python3 "$T/ids.py" left "$C" > "$C/left"; }
+alive() { python3 "$T/ids.py" alive "$C/ids" "$1"; }
 started() { [ "$(count 'app start')" -ge 1 ]; }
 check() {
     if eval "$2"; then echo "ok   $1"
@@ -195,7 +234,7 @@ want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
 if want T1; then
 begin T1; app_env=(T_APP_LIFE=1.5); launch; finish 10
 check "T1: quit on purpose: held, then idle allowed through the shell; state false, mark removed, exit 0, nothing left" \
-      '[ $ended = yes ] && [ $code = 0 ] && [ $(count "qs disable") = 1 ] && [ $(count "qs enable") = 1 ] && [ "$(state)" = false ] && ! marked && none_left'
+      '[ $ended = yes ] && [ $code = 0 ] && [ $(count "qs disable") = 1 ] && [ $(count "qs enable") = 1 ] && [ "$(state)" = false ] && ! marked && [ $(count "toggle") = 0 ] && none_left'
 
 fi
 if want T2a; then
@@ -218,41 +257,44 @@ check "T3: TERM while waiting: the app gets TERM through its pidfd and is reaped
 fi
 if want T5; then
 begin T5; with_ready; app_env=(T_APP_IGNORE_TERM=1); launch; ready; until_or 5 '[ $(count "app ignoring TERM") = 1 ]'; term
-"$SLEEP" 2.5; still=$(python3 "$T/ids.py" left "$C/ids" | wc -w)
+"$SLEEP" 2.5; still=$(alive app)
 finish 6
 check "T5: the app ignores TERM: still there 2.5 s after it, KILLed by 4 s (grace 3 s); exit 0" \
-      '[ "$still" -ge 2 ] && [ $ended = yes ] && [ $code = 0 ] && within $t_term $t_end 4 && at_least $t_term $t_end 2.9 && none_left'
+      '[ "$still" = 1 ] && [ $ended = yes ] && [ $code = 0 ] && within $t_term $t_end 4 && at_least $t_term $t_end 2.9 && none_left'
 
 fi
 if want T6; then
 begin T6; with_ready; app_env=(T_APP_IGNORE_TERM=1); launch; ready; until_or 5 '[ $(count "app ignoring TERM") = 1 ]'; term; t_first=$t_term
-"$SLEEP" 2.5; kill -TERM "$pid"
+"$SLEEP" 2.5; send TERM
 finish 8
 check "T6: a second TERM at 2.5 s: KILL still by 4 s after the first TERM (the grace is not restarted)" \
       '[ $ended = yes ] && [ $code = 0 ] && within $t_first $t_end 4 && none_left'
 
 fi
 if want T7; then
-begin T7; echo stall > "$C/helper/hold"; hold_dl=3; with_ready; launch
-"$SLEEP" 2.5; alive_25=$(python3 "$T/ids.py" left "$C/ids" | wc -w)
+begin T7; echo stall > "$C/helper/hold"; hold_dl=3; verify_at="1"; with_ready; launch
+"$SLEEP" 2.5; helper_25=$(alive helper); desc_25=$(alive desc)
 ready; t_ready=$(now)
-check "T7: a stalling hold helper (with a descendant) runs until its deadline (3 s), then its whole group is KILLed; the app starts, no file write" \
-      '[ "$alive_25" -ge 3 ] && started && within $t0 $t_ready 4.5 && ! marked && [ $(python3 "$T/ids.py" left "$C/ids" | wc -w) -le 2 ]'
+until_or 10 '[ $(count "helper hold stall") -ge 2 ]'; "$SLEEP" 3.5
+# (the verification at 1 s is due as the app starts, the hold having taken 3 s;
+# no helper and no descendant of either group alive after the second deadline)
+check "T7: a stalling hold helper (with a descendant) runs until its deadline (3 s), then its whole group is KILLed; the app starts; the due verification fails and its repair hold is KILLed too; no file write" \
+      '[ "$helper_25" = 1 ] && [ "$desc_25" = 1 ] && started && within $t0 $t_ready 4.5 && [ $(count "helper hold stall") = 2 ] && [ $(alive helper) = 0 ] && [ $(alive desc) = 0 ] && ! marked && [ $(count "app got TERM") = 0 ]'
 term; finish 6
 
 fi
 if want T8; then
 begin T8; echo stall > "$C/helper/allow"; allow_dl=3; app_env=(T_APP_LIFE=1); launch
 until_or 5 '[ $(count "helper allow stall") = 1 ]'; t_allow=$(first "helper allow stall")
-"$SLEEP" 2.3; alive_allow=$(python3 "$T/ids.py" left "$C/ids" | wc -w)
+"$SLEEP" 2.3; helper_allow=$(alive helper); desc_allow=$(alive desc)
 finish 8
 check "T8: a stalling allow helper at a quit is KILLed at its deadline (3 s): mark kept, stderr says so, exit 0, nothing left" \
-      '[ "$alive_allow" -ge 3 ] && [ $ended = yes ] && [ $code = 0 ] && within $t_allow $t_end 4 && marked && grep -q "allow failed" "$C/err" && none_left'
+      '[ "$helper_allow" = 1 ] && [ "$desc_allow" = 1 ] && [ $ended = yes ] && [ $code = 0 ] && within $t_allow $t_end 4 && marked && grep -q "allow failed" "$C/err" && none_left'
 
 fi
 if want T9a; then
 begin T9a; : > "$C/shell/absent"; with_ready; launch; ready
-check "T9a: no shell running at the start: the frame creates the mark file itself" 'marked && started'
+check "T9a: no shell running at the start: the frame creates the mark file itself (not through the old fallback)" 'marked && started && [ $(count "toggle") = 0 ]'
 term; finish 6
 
 fi
@@ -261,7 +303,7 @@ begin T9b; app_env=(T_APP_LIFE=2); launch
 until_or 5 'marked'; : > "$C/shell/absent"
 finish 8
 check "T9b: no shell running at a quit on purpose: the frame removes the mark file itself; exit 0" \
-      '[ $code = 0 ] && ! marked && [ $(count "qs enable") = 1 ] && none_left'
+      '[ $code = 0 ] && ! marked && [ $(count "qs enable") = 1 ] && [ $(count "toggle") = 0 ] && none_left'
 
 fi
 if want T11; then
@@ -272,7 +314,7 @@ check "T11: the app ends before its pidfd is taken (a zombie then): ended by its
 fi
 if want T12; then
 begin T12; echo x > "$C/state/picture-frame/night"
-env -i HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" T_CALLS="$C/calls" \
+env -i T_CASE="$C" HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" T_CALLS="$C/calls" \
     T_IDS="$C/ids" T_SHELLDIR="$C/shell" T_HELPERDIR="$C/helper" T_REAL_HELPER="$app/shell-awake" FRAME_AWAKE_HELPER="$B/helper" \
     python3 "$app/frame-supervise.py" --backlight "" --settings "$C/none" -- "$C/no-such-app" > "$C/out" 2> "$C/err"
 code=$?; ended=yes
@@ -304,7 +346,7 @@ fi
 if want T16; then
 begin T16; echo quick > "$C/helper/hold"; with_ready; launch; ready; "$SLEEP" 0.3
 check "T16: a hold helper that ends at once leaving a descendant: the descendant is gone (its group KILLed on every exit)" \
-      '[ $(count "helper hold quick") = 1 ] && [ $(python3 "$T/ids.py" left "$C/ids" | wc -w) -le 2 ]'
+      '[ $(count "helper hold quick") = 1 ] && [ $(alive helper) = 0 ] && [ $(alive desc) = 0 ]'
 term; finish 6
 
 fi
@@ -329,14 +371,14 @@ fi
 if want T17d; then
 begin T17d; echo stall > "$C/helper/hold"; hooks=(FRAME_TEST_FAIL=helper-after-H1f); with_ready; launch; ready; "$SLEEP" 0.3
 check "T17d: injected failure after the helper's pidfd: helper and descendant gone, the app runs on" \
-      'started && [ $(count "app got TERM") = 0 ] && [ $(python3 "$T/ids.py" left "$C/ids" | wc -w) -le 2 ]'
+      'started && [ $(count "app got TERM") = 0 ] && [ $(alive helper) = 0 ] && [ $(alive desc) = 0 ]'
 term; finish 6
 
 fi
 if want T17e; then
 begin T17e; echo stall > "$C/helper/hold"; hooks=(FRAME_TEST_FAIL=helper-pidfd); with_ready; launch; ready; "$SLEEP" 0.3
 check "T17e: injected failure at the helper's pidfd: helper and descendant gone, the app runs on" \
-      'started && [ $(python3 "$T/ids.py" left "$C/ids" | wc -w) -le 2 ]'
+      'started && [ $(alive helper) = 0 ] && [ $(alive desc) = 0 ]'
 term; finish 6
 
 fi
@@ -381,7 +423,7 @@ check "T23: a stop during a slow hold: the hold completes, the app never starts 
 fi
 if want T24; then
 begin T24; echo 1 > "$C/shell/delay"; mkdir -p "$C/home/.local/state/omarchy/indicators"; : > "$C/home/.local/state/omarchy/indicators/stay-awake"
-HOME="$C/home" T_CALLS="$C/calls" T_IDS="$C/ids" T_SHELLDIR="$C/shell" "$B/qs" -p x ipc call idle enable > /dev/null
+env T_CASE="$C" HOME="$C/home" T_CALLS="$C/calls" T_IDS="$C/ids" T_SHELLDIR="$C/shell" "$B/qs" -p x ipc call idle enable > /dev/null
 : > "$C/shell/fail-create-once"; verify_at="2,30"; with_ready; launch; ready; "$SLEEP" 4.5
 check "T24: an older mark confirmed too early (its removal still queued, the hold's write failing once): the verification at 2 s holds again; mark there, shell awake" \
       'marked && [ "$(state)" = true ] && [ $(count "qs disable") = 2 ] && [ $(count "write create failed") = 1 ]'
@@ -425,9 +467,9 @@ check "T30: the app ends during a failing verification: no repair hold starts at
 
 fi
 if want T31a; then
-begin T31a; helper="$C/no-such-helper"; with_ready; launch; ready
-check "T31a: the helper cannot be started at the hold: the app still starts, stderr says so" \
-      'started && grep -q "could not be started" "$C/err"'
+begin T31a; helper="$C/no-such-helper"; verify_at="1"; with_ready; launch; ready; "$SLEEP" 1.5
+check "T31a: the helper cannot be started at the hold, nor for the verification and its repair: the app still starts and runs on, stderr says so for each" \
+      'started && [ $(count "app got TERM") = 0 ] && grep -q "hold: the helper could not be started" "$C/err" && grep -q "verify: the helper could not be started" "$C/err" && [ $(grep -c "hold: the helper could not be started" "$C/err") = 2 ]'
 term; finish 6
 
 fi
@@ -467,6 +509,10 @@ if want N1c; then
 begin N1c; nightfold; mkdir -p "$C/config/picture-frame/frame.conf"; app_env=(T_APP_LIFE=1); launch; finish 8
 check "N1c: settings that cannot be read: a quit still finishes and allows idle" '[ $code = 0 ] && [ $(count "qs enable") = 1 ]'
 fi
+if want N1c2; then
+begin N1c2; nightfold; mkdir -p "$C/config/picture-frame/frame.conf"; with_ready; launch; ready; term; finish 6
+check "N1c2: settings that cannot be read: a stop still finishes, the night marker emptied" '[ $ended = yes ] && [ $code = 0 ] && [ ! -s "$C/state/picture-frame/night" ]'
+fi
 if want N1d; then
 begin N1d; nightfold; printf '[General]\nnightBlackAt=0.3\n' > "$C/config/picture-frame/frame.conf"; with_ready; launch; ready; term; finish 6
 check "N1d: nightBlackAt 0.3: brightness to the floor, 55 %" '[ "$(cat "$C/bl/brightness")" = 550 ]'
@@ -475,11 +521,11 @@ fi
 # the launcher's run mode execs the supervisor
 if want T0; then
 begin T0; with_ready
-env -i HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" XDG_RUNTIME_DIR="$C/run" \
+env -i T_CASE="$C" HOME="$C/home" PATH="$B:/usr/bin:/bin" XDG_STATE_HOME="$C/state" XDG_CONFIG_HOME="$C/config" XDG_RUNTIME_DIR="$C/run" \
     T_CALLS="$C/calls" T_IDS="$C/ids" T_SHELLDIR="$C/shell" T_HELPERDIR="$C/helper" T_REAL_HELPER="$app/shell-awake" \
     FRAME_AWAKE_HELPER="$B/helper" FRAME_VERIFY_AT="100,200" FRAME_TERM_GRACE=3 FRAME_TEST_READY="$C/ready" \
     "$app/picture-frame" run > "$C/out" 2> "$C/err" &
-pid=$!; read -r line < /proc/$pid/stat; rest=${line##*) }; set -- $rest; echo "$pid ${20}" >> "$C/ids"
+pid=$!; read -r line < /proc/$pid/stat; rest=${line##*) }; set -- $rest; pid_start=${20}
 ready; comm=$(cat /proc/$pid/comm 2>/dev/null); term; finish 6
 check "T0: picture-frame run execs the supervisor (same process), which starts the app with its arguments and stops it on TERM" \
       '[ "$comm" = python3 ] && grep -q "app start .*photos=" "$C/calls" && [ $code = 0 ] && [ $(count "app got TERM") = 1 ] && none_left'
@@ -490,4 +536,17 @@ if want U0; then
 unit="$app/units/picture-frame.service"
 check "U0: the shipped unit stops with KillMode=mixed and TimeoutStopSec=90" \
       'grep -qx "KillMode=mixed" "$unit" && grep -qx "TimeoutStopSec=90" "$unit"'
+fi
+
+# the harness itself: the leftover scan finds a process that wrote nothing
+# down (only its environment carries the case), and the signal path ends it
+if want Z1; then
+begin Z1
+env T_CASE="$C" "$SLEEP" 30 &
+z=$!; "$SLEEP" 0.2
+read -r line < /proc/$z/stat; rest=${line##*) }; set -- $rest; z_start=${20}
+if none_left; then seen_left=no; else seen_left=yes; fi
+python3 "$T/ids.py" signal "$z" "$z_start" KILL; wait "$z" 2>/dev/null
+check "Z1: the leftover scan sees a process that wrote nothing down, and the pidfd signal ends it" \
+      '[ $seen_left = yes ] && none_left'
 fi

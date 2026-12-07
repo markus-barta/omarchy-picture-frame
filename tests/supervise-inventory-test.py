@@ -190,18 +190,22 @@ stop_calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
               and isinstance(node.func, ast.Name) and node.func.id == "stop_app"]
 
 
-def guarded_by_run(node):
-    while node in parents:
-        node = parents[node]
-        if isinstance(node, ast.If) and "RUN" in ast.unparse(node.test):
-            return True
-        if isinstance(node, ast.If) and ast.unparse(node.test) == "stopping":
-            return True
-    return False
-
-
-check("stop_app is called only where the app is unreaped (the stop after RUN, or the RUN exception path)",
-      len(stop_calls) == 2 and all(guarded_by_run(node) and function_of(node) == "main" for node in stop_calls),
-      repr([(node.lineno, function_of(node)) for node in stop_calls]))
+# The two places the app may be stopped, both while it is unreaped:
+#  - the `if stopping:` that directly follows the RUN loop (`while True:` with P3 in it), before f's P7;
+#  - the `if phase == "RUN" ...` inside main's except handler.
+main_fn = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "main")
+run_loop = next(node for node in ast.walk(main_fn) if isinstance(node, ast.While) and inside(by_label["P3"][0], [node]))
+block = parents[run_loop].body
+after = block[block.index(run_loop) + 1] if block.index(run_loop) + 1 < len(block) else None
+f_wait = next(node for node in by_label["P7"] if function_of(node) == "main")
+first_ok = (isinstance(after, ast.If) and ast.unparse(after.test) == "stopping"
+            and any(inside(call, after.body) for call in stop_calls) and after.lineno < f_wait.lineno)
+handlers = [node for node in ast.walk(main_fn) if isinstance(node, ast.ExceptHandler)]
+second_ok = any(isinstance(node, ast.If) and ast.unparse(node.test).startswith("phase == 'RUN'")
+                and any(inside(call, node.body) for call in stop_calls)
+                for handler in handlers for node in ast.walk(handler))
+check("stop_app is called only where the app is unreaped: right after the RUN loop (before f's P7) and in the RUN branch of the exception path",
+      len(stop_calls) == 2 and first_ok and second_ok,
+      "calls %r, after-loop %s, except %s" % ([node.lineno for node in stop_calls], first_ok, second_ok))
 
 sys.exit(1 if fails else 0)

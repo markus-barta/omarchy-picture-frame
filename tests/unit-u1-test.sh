@@ -69,9 +69,13 @@ systemctl --user daemon-reload
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | calls: $(tr '\n' ';' < "$T/calls" 2>/dev/null) state: $(systemctl --user is-active "$name.service")"; fi; }
 until_or() { local end=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -ge $end ] && return 1; "$SLEEP" 0.1; done; }
 count() { grep -c -F -- "$1" "$T/calls" 2>/dev/null; }
+# the unit's cgroup, as seen while it runs; empty_cgroup: no process left in it
+# (cgroup.procs reads as size 0 even with processes in it: read what it holds)
+cgroup=
+seen_cgroup() { cgroup=$(systemctl --user show -p ControlGroup --value "$name.service"); [ -n "$cgroup" ]; }
 empty_cgroup() {
-    local cg; cg=$(systemctl --user show -p ControlGroup --value "$name.service")
-    [ -z "$cg" ] || [ ! -s "/sys/fs/cgroup$cg/cgroup.procs" ]
+    [ -n "$cgroup" ] || return 1
+    [ ! -e "/sys/fs/cgroup$cgroup/cgroup.procs" ] || [ -z "$(cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2>/dev/null)" ]
 }
 
 : > "$T/calls"
@@ -81,6 +85,7 @@ check "U1-: the test unit carries the shipped stop settings" \
 : > "$T/calls"
 systemctl --user start "$name.service"
 until_or 10 '[ "$(count "app ready")" = 1 ]'
+seen_cgroup
 systemctl --user stop "$name.service"
 check "U1a: a stop while the app runs: the app gets TERM and ends, the unit is inactive, its cgroup empty" \
       '[ "$(count "app got TERM")" = 1 ] && [ "$(systemctl --user is-active "$name.service")" = inactive ] && empty_cgroup'
@@ -88,6 +93,7 @@ check "U1a: a stop while the app runs: the app gets TERM and ends, the unit is i
 : > "$T/calls"; : > "$T/slow-hold"
 systemctl --user start "$name.service"
 until_or 10 '[ "$(count "helper hold start")" = 1 ]'
+seen_cgroup
 systemctl --user stop "$name.service"
 check "U1b: a stop during a slow hold: the hold runs to its end, the app never starts, inactive, cgroup empty" \
       '[ "$(count "helper hold done")" = 1 ] && [ "$(count "app start")" = 0 ] && [ "$(systemctl --user is-active "$name.service")" = inactive ] && empty_cgroup'

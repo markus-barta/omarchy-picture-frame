@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207162912.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T16:29:12Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Checked more closely",
+  "headline_de": "Gründlicher geprüft",
+  "items": [
+    {
+      "pill_en": "Checked more closely",
+      "pill_de": "Gründlicher geprüft",
+      "benefit_en": "The tests for staying awake now find every process left behind, also one that did not report itself, send their signals only through a handle that cannot reach another process, and check under the real systemd that nothing is really left after a stop. Nothing changes in the frame itself.",
+      "benefit_de": "Die Tests für das Wachbleiben finden jetzt jeden übrig gebliebenen Prozess, auch einen, der sich nicht selbst gemeldet hat, schicken ihre Signale nur noch über einen Griff, der keinen fremden Prozess treffen kann, und prüfen unter dem echten systemd, dass nach einem Stopp wirklich nichts übrig bleibt. Am Rahmen selbst ändert sich nichts.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
