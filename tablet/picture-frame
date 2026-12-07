@@ -65,8 +65,26 @@ if command -v omarchy-toggle-idle >/dev/null 2>&1 && [ ! -f "$mark" ]; then
     omarchy-toggle-idle stay-awake >/dev/null 2>&1 && restore=1
 fi
 allow_idle() {
-    [ "$restore" = 1 ] && omarchy-toggle-idle allow-idle >/dev/null 2>&1
+    # Through the shell when it answers, so that a "stay awake" it is still
+    # writing comes first; else the mark is taken away by hand.
+    if [ "$restore" = 1 ]; then
+        "$app/shell-awake" allow || omarchy-toggle-idle allow-idle >/dev/null 2>&1
+    fi
     restore=0
+}
+# The shell can lose the mark (shell-awake says how). A checker asks it soon
+# after the start and then every two minutes, well inside the five minutes
+# the shell waits before it locks; it runs in a process group of its own, so
+# that ending it ends whatever it is doing.
+checker=
+check_awake() {
+    setsid sh -c 'sleep "$1"; while :; do "$0/shell-awake" check; sleep "$2"; done' \
+        "$app" "${FRAME_AWAKE_FIRST:-3}" "${FRAME_AWAKE_EVERY:-120}" &
+    checker=$!
+}
+stop_checker() {
+    [ -n "$checker" ] && kill -TERM -- "-$checker" 2>/dev/null
+    checker=
 }
 
 # On a GPU desktop Qt Quick apps draw on the GPU, as Omarchy's own launcher has it.
@@ -104,7 +122,7 @@ NIGHT
 }
 
 child=
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; night_over; allow_idle; exit 0' TERM INT
+trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; stop_checker; night_over; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -130,11 +148,10 @@ fi
 
 QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
 child=$!
-# The shell may have missed the mark, taken away by the frame before this one
-# and set again here within a moment (shell-awake says how): ask it twice.
-( for pause in 3 30; do sleep "$pause"; "$app/shell-awake"; done ) &
+check_awake
 wait "$child"
 status=$?
+stop_checker
 night_over
 allow_idle
 exit "$status"

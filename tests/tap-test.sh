@@ -92,9 +92,10 @@ check "P9: a still tap on the right quarter and one on the left: forward one pho
       'lk["t9"]["at"] == fwd(lk["before"]) and lk["back"]["at"] == lk["before"]["at"]'
 # The harness itself: a touch step with a blank or an endless number is
 # refused, not read as 0 (which would tap the middle and open the bar).
+huge=$(printf '9%.0s' $(seq 400))
 mark=$(looks); step look:stageTouch@before touch:stageTouch:0.5::0:0 touch:stageTouch:0.5:0.5:Infinity:0 \
-                    wait:1.5 look:stageTouch@after
-check "P10: touch steps with a blank field or Infinity are not understood and touch nothing" \
-      'text.count("not understood") == 2 and lk["after"] == lk["before"]'
+                    "touch:stageTouch:0.5:0.5:$huge:0" wait:1.5 look:stageTouch@after
+check "P10: touch steps with a blank field, Infinity or a 400-digit number are not understood and touch nothing" \
+      'text.count("not understood") == 3 and lk["after"] == lk["before"]'
 app_stop "the checks are done"
 app_wait

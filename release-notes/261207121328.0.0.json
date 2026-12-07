@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207121328.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T12:13:28Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Stays awake for sure",
+  "headline_de": "Bleibt verlässlich wach",
+  "items": [
+    {
+      "pill_en": "Stays awake",
+      "pill_de": "Bleibt wach",
+      "benefit_en": "The frame now checks every two minutes that the system keeps it awake, not only just after the start, and allows sleep again through the system itself when it ends.",
+      "benefit_de": "Der Rahmen prüft jetzt alle zwei Minuten, dass das System ihn wach hält, nicht nur kurz nach dem Start, und gibt das Einschlafen beim Beenden über das System selbst wieder frei.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Checked more closely",
+      "pill_de": "Gründlicher geprüft",
+      "benefit_en": "The self-test checks how the frame keeps the tablet awake at its start and end, and proves that a light reading that waited on the sensor really reaches the open history.",
+      "benefit_de": "Der Selbsttest prüft den Start und das Ende des Rahmens mit dem Wachhalten und weist nach, dass ein Lichtwert, der auf den Sensor gewartet hat, wirklich im offenen Verlauf ankommt.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
