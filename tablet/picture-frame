@@ -86,8 +86,16 @@ check_awake() {
 }
 stop_checker() {
     [ -n "$checker" ] || return 0
+    # The group, and the checker itself: it may not have made its group yet
+    # (an app that ends at once, a TERM right after the start).
     kill -TERM -- "-$checker" 2>/dev/null
+    kill -TERM "$checker" 2>/dev/null
+    # Waiting for it never takes more than 3 s: then it is killed.
+    ( sleep 3; kill -KILL -- "-$checker" 2>/dev/null; kill -KILL "$checker" 2>/dev/null ) &
+    watchdog=$!
     wait "$checker" 2>/dev/null
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
     tries=0
     while kill -0 -- "-$checker" 2>/dev/null && [ "$tries" -lt 30 ]; do
         sleep 0.1

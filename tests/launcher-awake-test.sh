@@ -20,6 +20,7 @@ mkdir -p "$T/bin"
 : > "$T/groups"
 cat > "$T/bin/qml6" <<'STUB'
 #!/bin/sh
+[ -n "$T_QUICK" ] && exit 0
 exec sleep 600
 STUB
 cat > "$T/bin/qs" <<'STUB'
@@ -50,29 +51,35 @@ stay-awake) mkdir -p "${mark%/*}" && : > "$mark" ;;
 allow-idle) rm -f "$mark" ;;
 esac
 STUB
+# In L7 the checker takes a moment before it has its group (the real setsid,
+# by its full path, so that the PATH with the stand-ins stays as it is).
+real_setsid=$(PATH=/usr/bin:/bin command -v setsid) || { echo "FAIL no setsid"; exit 1; }
+cat > "$T/bin/setsid" <<STUB
+#!/bin/sh
+[ -n "\$T_QUICK" ] && sleep 1
+exec $real_setsid "\$@"
+STUB
 chmod +x "$T/bin/"*
 
 # The test's own clean-up: every group the stand-in shell was asked from,
-# except the test's own, if it still holds a process of the app under test.
+# except the test's own, that still holds a process of this test or of the app
+# under test. The groups are chosen once, then sent TERM, then KILL.
 own=$(ps -o pgid= -p $$ | tr -d ' ')
-holds_app() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F "$app"; }
+ours() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F -e "$T/" -e "$app"; }
 teardown() {
-    local group
-    for group in $(sort -u "$T/groups"); do
-        [ "$group" = "$own" ] && continue
-        holds_app "$group" && kill -TERM -- "-$group" 2>/dev/null
-    done
-    sleep 0.5
-    for group in $(sort -u "$T/groups"); do
-        [ "$group" = "$own" ] && continue
-        holds_app "$group" && kill -KILL -- "-$group" 2>/dev/null
-    done
+    local group groups=()
     [ -n "${pid:-}" ] && kill -TERM "$pid" 2>/dev/null
+    for group in $(sort -u "$T/groups"); do
+        [ "$group" != "$own" ] && ours "$group" && groups+=("$group")
+    done
+    for group in "${groups[@]}"; do kill -TERM -- "-$group" 2>/dev/null; done
+    sleep 0.5
+    for group in "${groups[@]}"; do kill -KILL -- "-$group" 2>/dev/null; done
 }
 trap teardown EXIT
 trap 'exit 1' INT TERM
 
-# start <case> [mark: yes|no] [shell: yes|no] [slow "stay awake": seconds]
+# start <case> [mark: yes|no] [shell: yes|no] [slow "stay awake": seconds] [quick: the app ends at once]
 start() {
     C="$T/$1"
     rm -rf "$C"; mkdir -p "$C/home" "$C/config" "$C/state" "$C/cache" "$C/run"
@@ -85,7 +92,7 @@ start() {
     [ "${3:-yes}" = no ] && : > "$C/noshell"
     HOME="$C/home" XDG_CONFIG_HOME="$C/config" XDG_STATE_HOME="$C/state" XDG_CACHE_HOME="$C/cache" \
         XDG_RUNTIME_DIR="$C/run" PATH="$T/bin:/usr/bin:/bin" FRAME_AWAKE_FIRST=1 FRAME_AWAKE_EVERY=1 \
-        T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" \
+        T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" T_QUICK="${5:-}" \
         sh "$app/picture-frame" run > "$C/out" 2>&1 &
     pid=$!
 }
@@ -103,6 +110,9 @@ check() {
     if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | exit ${code:-?}, calls: $(tr '\n' ';' < "$C/calls") out: $(tr '\n' ';' < "$C/out" | cut -c1-300)"; fi
 }
 marked() { [ -f "$C/home/.local/state/omarchy/indicators/stay-awake" ]; }
+# gone <pid>: ended (an ended child stays a zombie until it is waited for)
+gone() { local state; state=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$state" ] || [ "${state:0:1}" = Z ]; }
+checker_left() { ps -eo args= | grep -F 'shell-awake" check' | grep -q -F "$app"; }
 last_idle() { grep -F "ipc call idle" "$C/calls" | tail -1 | sed 's/.* idle //'; }
 
 start l1
@@ -140,8 +150,18 @@ check "L5: idle allowed meanwhile (the mark taken away): the checker leaves the 
 
 # The shell answers "stay awake" in 4 s; TERM comes while that call is under way.
 start l6 no yes 4
-until_or 6 '[ $(count "idle disable") -ge 1 ]'
+until_or 6 '[ $(count "idle disable") -ge 1 ]' && under_way=yes || under_way=no
 stop
 sleep 5
 check "L6: TERM while a \"stay awake\" is on its way: that call is ended before idle is allowed, so the mark does not come back" \
-      '[ $code = 0 ] && [ "$(last_idle)" = enable ] && [ $(count "disable written") = 0 ] && ! marked'
+      '[ $under_way = yes ] && [ $(count "idle disable") -ge 1 ] && [ $code = 0 ] && [ "$(last_idle)" = enable ] && [ $(count "disable written") = 0 ] && ! marked'
+
+# The app ends at once, while the checker has not made its group yet (it
+# takes a second here): the launcher must still end the checker, allow idle
+# and end by itself, within moments.
+start l7 no yes "" quick
+until_or 6 'gone $pid' && ended=yes || ended=no
+[ $ended = yes ] && { wait "$pid"; code=$?; pid=; }
+sleep 1.5
+check "L7: the app ends at once: the launcher ends the checker, allows idle and ends by itself within 6 s, nothing left asking" \
+      '[ $ended = yes ] && [ $code = 0 ] && ! marked && [ "$(last_idle)" = enable ] && ! checker_left'
