@@ -198,14 +198,38 @@ run_loop = next(node for node in ast.walk(main_fn) if isinstance(node, ast.While
 block = parents[run_loop].body
 after = block[block.index(run_loop) + 1] if block.index(run_loop) + 1 < len(block) else None
 f_wait = next(node for node in by_label["P7"] if function_of(node) == "main")
-first_ok = (isinstance(after, ast.If) and ast.unparse(after.test) == "stopping"
-            and any(inside(call, after.body) for call in stop_calls) and after.lineno < f_wait.lineno)
+stop_in_after = [call for call in stop_calls if isinstance(after, ast.If) and inside(call, after.body)]
+p7_in_main = [node for node in by_label["P7"] if function_of(node) == "main"]
+first_ok = (isinstance(after, ast.If) and ast.unparse(after.test) == "stopping" and len(stop_in_after) == 1
+            and len(p7_in_main) == 1 and not inside(p7_in_main[0], [after])
+            and stop_in_after[0].lineno < f_wait.lineno)
 handlers = [node for node in ast.walk(main_fn) if isinstance(node, ast.ExceptHandler)]
-second_ok = any(isinstance(node, ast.If) and ast.unparse(node.test).startswith("phase == 'RUN'")
+second_ok = any(isinstance(node, ast.If)
+                and ast.dump(node.test) == ast.dump(ast.parse("phase == 'RUN' and app is not None and app_fd is not None", mode="eval").body)
                 and any(inside(call, node.body) for call in stop_calls)
                 for handler in handlers for node in ast.walk(handler))
 check("stop_app is called only where the app is unreaped: right after the RUN loop (before f's P7) and in the RUN branch of the exception path",
       len(stop_calls) == 2 and first_ok and second_ok,
       "calls %r, after-loop %s, except %s" % ([node.lineno for node in stop_calls], first_ok, second_ok))
+
+# The tests' own process handling (their rule, in launcher-awake-test.sh's
+# header): no signal by number except a process signalling itself ($$), and
+# pidfd_send_signal only in ids.py.
+tests_dir = os.path.dirname(os.path.abspath(__file__))
+bad = []
+sends = 0
+for name in ("launcher-awake-test.sh", "unit-u1-test.sh"):
+    for number, line in enumerate(open(os.path.join(tests_dir, name)), 1):
+        code = line.split("#", 1)[0] if line.lstrip().startswith("#") else line
+        for match in re.finditer(r"(?<![A-Za-z_.])(kill|killpg|os\.kill|pkill|killall)(?![A-Za-z_])", code):
+            rest = code[match.end():]
+            if not (match.group(1) == "kill" and re.match(r"\s+-[A-Z]+\s+\\?\$\\?\$", rest)):
+                bad.append("%s:%d" % (name, number))
+        sends += code.count("pidfd_send_signal") if name == "launcher-awake-test.sh" else 0
+        if name == "unit-u1-test.sh" and "pidfd_send_signal" in code:
+            bad.append("%s:%d" % (name, number))
+check("T-sig: the tests signal no process by number (only themselves, $$)", not bad, repr(bad))
+check("T-pidfd: in the launcher test, pidfd_send_signal sits only in ids.py (signal and clean)", sends == 2,
+      "found %d" % sends)
 
 sys.exit(1 if fails else 0)

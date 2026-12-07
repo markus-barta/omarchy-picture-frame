@@ -24,11 +24,11 @@ SLEEP=$(command -v sleep)
 cat > "$T/app" <<STUB
 #!/bin/bash
 echo "app start" >> "$T/calls"
-s=
-trap 'echo "app got TERM" >> "$T/calls"; [ -n "\$s" ] && kill "\$s" 2>/dev/null; exit 0' TERM
+trap 'echo "app got TERM" >> "$T/calls"; exit 0' TERM
 echo "app ready" >> "$T/calls"
-$SLEEP 600 & s=\$!
-wait "\$s"
+# it waits without a child (bash runs the TERM trap during read -t)
+mkfifo "$T/app-wait.\$\$"; exec 3<> "$T/app-wait.\$\$"
+read -t 600 -u 3
 STUB
 cat > "$T/helper" <<STUB
 #!/bin/bash

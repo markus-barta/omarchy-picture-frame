@@ -71,9 +71,11 @@ def test_fail(point):
 
 
 def test_gate(name):
-    """Test hook: block on reading the fifo the hook names, if set."""
+    """Test hook: block on reading the fifo the hook names, if set (first
+    marking <fifo>.reached, so a test knows it waits there)."""
     gate = os.environ.get(name)
     if gate:
+        open(gate + ".reached", "w").close()
         with open(gate) as handle:
             handle.read()
 
