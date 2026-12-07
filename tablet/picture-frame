@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # The picture frame.
 #   picture-frame [start]   hand the session's graphics settings to the service and start it
@@ -72,37 +72,16 @@ allow_idle() {
     fi
     restore=0
 }
-# The shell can lose the mark (shell-awake says how). A checker asks it soon
-# after the start and then every two minutes, well inside the five minutes
-# the shell waits before it locks; it runs in a process group of its own, so
-# that ending it ends whatever it is doing. Ending it waits until nothing of
-# the group is left (at most 3 s, then it is killed): a "stay awake" still on
-# its way to the shell must not come after the "allow idle" of the way out.
-checker=
-check_awake() {
-    setsid sh -c 'sleep "$1"; while :; do "$0/shell-awake" check; sleep "$2"; done' \
-        "$app" "${FRAME_AWAKE_FIRST:-3}" "${FRAME_AWAKE_EVERY:-120}" &
-    checker=$!
-}
-stop_checker() {
-    [ -n "$checker" ] || return 0
-    # The group, and the checker itself: it may not have made its group yet
-    # (an app that ends at once, a TERM right after the start).
-    kill -TERM -- "-$checker" 2>/dev/null
-    kill -TERM "$checker" 2>/dev/null
-    # Waiting for it never takes more than 3 s: then it is killed.
-    ( sleep 3; kill -KILL -- "-$checker" 2>/dev/null; kill -KILL "$checker" 2>/dev/null ) &
-    watchdog=$!
-    wait "$checker" 2>/dev/null
-    kill "$watchdog" 2>/dev/null
-    wait "$watchdog" 2>/dev/null
-    tries=0
-    while kill -0 -- "-$checker" 2>/dev/null && [ "$tries" -lt 30 ]; do
-        sleep 0.1
-        tries=$((tries + 1))
-    done
-    kill -KILL -- "-$checker" 2>/dev/null
-    checker=
+# The shell can lose the mark (shell-awake says how). While it waits for the
+# app, the launcher asks the shell soon after the start and then every two
+# minutes, well inside the five minutes the shell waits before it locks. It
+# asks itself, in the foreground: a TERM that comes meanwhile is taken once
+# the question is answered (at most 12 s), so a "stay awake" on its way
+# always reaches the shell before the "allow idle" of the way out.
+pauser=
+end_pause() {
+    [ -n "$pauser" ] && kill "$pauser" 2>/dev/null && wait "$pauser" 2>/dev/null
+    pauser=
 }
 
 # On a GPU desktop Qt Quick apps draw on the GPU, as Omarchy's own launcher has it.
@@ -140,7 +119,7 @@ NIGHT
 }
 
 child=
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; stop_checker; night_over; allow_idle; exit 0' TERM INT
+trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; end_pause; night_over; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -166,10 +145,21 @@ fi
 
 QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
 child=$!
-check_awake
-wait "$child"
-status=$?
-stop_checker
+pause=${FRAME_AWAKE_FIRST:-3}
+while :; do
+    sleep "$pause" &
+    pauser=$!
+    # whichever ends first: the app (then its exit status) or the pause
+    ended=
+    wait -n -p ended "$child" "$pauser"
+    status=$?
+    [ "$ended" = "$child" ] && break
+    [ -z "$ended" ] && ! kill -0 "$child" 2>/dev/null && break
+    pauser=
+    "$app/shell-awake" check
+    pause=${FRAME_AWAKE_EVERY:-120}
+done
+end_pause
 night_over
 allow_idle
 exit "$status"

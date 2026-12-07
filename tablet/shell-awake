@@ -17,8 +17,7 @@
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 shell_qml=${OMARCHY_SHELL_QML:-/usr/share/omarchy/shell/shell.qml}
 # --foreground: the call stays in the caller's process group (timeout would
-# otherwise make one of its own), so that ending the frame's checker ends a
-# call that is under way too.
+# otherwise make one of its own), so that a signal to the frame reaches it.
 idle() {
     OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout --foreground -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
 }

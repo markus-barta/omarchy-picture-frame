@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207125223.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T12:52:23Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Awake, more simply",
+  "headline_de": "Einfacher wach",
+  "items": [
+    {
+      "pill_en": "Simpler and safer",
+      "pill_de": "Einfacher und sicherer",
+      "benefit_en": "The frame now checks that it is kept awake itself while it runs, instead of with a checking process of its own. Nothing needs stopping when it ends: a \"stay awake\" on its way always arrives before sleep is allowed again.",
+      "benefit_de": "Der Rahmen prüft das Wachhalten jetzt selbst, während er läuft, statt mit einem eigenen Prüf-Prozess. Beim Beenden muss nichts mehr gestoppt werden: Ein „wach bleiben“ auf dem Weg kommt immer vor dem Freigeben des Einschlafens an.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
