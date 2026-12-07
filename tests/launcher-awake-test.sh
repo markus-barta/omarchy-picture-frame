@@ -3,16 +3,21 @@
 # The launcher (picture-frame run) keeps Omarchy's shell awake while the
 # frame runs and lets it idle again when the frame ends: it sets the
 # stay-awake mark, a checker tells the shell to stay awake whenever it allows
-# idle with the mark set, and on the way out the checker is ended first and
-# idle is allowed through the shell (by hand when the shell does not answer),
-# only if this launcher set the mark. Stand-ins for qml6, qs, timeout and
-# omarchy-toggle-idle come first on the PATH; HOME and the XDG folders are the
-# test's own, so the real shell cannot be reached. Linux only (setsid).
+# idle with the mark set, and on the way out the checker is ended (a call
+# under way included) before idle is allowed through the shell (by hand when
+# the shell does not answer), only if this launcher set the mark. Stand-ins
+# for qml6, qs and omarchy-toggle-idle come first on the PATH; the stand-in
+# shell sets and takes away the mark as the real one does, and can answer
+# "stay awake" slowly. timeout is the system's own (GNU), as on the tablet.
+# HOME and the XDG folders are the test's own, so the real shell cannot be
+# reached. Every process group the stand-in shell was asked from is ended by
+# the test itself at the end, whatever the launcher left. Linux only.
 # usage: launcher-awake-test.sh <app folder>
 app=$(cd "${1:?usage: launcher-awake-test.sh <app folder>}" && pwd) || exit 1
 mkdir -p "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}"
 T=$(mktemp -d "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}/launcher-awake.XXXXXX") || exit 1
 mkdir -p "$T/bin"
+: > "$T/groups"
 cat > "$T/bin/qml6" <<'STUB'
 #!/bin/sh
 exec sleep 600
@@ -21,18 +26,19 @@ cat > "$T/bin/qs" <<'STUB'
 #!/bin/sh
 PATH=/usr/bin:/bin
 echo "qs $*" >> "$T_CALLS"
+ps -o pgid= -p $$ | tr -d ' ' >> "$T_GROUPS"
 [ -e "$T_NOSHELL" ] && exit 1
+mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 case "$*" in
 *"ipc call idle status") cat "$T_STATUS" ;;
-*"ipc call idle disable") echo disabled ;;
-*"ipc call idle enable") echo enabled ;;
+*"ipc call idle disable")
+    [ -n "$T_SLOW" ] && sleep "$T_SLOW"
+    mkdir -p "${mark%/*}" && : > "$mark"
+    echo "disable written" >> "$T_CALLS"
+    echo disabled
+    ;;
+*"ipc call idle enable") rm -f "$mark"; echo enabled ;;
 esac
-STUB
-cat > "$T/bin/timeout" <<'STUB'
-#!/bin/sh
-[ "$1" = -k ] && shift 2
-shift
-exec "$@"
 STUB
 cat > "$T/bin/omarchy-toggle-idle" <<'STUB'
 #!/bin/sh
@@ -46,7 +52,27 @@ esac
 STUB
 chmod +x "$T/bin/"*
 
-# start <case> [mark: yes|no] [shell: yes|no]: the launcher runs in the background
+# The test's own clean-up: every group the stand-in shell was asked from,
+# except the test's own, if it still holds a process of the app under test.
+own=$(ps -o pgid= -p $$ | tr -d ' ')
+holds_app() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F "$app"; }
+teardown() {
+    local group
+    for group in $(sort -u "$T/groups"); do
+        [ "$group" = "$own" ] && continue
+        holds_app "$group" && kill -TERM -- "-$group" 2>/dev/null
+    done
+    sleep 0.5
+    for group in $(sort -u "$T/groups"); do
+        [ "$group" = "$own" ] && continue
+        holds_app "$group" && kill -KILL -- "-$group" 2>/dev/null
+    done
+    [ -n "${pid:-}" ] && kill -TERM "$pid" 2>/dev/null
+}
+trap teardown EXIT
+trap 'exit 1' INT TERM
+
+# start <case> [mark: yes|no] [shell: yes|no] [slow "stay awake": seconds]
 start() {
     C="$T/$1"
     rm -rf "$C"; mkdir -p "$C/home" "$C/config" "$C/state" "$C/cache" "$C/run"
@@ -59,7 +85,7 @@ start() {
     [ "${3:-yes}" = no ] && : > "$C/noshell"
     HOME="$C/home" XDG_CONFIG_HOME="$C/config" XDG_STATE_HOME="$C/state" XDG_CACHE_HOME="$C/cache" \
         XDG_RUNTIME_DIR="$C/run" PATH="$T/bin:/usr/bin:/bin" FRAME_AWAKE_FIRST=1 FRAME_AWAKE_EVERY=1 \
-        T_CALLS="$C/calls" T_STATUS="$C/status" T_NOSHELL="$C/noshell" \
+        T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" \
         sh "$app/picture-frame" run > "$C/out" 2>&1 &
     pid=$!
 }
@@ -68,6 +94,7 @@ stop() {
     kill -TERM "$pid" 2>/dev/null
     wait "$pid"
     code=$?
+    pid=
 }
 count() { grep -c -F "$1" "$C/calls"; }
 # until_or <seconds> <condition>: waits for it to hold, at most that long
@@ -76,16 +103,17 @@ check() {
     if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | exit ${code:-?}, calls: $(tr '\n' ';' < "$C/calls") out: $(tr '\n' ';' < "$C/out" | cut -c1-300)"; fi
 }
 marked() { [ -f "$C/home/.local/state/omarchy/indicators/stay-awake" ]; }
+last_idle() { grep -F "ipc call idle" "$C/calls" | tail -1 | sed 's/.* idle //'; }
 
 start l1
-until_or 6 '[ $(count "idle disable") -ge 2 ]'
-check "L1: the launcher sets the mark, and its checker tells the shell to stay awake, again on the next round" \
-      'marked && [ $(count "toggle stay-awake") = 1 ] && [ $(count "idle disable") -ge 2 ]'
+until_or 8 '[ $(count "idle disable") -ge 3 ]'
+check "L1: the launcher sets the mark, and its checker keeps telling the shell to stay awake, round after round" \
+      'marked && [ $(count "toggle stay-awake") = 1 ] && [ $(count "idle disable") -ge 3 ]'
 stop
 calls_at_end=$(wc -l < "$C/calls")
 sleep 2.5
-check "L2: on TERM the checker ends first and idle is allowed through the shell; the mark is gone, nothing asks after" \
-      '[ $code = 0 ] && [ "$(grep -F "idle" "$C/calls" | tail -1)" = "qs -p /usr/share/omarchy/shell/shell.qml ipc call idle enable" ] && [ $(wc -l < "$C/calls") = $calls_at_end ] && [ $(count "toggle allow-idle") = 0 ]'
+check "L2: on TERM the checker is ended first and idle is allowed through the shell; the mark is gone and stays gone, nothing asks after" \
+      '[ $code = 0 ] && [ "$(last_idle)" = enable ] && ! marked && [ $(wc -l < "$C/calls") = $calls_at_end ] && [ $(count "toggle allow-idle") = 0 ]'
 
 start l3 no no
 until_or 6 '[ $(count "idle status") -ge 1 ]'
@@ -109,3 +137,11 @@ asked_after=$(count "ipc call idle")
 stop
 check "L5: idle allowed meanwhile (the mark taken away): the checker leaves the shell alone from then on" \
       '[ $code = 0 ] && ! marked && [ "$asked_after" = "$asked" ]'
+
+# The shell answers "stay awake" in 4 s; TERM comes while that call is under way.
+start l6 no yes 4
+until_or 6 '[ $(count "idle disable") -ge 1 ]'
+stop
+sleep 5
+check "L6: TERM while a \"stay awake\" is on its way: that call is ended before idle is allowed, so the mark does not come back" \
+      '[ $code = 0 ] && [ "$(last_idle)" = enable ] && [ $(count "disable written") = 0 ] && ! marked'
