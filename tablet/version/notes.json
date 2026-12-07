@@ -1,5 +1,19 @@
 [
   {
+    "version": "261207125223.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Einfacher wach",
+    "intro": "",
+    "items": [
+      {
+        "label": "Einfacher und sicherer",
+        "text": "Der Rahmen prüft das Wachhalten jetzt selbst, während er läuft, statt mit einem eigenen Prüf-Prozess. Beim Beenden muss nichts mehr gestoppt werden: Ein „wach bleiben“ auf dem Weg kommt immer vor dem Freigeben des Einschlafens an."
+      }
+    ]
+  },
+  {
     "version": "261207123650.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",

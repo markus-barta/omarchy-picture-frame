@@ -2,26 +2,34 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # The launcher (picture-frame run) keeps Omarchy's shell awake while the
 # frame runs and lets it idle again when the frame ends: it sets the
-# stay-awake mark, a checker tells the shell to stay awake whenever it allows
-# idle with the mark set, and on the way out the checker is ended (a call
-# under way included) before idle is allowed through the shell (by hand when
-# the shell does not answer), only if this launcher set the mark. Stand-ins
-# for qml6, qs and omarchy-toggle-idle come first on the PATH; the stand-in
-# shell sets and takes away the mark as the real one does, and can answer
-# "stay awake" slowly. timeout is the system's own (GNU), as on the tablet.
-# HOME and the XDG folders are the test's own, so the real shell cannot be
-# reached. Every process group the stand-in shell was asked from is ended by
-# the test itself at the end, whatever the launcher left. Linux only.
+# stay-awake mark; while it waits for the app it tells the shell to stay
+# awake whenever the shell allows idle with the mark set; on the way out it
+# allows idle through the shell (by hand when the shell does not answer),
+# only if it set the mark, and never before a "stay awake" still on its way.
+# Stand-ins for qml6, qs, sleep and omarchy-toggle-idle come first on the
+# PATH: the stand-in shell sets and takes away the mark as the real one does
+# and can answer "stay awake" slowly; the stand-in sleep (the launcher's
+# pause) writes down its process and runs the real sleep under a name of this
+# test. timeout is the system's own (GNU), as on the tablet. HOME and the XDG
+# folders are the test's own, so the real shell cannot be reached. Whatever
+# the launcher leaves behind is ended by the test itself at the end. Linux only.
 # usage: launcher-awake-test.sh <app folder>
 app=$(cd "${1:?usage: launcher-awake-test.sh <app folder>}" && pwd) || exit 1
 mkdir -p "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}"
 T=$(mktemp -d "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}/launcher-awake.XXXXXX") || exit 1
 mkdir -p "$T/bin"
 : > "$T/groups"
+: > "$T/sleeps"
+real_sleep=$(PATH=/usr/bin:/bin command -v sleep) || { echo "FAIL no sleep"; exit 1; }
 cat > "$T/bin/qml6" <<'STUB'
 #!/bin/sh
 [ -n "$T_QUICK" ] && exit 0
 exec sleep 600
+STUB
+cat > "$T/bin/sleep" <<STUB
+#!/bin/bash
+echo \$\$ >> "$T/sleeps"
+exec -a "launcher-awake-sleep $T" $real_sleep "\$@"
 STUB
 cat > "$T/bin/qs" <<'STUB'
 #!/bin/sh
@@ -38,7 +46,7 @@ case "$*" in
     echo "disable written" >> "$T_CALLS"
     echo disabled
     ;;
-*"ipc call idle enable") rm -f "$mark"; echo enabled ;;
+*"ipc call idle enable") rm -f "$mark"; echo "enable written" >> "$T_CALLS"; echo enabled ;;
 esac
 STUB
 cat > "$T/bin/omarchy-toggle-idle" <<'STUB'
@@ -51,35 +59,33 @@ stay-awake) mkdir -p "${mark%/*}" && : > "$mark" ;;
 allow-idle) rm -f "$mark" ;;
 esac
 STUB
-# In L7 the checker takes a moment before it has its group (the real setsid,
-# by its full path, so that the PATH with the stand-ins stays as it is).
-real_setsid=$(PATH=/usr/bin:/bin command -v setsid) || { echo "FAIL no setsid"; exit 1; }
-cat > "$T/bin/setsid" <<STUB
-#!/bin/sh
-[ -n "\$T_QUICK" ] && sleep 1
-exec $real_setsid "\$@"
-STUB
 chmod +x "$T/bin/"*
 
-# The test's own clean-up: every group the stand-in shell was asked from,
-# except the test's own, that still holds a process of this test or of the app
-# under test. The groups are chosen once, then sent TERM, then KILL.
+# The test's own clean-up, whatever the launcher left: the launcher, every
+# process group the stand-in shell was asked from (but the test's own) that
+# still holds a process of this test or of the app, and every pause the
+# stand-in sleep wrote down that still runs under this test's name. Chosen
+# once, then sent TERM, then KILL.
 own=$(ps -o pgid= -p $$ | tr -d ' ')
-ours() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F -e "$T/" -e "$app"; }
+ours_group() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F -e "$T/" -e "$app"; }
+ours_sleep() { ps -o args= -p "$1" 2>/dev/null | grep -q -F "launcher-awake-sleep $T"; }
+sleeps_left() { local one; for one in $(sort -u "$T/sleeps"); do ours_sleep "$one" && return 0; done; return 1; }
 teardown() {
-    local group groups=()
+    local one groups=() pauses=()
     [ -n "${pid:-}" ] && kill -TERM "$pid" 2>/dev/null
-    for group in $(sort -u "$T/groups"); do
-        [ "$group" != "$own" ] && ours "$group" && groups+=("$group")
-    done
-    for group in "${groups[@]}"; do kill -TERM -- "-$group" 2>/dev/null; done
-    sleep 0.5
-    for group in "${groups[@]}"; do kill -KILL -- "-$group" 2>/dev/null; done
+    for one in $(sort -u "$T/groups"); do [ "$one" != "$own" ] && ours_group "$one" && groups+=("$one"); done
+    for one in $(sort -u "$T/sleeps"); do ours_sleep "$one" && pauses+=("$one"); done
+    for one in "${groups[@]}"; do kill -TERM -- "-$one" 2>/dev/null; done
+    for one in "${pauses[@]}"; do kill -TERM "$one" 2>/dev/null; done
+    "$real_sleep" 0.5
+    for one in "${groups[@]}"; do kill -KILL -- "-$one" 2>/dev/null; done
+    for one in "${pauses[@]}"; do ours_sleep "$one" && kill -KILL "$one" 2>/dev/null; done
 }
 trap teardown EXIT
 trap 'exit 1' INT TERM
 
 # start <case> [mark: yes|no] [shell: yes|no] [slow "stay awake": seconds] [quick: the app ends at once]
+# (the pauses: 1 s, or $first and $every when set)
 start() {
     C="$T/$1"
     rm -rf "$C"; mkdir -p "$C/home" "$C/config" "$C/state" "$C/cache" "$C/run"
@@ -91,9 +97,9 @@ start() {
     fi
     [ "${3:-yes}" = no ] && : > "$C/noshell"
     HOME="$C/home" XDG_CONFIG_HOME="$C/config" XDG_STATE_HOME="$C/state" XDG_CACHE_HOME="$C/cache" \
-        XDG_RUNTIME_DIR="$C/run" PATH="$T/bin:/usr/bin:/bin" FRAME_AWAKE_FIRST=1 FRAME_AWAKE_EVERY=1 \
+        XDG_RUNTIME_DIR="$C/run" PATH="$T/bin:/usr/bin:/bin" FRAME_AWAKE_FIRST="${first:-1}" FRAME_AWAKE_EVERY="${every:-1}" \
         T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" T_QUICK="${5:-}" \
-        sh "$app/picture-frame" run > "$C/out" 2>&1 &
+        "$app/picture-frame" run > "$C/out" 2>&1 &
     pid=$!
 }
 # stop: TERM to the launcher, as systemd sends it; waits for it to end
@@ -105,30 +111,31 @@ stop() {
 }
 count() { grep -c -F "$1" "$C/calls"; }
 # until_or <seconds> <condition>: waits for it to hold, at most that long
-until_or() { local end=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -ge $end ] && return 1; sleep 0.2; done; }
+until_or() { local end=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -ge $end ] && return 1; "$real_sleep" 0.2; done; }
 check() {
     if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | exit ${code:-?}, calls: $(tr '\n' ';' < "$C/calls") out: $(tr '\n' ';' < "$C/out" | cut -c1-300)"; fi
 }
 marked() { [ -f "$C/home/.local/state/omarchy/indicators/stay-awake" ]; }
 # gone <pid>: ended (an ended child stays a zombie until it is waited for)
 gone() { local state; state=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$state" ] || [ "${state:0:1}" = Z ]; }
-checker_left() { ps -eo args= | grep -F 'shell-awake" check' | grep -q -F "$app"; }
 last_idle() { grep -F "ipc call idle" "$C/calls" | tail -1 | sed 's/.* idle //'; }
+# no "stay awake" written after the last "allow idle" was
+in_order() { awk '/disable written/ { d = NR } /enable written/ { e = NR } END { exit !(e > 0 && d < e) }' "$C/calls"; }
 
 start l1
 until_or 8 '[ $(count "idle disable") -ge 3 ]'
-check "L1: the launcher sets the mark, and its checker keeps telling the shell to stay awake, round after round" \
+check "L1: the launcher sets the mark and keeps telling the shell to stay awake, round after round" \
       'marked && [ $(count "toggle stay-awake") = 1 ] && [ $(count "idle disable") -ge 3 ]'
 stop
 calls_at_end=$(wc -l < "$C/calls")
-sleep 2.5
-check "L2: on TERM the checker is ended first and idle is allowed through the shell; the mark is gone and stays gone, nothing asks after" \
+"$real_sleep" 2.5
+check "L2: on TERM idle is allowed through the shell; the mark is gone and stays gone, nothing asks after" \
       '[ $code = 0 ] && [ "$(last_idle)" = enable ] && ! marked && [ $(wc -l < "$C/calls") = $calls_at_end ] && [ $(count "toggle allow-idle") = 0 ]'
 
 start l3 no no
 until_or 6 '[ $(count "idle status") -ge 1 ]'
 stop
-check "L3: the shell not answering: the checker does nothing to it, and on TERM the mark is taken away by hand" \
+check "L3: the shell not answering: nothing is told to it, and on TERM the mark is taken away by hand" \
       '[ $code = 0 ] && [ $(count "idle disable") = 0 ] && [ $(count "toggle allow-idle") = 1 ] && ! marked'
 
 start l4 yes
@@ -139,29 +146,34 @@ check "L4: the mark there before the frame: it is kept up while the frame runs a
 
 start l5
 until_or 6 '[ $(count "idle status") -ge 1 ]'
-sleep 0.5
+"$real_sleep" 0.5
 rm -f "$C/home/.local/state/omarchy/indicators/stay-awake"
 asked=$(count "ipc call idle")
-sleep 2.5
+"$real_sleep" 2.5
 asked_after=$(count "ipc call idle")
 stop
-check "L5: idle allowed meanwhile (the mark taken away): the checker leaves the shell alone from then on" \
+check "L5: idle allowed meanwhile (the mark taken away): the shell is left alone from then on" \
       '[ $code = 0 ] && ! marked && [ "$asked_after" = "$asked" ]'
 
 # The shell answers "stay awake" in 4 s; TERM comes while that call is under way.
 start l6 no yes 4
 until_or 6 '[ $(count "idle disable") -ge 1 ]' && under_way=yes || under_way=no
 stop
-sleep 5
-check "L6: TERM while a \"stay awake\" is on its way: that call is ended before idle is allowed, so the mark does not come back" \
-      '[ $under_way = yes ] && [ $(count "idle disable") -ge 1 ] && [ $code = 0 ] && [ "$(last_idle)" = enable ] && [ $(count "disable written") = 0 ] && ! marked'
+"$real_sleep" 5
+check "L6: TERM while a \"stay awake\" is on its way: idle is allowed only after it, so the mark does not come back" \
+      '[ $under_way = yes ] && [ $code = 0 ] && [ "$(last_idle)" = enable ] && in_order && ! marked'
 
-# The app ends at once, while the checker has not made its group yet (it
-# takes a second here): the launcher must still end the checker, allow idle
-# and end by itself, within moments.
-start l7 no yes "" quick
+# The app ends at once, during the first pause (30 s here): the launcher
+# ends the pause, allows idle and ends by itself.
+first=30 start l7 no yes "" quick
 until_or 6 'gone $pid' && ended=yes || ended=no
 [ $ended = yes ] && { wait "$pid"; code=$?; pid=; }
-sleep 1.5
-check "L7: the app ends at once: the launcher ends the checker, allows idle and ends by itself within 6 s, nothing left asking" \
-      '[ $ended = yes ] && [ $code = 0 ] && ! marked && [ "$(last_idle)" = enable ] && ! checker_left'
+check "L7: the app ends at once: the launcher ends its pause, allows idle and ends by itself within 6 s with the app's exit status" \
+      '[ $ended = yes ] && [ $code = 0 ] && ! sleeps_left && ! marked && [ "$(last_idle)" = enable ]'
+
+# TERM during a long pause (30 s): the pause is ended with the launcher.
+first=30 every=30 start l8
+until_or 6 '[ -s "$T/sleeps" ] && sleeps_left'
+stop
+check "L8: TERM during a pause: the launcher ends the pause too, nothing of it is left" \
+      '[ $code = 0 ] && ! sleeps_left && ! marked'
