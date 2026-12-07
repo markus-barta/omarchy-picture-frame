@@ -1,5 +1,19 @@
 [
   {
+    "version": "261207130654.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Endet verlässlich",
+    "intro": "",
+    "items": [
+      {
+        "label": "Endet verlässlich",
+        "text": "Endet der Rahmen, während er gerade prüft, ob er wach gehalten wird, merkt er das jetzt gleich danach und beendet sich sauber, auch mit älteren Versionen der Shell, die ihn startet."
+      }
+    ]
+  },
+  {
     "version": "261207125223.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",
