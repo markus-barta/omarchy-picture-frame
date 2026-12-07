@@ -1,5 +1,19 @@
 [
   {
+    "version": "261207182335.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Gründlicher geprüft",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gründlicher geprüft",
+        "text": "Die Tests für das Wachbleiben folgen jetzt einer festen Regel: Sie erkennen jeden Prozess an dem, was er selbst über sich aufgeschrieben hat, schicken Signale nur über einen Griff, der keinen fremden Prozess treffen kann, räumen so lange auf, bis nichts übrig ist, und warten auf das, was sie prüfen, statt auf die Uhr. Am Rahmen selbst ändert sich nichts."
+      }
+    ]
+  },
+  {
     "version": "261207162912.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",
