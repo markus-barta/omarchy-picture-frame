@@ -1,44 +1,75 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Keeps Omarchy's shell in line with the stay-awake mark. The shell learns
-# of the mark through a watch on its folder and reads it again after each
-# change; when the mark is taken away and set again within a moment, as a
-# restart of the frame does, it can keep the moment between as its state:
-# idle allowed, the mark set. Five minutes later it locks, and the tablet
-# sleeps under a running frame (seen 2026-12-06, release 47's install).
-# Told through the shell's own command, it holds the state at once.
-#   shell-awake [check]   with the mark set and the shell allowing idle, tell
-#                         it to stay awake; the mark is looked at again right
-#                         before, so that idle allowed meanwhile stays allowed
-#   shell-awake allow     tell the shell to allow idle (it takes the mark away
-#                         itself, after any "stay awake" it is still writing);
-#                         ends 1 when the shell does not answer
+# Asks Omarchy's shell to keep the tablet awake, checks that it does, or lets
+# it idle again, through the shell's own command. The shell keeps its own
+# stay-awake state and writes the mark file through its own writer, one
+# request after the other. A mark file taken away and set again by hand
+# within a moment is what its folder watch misses, so the frame changes the
+# mark only through here (frame-supervise.py says when).
+#   shell-awake hold     "stay awake"; then the mark file must appear within
+#                        3 s and the shell must say it stays awake
+#   shell-awake verify   the shell says it stays awake and the mark is there
+#   shell-awake allow    "allow idle"
+# Ends 0 done, 3 no shell running at all (qs ends 255 and says "No running
+# instances for"), 1 anything else: no answer in time, another error, an
+# unexpected answer.
 # OMARCHY_SHELL_QML  the shell to ask (default: Omarchy's own)
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 shell_qml=${OMARCHY_SHELL_QML:-/usr/share/omarchy/shell/shell.qml}
-# --foreground: the call stays in the caller's process group (timeout would
-# otherwise make one of its own), so that a signal to the frame reaches it.
-idle() {
-    OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout --foreground -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
+
+# ask <function>: one call; its output (stdout and stderr) in $answer, its exit in $code.
+# --foreground: the call stays in this process group, which the frame ends as a whole.
+ask() {
+    answer=$(OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout --foreground -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>&1)
+    code=$?
 }
-case "${1:-check}" in
-check)
-    [ -f "$mark" ] || exit 0
-    command -v qs >/dev/null 2>&1 || exit 0
-    case "$(idle status)" in
-    *'"stayAwake":false'*)
-        [ -f "$mark" ] || exit 0
-        idle disable >/dev/null && echo "shell-awake: the shell had missed the stay-awake mark; told it again"
-        ;;
-    esac
-    exit 0
+# no_shell: the last call found no shell running at all
+no_shell() {
+    [ "$code" = 255 ] || return 1
+    case "$answer" in *"No running instances for"*) return 0 ;; esac
+    return 1
+}
+# said <line>: the last call ended 0 and answered exactly that line
+said() {
+    [ "$code" = 0 ] && printf '%s\n' "$answer" | grep -qxF -- "$1"
+}
+# awake: the last call ended 0 and the state it answered stays awake
+awake() {
+    [ "$code" = 0 ] || return 1
+    case "$answer" in *'"stayAwake":true'*) return 0 ;; esac
+    return 1
+}
+
+case "${1:-}" in
+hold)
+    ask disable
+    no_shell && exit 3
+    said disabled || exit 1
+    tries=0
+    while [ ! -f "$mark" ]; do
+        [ "$tries" -ge 15 ] && exit 1
+        sleep 0.2
+        tries=$((tries + 1))
+    done
+    ask status
+    no_shell && exit 3
+    awake && exit 0
+    exit 1
+    ;;
+verify)
+    ask status
+    no_shell && exit 3
+    awake && [ -f "$mark" ] && exit 0
+    exit 1
     ;;
 allow)
-    command -v qs >/dev/null 2>&1 || exit 1
-    [ "$(idle enable)" = enabled ]
+    ask enable
+    no_shell && exit 3
+    said enabled && exit 0
+    exit 1
     ;;
 *)
-    echo "usage: shell-awake [check|allow]" >&2
+    echo "usage: shell-awake hold|verify|allow" >&2
     exit 2
     ;;
 esac

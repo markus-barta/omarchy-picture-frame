@@ -7,3 +7,8 @@ EnvironmentFile=-%t/picture-frame.env
 ExecStart=%h/.local/share/picture-frame/picture-frame run
 Restart=on-failure
 RestartSec=5
+# The stop's TERM goes to the supervisor alone (frame-supervise.py), which
+# stops the slideshow itself and ends its own helpers; whatever is left
+# after it, or after the timeout, is KILLed.
+KillMode=mixed
+TimeoutStopSec=90

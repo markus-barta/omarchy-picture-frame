@@ -57,41 +57,6 @@ except (OSError, ValueError):
     names = []
 print(",".join(" ".join(str(name).replace(",", " ").split()) for name in names if str(name).strip()))' "$config")
 
-# Omarchy sleeps when idle unless its stay-awake mark is set. Set it for the
-# time the frame runs and take it away again only if the frame set it.
-mark="$HOME/.local/state/omarchy/indicators/stay-awake"
-restore=0
-if command -v omarchy-toggle-idle >/dev/null 2>&1 && [ ! -f "$mark" ]; then
-    omarchy-toggle-idle stay-awake >/dev/null 2>&1 && restore=1
-fi
-allow_idle() {
-    # Through the shell when it answers, so that a "stay awake" it is still
-    # writing comes first; else the mark is taken away by hand.
-    if [ "$restore" = 1 ]; then
-        "$app/shell-awake" allow || omarchy-toggle-idle allow-idle >/dev/null 2>&1
-    fi
-    restore=0
-}
-# The shell can lose the mark (shell-awake says how). While it waits for the
-# app, the launcher asks the shell soon after the start and then every two
-# minutes, well inside the five minutes the shell waits before it locks. It
-# asks itself, in the foreground: a TERM that comes meanwhile is taken once
-# the question is answered (at most 12 s), so a "stay awake" on its way
-# always reaches the shell before the "allow idle" of the way out.
-# Whether a job of this shell still runs, by the shell's own list of its
-# jobs: a number alone could belong to another process by then.
-runs() {
-    case " $(jobs -rp | tr '\n' ' ') " in *" $1 "*) return 0 ;; esac
-    return 1
-}
-pauser=
-end_pause() {
-    [ -n "$pauser" ] || return 0
-    runs "$pauser" && kill "$pauser" 2>/dev/null
-    wait "$pauser" 2>/dev/null
-    pauser=
-}
-
 # On a GPU desktop Qt Quick apps draw on the GPU, as Omarchy's own launcher has it.
 [ "${WLR_RENDERER:-}" != gles2 ] || unset QT_QUICK_BACKEND
 
@@ -103,31 +68,6 @@ mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
 # slideshow watches it, and a folder that is not there cannot be watched.
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/picture-frame/thumbs"
 
-# A dark night turns the backlight off and tells the album sync to rest.
-# When the frame ends, in whatever way, neither may stay: the backlight comes
-# back to the brightness that stood before the night (kept in the settings as
-# nightBlackAt, never below the frame's floor of 55 %), and the mark is emptied.
-night_over() {
-    state="${XDG_STATE_HOME:-$HOME/.local/state}/picture-frame"
-    [ -s "$state/night" ] && : > "$state/night"
-    [ -n "$backlight" ] || return 0
-    python3 - "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/frame.conf" "$backlight" <<'NIGHT' 2>/dev/null || true
-import configparser, sys
-settings = configparser.ConfigParser(interpolation=None)
-settings.read(sys.argv[1])
-try:
-    at = float(settings.get("General", "nightBlackAt", fallback="-1"))
-except ValueError:
-    at = -1
-if at >= 0:
-    top = int(open(sys.argv[2] + "/max_brightness").read())
-    with open(sys.argv[2] + "/brightness", "w") as handle:
-        handle.write(str(max(1, round(top * max(min(at, 1), 0.55)))))
-NIGHT
-}
-
-child=
-trap 'end_pause; runs "$child" && kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; night_over; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -151,31 +91,11 @@ if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/remote.json" ]; then
     mkdir -p "$remote"
 fi
 
-QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
-child=$!
-pause=${FRAME_AWAKE_FIRST:-3}
-status=
-while :; do
-    sleep "$pause" &
-    pauser=$!
-    # whichever ends first: the app (then its exit status) or the pause
-    ended=
-    wait -n -p ended "$child" "$pauser"
-    waited=$?
-    if [ "$ended" = "$child" ]; then status=$waited; break; fi
-    end_pause
-    # An app that ended during the last check may be gone from what wait -n
-    # looks at (bash 5.2): ask the list of jobs, before and after the check.
-    runs "$child" || break
-    "$app/shell-awake" check
-    runs "$child" || break
-    pause=${FRAME_AWAKE_EVERY:-120}
-done
-end_pause
-if [ -z "$status" ]; then
-    wait "$child"
-    status=$?
-fi
-night_over
-allow_idle
-exit "$status"
+# From here the supervisor runs the slideshow (frame-supervise.py says how):
+# it keeps the tablet awake through Omarchy's shell while the frame runs,
+# stops the slideshow when the service is stopped, and ends the night
+# (backlight and the sync's night marker) however the frame ends.
+exec python3 "$app/frame-supervise.py" \
+    --backlight "$backlight" --settings "${XDG_CONFIG_HOME:-$HOME/.config}/picture-frame/frame.conf" \
+    -- env QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" \
+    "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote"

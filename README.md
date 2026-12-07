@@ -232,8 +232,19 @@ On the tablet:
 | Photos | `~/Pictures/frame/` |
 | Logs | `journalctl --user -u picture-frame.service -u picture-frame-sync.service` |
 
-While the frame runs it sets Omarchy's stay-awake mark, so the tablet does not
-go to sleep, and takes it away again when it closes.
+While the frame runs, the tablet does not go to sleep: when the frame starts,
+it tells Omarchy's shell to stay awake. It checks again 30 s and 2 minutes
+later, and asks again if the shell lost it. All of that goes through the
+shell's own command, because the shell can miss a stay-awake mark file that is
+removed and created again within a moment. The frame writes the file itself
+only when no shell is running at all. When the frame is quit on purpose (the
+hold-to-exit), it lets the tablet idle again.
+
+A stop by the system (an install, a restart, `picture-frame stop`) or a crash
+leaves the tablet awake, since a restart normally follows. If the frame then
+stays stopped, the tablet stays awake until the frame runs again or idle is
+allowed by hand. `frame-supervise.py` runs the slideshow and keeps these rules;
+its header explains them.
 
 ## Remote control (optional)
 
