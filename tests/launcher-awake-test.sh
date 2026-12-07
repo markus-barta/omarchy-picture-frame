@@ -235,7 +235,7 @@ begin() {
     C="$T/$1"; mkdir -p "$C/home" "$C/state/picture-frame" "$C/config/picture-frame" "$C/shell" "$C/helper" "$C/run"
     chmod 700 "$C/run"; : > "$C/calls"; : > "$C/ids"; echo false > "$C/shell/state"
     verify_at="100,200"; grace=3; hold_dl=30; verify_dl=15; allow_dl=15; backlight=""; helper="$B/helper"
-    app_env=(); hooks=(); code=; pid=; ended=
+    app_env=(); hooks=(); code=; pid=; ended=; gate_missed=no
 }
 # launch: the supervisor in the background, the app being the qml6 stand-in
 launch() {
@@ -281,6 +281,13 @@ alive() { python3 "$T/ids.py" alive "$C/ids" "$@"; }
 writes_done() { [ "$(count "queue ")" = "$(grep -c '^write ' "$C/calls")" ]; }
 # at_gate: the supervisor waits at its test gate (FRAME_TEST_GATE*)
 at_gate() { until_or 5 "[ -e '$C/gate.reached' ]"; }
+# gate_then_term: TERM while the supervisor waits at the gate, then open the
+# gate (its handler has run before the gate's open is retried). If it never
+# reaches the gate, the case is ended by its marker: writing to a fifo nobody
+# opens would block for ever.
+gate_then_term() {
+    if at_gate; then term; echo go > "$C/gate"; else gate_missed=yes; python3 "$T/ids.py" clean "$C"; fi
+}
 started() { [ "$(count 'app start')" -ge 1 ]; }
 check() {
     if eval "$2"; then echo "ok   $1"
@@ -386,16 +393,16 @@ check "T12: the app cannot be started: exit 127, the night marker emptied, the m
 fi
 if want T14a; then
 begin T14a; mkfifo "$C/gate"; hooks=(FRAME_TEST_GATE="$C/gate"); app_env=(T_APP_LIFE=1); launch
-at_gate; term; echo go > "$C/gate"; finish 6
+gate_then_term; finish 6
 check "T14a: a stop known at the commit point: no allow, mark kept, exit 0" \
-      '[ $code = 0 ] && [ $(count "qs enable") = 0 ] && marked && none_left'
+      '[ $gate_missed = no ] && [ $code = 0 ] && [ $(count "qs enable") = 0 ] && marked && none_left'
 
 fi
 if want T14b; then
 begin T14b; mkfifo "$C/gate"; hooks=(FRAME_TEST_GATE_F="$C/gate"); app_env=(T_APP_LIFE=1 T_APP_CODE=3); launch
-at_gate; term; echo go > "$C/gate"; finish 6
+gate_then_term; finish 6
 check "T14b: the app ends with 3 and a stop comes before f's check: exit 0, not 3; mark kept" \
-      '[ $code = 0 ] && marked && none_left'
+      '[ $gate_missed = no ] && [ $code = 0 ] && marked && none_left'
 
 fi
 if want T15; then
