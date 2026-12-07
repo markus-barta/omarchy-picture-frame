@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207122508.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T12:25:08Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "A clean ending",
+  "headline_de": "Sauberes Ende",
+  "items": [
+    {
+      "pill_en": "Clean ending",
+      "pill_de": "Sauberes Ende",
+      "benefit_en": "If the frame ends while it is telling the system to stay awake, it now waits until that is over and only then allows sleep again. A late \"stay awake\" can no longer keep the iPad awake after the frame has ended.",
+      "benefit_de": "Endet der Rahmen, während er dem System gerade sagt, dass es wach bleiben soll, wartet er jetzt, bis das vorbei ist, und gibt erst dann das Einschlafen wieder frei. So kann ein später ankommendes „wach bleiben“ das iPad nicht mehr wach halten, nachdem der Rahmen beendet ist.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

@@ -29,7 +29,8 @@ QS
 cat > "$T/bin/timeout" <<'TIMEOUT'
 #!/bin/sh
 # keeps the PATH: the qs it starts must be the stand-in
-echo "timeout $1 $2 $3" >> "$T_CALLS"
+echo "timeout $1 $2 $3 $4" >> "$T_CALLS"
+[ "$1" = --foreground ] && shift
 [ "$1" = -k ] && shift 2
 shift
 exec "$@"
@@ -57,10 +58,10 @@ check() {
 allowing='{"enabled":true,"stayAwake":false,"stayAwakeStateLoaded":true,"idle":false}'
 awake='{"enabled":false,"stayAwake":true,"stayAwakeStateLoaded":true,"idle":false}'
 shell="-p /usr/share/omarchy/shell/shell.qml ipc call idle"
-limit="timeout -k 2 10"
+limit="timeout --foreground -k 2 10"
 
 run yes "$allowing"
-check "S1: the mark set, the shell allowing idle: it asks the shell, then tells it to stay awake, and says so; each call has a time limit that ends in a kill" \
+check "S1: the mark set, the shell allowing idle: it asks the shell, then tells it to stay awake, and says so; each call has a time limit that ends in a kill and stays in the caller's process group" \
       '[ $code = 0 ] && [ "$calls" = "$limit
 $shell status
 $limit

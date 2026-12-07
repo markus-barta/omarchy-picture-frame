@@ -16,8 +16,11 @@
 # OMARCHY_SHELL_QML  the shell to ask (default: Omarchy's own)
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 shell_qml=${OMARCHY_SHELL_QML:-/usr/share/omarchy/shell/shell.qml}
+# --foreground: the call stays in the caller's process group (timeout would
+# otherwise make one of its own), so that ending the frame's checker ends a
+# call that is under way too.
 idle() {
-    OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
+    OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout --foreground -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
 }
 case "${1:-check}" in
 check)

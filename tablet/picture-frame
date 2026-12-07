@@ -75,7 +75,9 @@ allow_idle() {
 # The shell can lose the mark (shell-awake says how). A checker asks it soon
 # after the start and then every two minutes, well inside the five minutes
 # the shell waits before it locks; it runs in a process group of its own, so
-# that ending it ends whatever it is doing.
+# that ending it ends whatever it is doing. Ending it waits until nothing of
+# the group is left (at most 3 s, then it is killed): a "stay awake" still on
+# its way to the shell must not come after the "allow idle" of the way out.
 checker=
 check_awake() {
     setsid sh -c 'sleep "$1"; while :; do "$0/shell-awake" check; sleep "$2"; done' \
@@ -83,7 +85,15 @@ check_awake() {
     checker=$!
 }
 stop_checker() {
-    [ -n "$checker" ] && kill -TERM -- "-$checker" 2>/dev/null
+    [ -n "$checker" ] || return 0
+    kill -TERM -- "-$checker" 2>/dev/null
+    wait "$checker" 2>/dev/null
+    tries=0
+    while kill -0 -- "-$checker" 2>/dev/null && [ "$tries" -lt 30 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    kill -KILL -- "-$checker" 2>/dev/null
     checker=
 }
 
