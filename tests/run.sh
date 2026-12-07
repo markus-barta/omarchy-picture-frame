@@ -46,8 +46,8 @@ quick     90   1    redate-app-test.sh @app
 quick     90   5    photolayer-test.sh @app
 quick     90   3    hide-scope-test.sh @app
 quick     240  14   hold-test.sh @app
-quick     180  9    tap-test.sh @app
-quick     150  7    stall-test.sh @app
+quick     180  10   tap-test.sh @app
+quick     150  8    stall-test.sh @app
 quick     360  18   hide-sync-test.sh @app
 quick     240  8    meters-test.sh @app
 quick     200  9    history-test.sh @app
@@ -58,6 +58,7 @@ python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
 python    120  48   selftest-test.py @app/frame-selftest.py
+python    30   5    shell-awake-test.sh @app/shell-awake
 pictures  300  6    sheet-pictures.sh @app @before
 tablet    600  11   sandbox-test.sh @app
 PLAN

@@ -1,5 +1,23 @@
 [
   {
+    "version": "261207115605.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Bleibt wach",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bleibt wach",
+        "text": "Nach einem Update schlief das iPad manchmal fünf Minuten später ein, obwohl der Rahmen lief, und blieb dunkel bis zum nächsten Druck auf die Ein-Taste. Der Rahmen prüft jetzt nach jedem Start, dass das System ihn wach hält, und sagt es ihm sonst noch einmal."
+      },
+      {
+        "label": "Gründlicher geprüft",
+        "text": "Der Selbsttest nimmt beim Antippen nur noch klare Zahlen an und prüft, dass Lichtwerte, die auf den Sensor gewartet haben, im offenen Verlauf ankommen."
+      }
+    ]
+  },
+  {
     "version": "261206223212.0.0",
     "scheme": "inspr-calver-3",
     "date": "6. Dezember 2026",

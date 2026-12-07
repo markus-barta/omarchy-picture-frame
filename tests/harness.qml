@@ -36,7 +36,10 @@
 //                            a whole touch: down at that share of the item's
 //                            width and height, slid dx, dy px in three moves,
 //                            up there; the next step straight after (no
-//                            commas, so it can stand in steps= too)
+//                            commas, so it can stand in steps= too); each
+//                            of the four is a plain number such as 0.5 or
+//                            -27.5, anything else (blank, Infinity, 1e3) is
+//                            not understood and nothing is touched
 //   shot:<label>            a picture now, without the wait before it
 // more=<file>: further steps, one a line, that the test appends while the
 // app runs (with stop=, the app waits for them after its steps).
@@ -244,8 +247,10 @@ Item {
         if (what.startsWith("touch:")) {
             const parts = what.split(":"), item = named(parts[1], win.contentItem)
             const at0 = [Number(parts[2]), Number(parts[3])], by = [Number(parts[4]), Number(parts[5])]
+            // Number() reads a blank as 0 and takes Infinity: only plain numbers count
+            const plain = /^-?(\d+\.?\d*|\.\d+)$/
             let sent = false
-            if (parts.length !== 6 || at0.concat(by).some(isNaN)) {
+            if (parts.length !== 6 || !parts.slice(2).every((part) => plain.test(part))) {
                 console.log("harness: touch " + parts.slice(1).join(":") + " not understood (touch:name:fx:fy:dx:dy)")
             } else if (item) {
                 const x0 = item.width * at0[0], y0 = item.height * at0[1]

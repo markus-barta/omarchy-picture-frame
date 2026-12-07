@@ -90,5 +90,11 @@ mark=$(looks); step look:stageTouch@before; touch 0.85,0.15 0,0 t9
 step touch:stageTouch:0.24:0.15:0:0 wait:1.5 look:stageTouch@back
 check "P9: a still tap on the right quarter and one on the left: forward one photo and back to the same one" \
       'lk["t9"]["at"] == fwd(lk["before"]) and lk["back"]["at"] == lk["before"]["at"]'
+# The harness itself: a touch step with a blank or an endless number is
+# refused, not read as 0 (which would tap the middle and open the bar).
+mark=$(looks); step look:stageTouch@before touch:stageTouch:0.5::0:0 touch:stageTouch:0.5:0.5:Infinity:0 \
+                    wait:1.5 look:stageTouch@after
+check "P10: touch steps with a blank field or Infinity are not understood and touch nothing" \
+      'text.count("not understood") == 2 and lk["after"] == lk["before"]'
 app_stop "the checks are done"
 app_wait
