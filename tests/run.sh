@@ -58,10 +58,12 @@ python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
 python    120  48   selftest-test.py @app/frame-selftest.py
-python    30   9    shell-awake-test.sh @app/shell-awake
-python    120  9    launcher-awake-test.sh @app
+python    60   32   shell-awake-test.sh @app/shell-awake
+python    30   13   supervise-inventory-test.py @app
+python    420  43   launcher-awake-test.sh @app
 pictures  300  6    sheet-pictures.sh @app @before
 tablet    600  11   sandbox-test.sh @app
+tablet    120  3    unit-u1-test.sh @app
 PLAN
 }
 groups=$(plan | awk '{ print $1 }' | uniq | tr '\n' ' ')

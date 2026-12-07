@@ -1,95 +1,134 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# shell-awake check: with the stay-awake mark set and Omarchy's shell
-# allowing idle, it tells the shell to stay awake; in every other case it
-# leaves the shell alone. shell-awake allow: tells the shell to allow idle
-# and says whether it answered. A stand-in qs answers the shell's status and
-# writes down each call, a stand-in timeout writes down its limits; the PATH
-# holds only the stand-ins, so the real shell is never asked.
+# shell-awake hold, verify and allow against a stand-in qs. For each call the
+# stand-in answers what the case sets: the exit code, what it prints on
+# stdout and on stderr, and what it does to the mark file. It writes down
+# every call. The PATH holds the stand-in and the real coreutils (timeout),
+# HOME is the test's own: the real shell is never asked.
+# Results: 0 done, 3 no shell running (exit 255 AND "No running instances
+# for", on either stream), 1 anything else.
 # usage: shell-awake-test.sh <shell-awake>
 tool=$(cd "$(dirname "${1:?usage: shell-awake-test.sh <shell-awake>}")" && pwd)/$(basename "$1")
 mkdir -p "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}"
 T=$(mktemp -d "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}/shell-awake.XXXXXX") || exit 1
-mkdir -p "$T/bin" "$T/nobin" "$T/home"
+mkdir -p "$T/bin" "$T/home"
 cat > "$T/bin/qs" <<'QS'
-#!/bin/sh
-PATH=/usr/bin:/bin
-echo "$*" >> "$T_CALLS"
-case "$*" in
-*"ipc call idle status")
-    [ -s "$T_STATUS" ] || exit 1
-    cat "$T_STATUS"
-    # the user allows idle while the shell answers
-    [ -e "$T_DROP" ] && rm -f "$HOME/.local/state/omarchy/indicators/stay-awake"
-    ;;
-*"ipc call idle disable") echo disabled ;;
-*"ipc call idle enable") [ -s "$T_STATUS" ] || exit 1; echo enabled ;;
+#!/bin/bash
+fn=${@: -1}
+echo "$fn" >> "$T_SPEC/calls"
+mark="$HOME/.local/state/omarchy/indicators/stay-awake"
+case "$(cat "$T_SPEC/$fn.mark" 2>/dev/null)" in
+create) mkdir -p "${mark%/*}" && : > "$mark" ;;
+remove) rm -f "$mark" ;;
 esac
+[ -f "$T_SPEC/$fn.out" ] && cat "$T_SPEC/$fn.out"
+[ -f "$T_SPEC/$fn.err" ] && cat "$T_SPEC/$fn.err" >&2
+exit "$(cat "$T_SPEC/$fn.code" 2>/dev/null || echo 0)"
 QS
-cat > "$T/bin/timeout" <<'TIMEOUT'
-#!/bin/sh
-# keeps the PATH: the qs it starts must be the stand-in
-echo "timeout $1 $2 $3 $4" >> "$T_CALLS"
-[ "$1" = --foreground ] && shift
-[ "$1" = -k ] && shift 2
-shift
-exec "$@"
-TIMEOUT
-chmod +x "$T/bin/qs" "$T/bin/timeout"
-cp "$T/bin/timeout" "$T/nobin/timeout"
+chmod +x "$T/bin/qs"
+real_timeout=$(PATH=/usr/bin:/bin command -v timeout) || { echo "FAIL no timeout"; exit 1; }
+ln -s "$real_timeout" "$T/bin/timeout"
+for tool_name in sleep grep cat mkdir rm; do
+    ln -s "$(PATH=/usr/bin:/bin command -v $tool_name)" "$T/bin/$tool_name"
+done
 
-# run <mark: yes|no> <the shell's status, "" for none> [<mode>] [<PATH>] [drop]: sets code, out, calls
+absent='No running instances for "/usr/share/omarchy/shell/shell.qml"  present on the current display "wayland/wayland-0"'
+noconfig='Could not open config file at "/usr/share/omarchy/shell/shell.qml"'
+awake='{"enabled":false,"stayAwake":true,"stayAwakeStateLoaded":true}'
+idle='{"enabled":true,"stayAwake":false,"stayAwakeStateLoaded":true}'
+n=0
+# case <mode> <mark before: yes|no> then per call: <fn>=<code>|<stdout>|<stderr>|<mark effect>
 run() {
-    : > "$T/calls"
-    rm -rf "$T/home/.local" "$T/drop"
-    if [ "$1" = yes ]; then
-        mkdir -p "$T/home/.local/state/omarchy/indicators" && : > "$T/home/.local/state/omarchy/indicators/stay-awake"
-    fi
-    printf '%s' "$2" > "$T/status"
-    [ "${5:-}" = drop ] && : > "$T/drop"
-    out=$(HOME="$T/home" PATH="${4:-$T/bin}" T_CALLS="$T/calls" T_STATUS="$T/status" T_DROP="$T/drop" \
-          /bin/sh "$tool" ${3:+"$3"} 2>&1)
+    local mode=$1 before=$2 spec fn rest; shift 2
+    n=$((n + 1))
+    S="$T/case$n"; mkdir -p "$S"; : > "$S/calls"
+    rm -rf "$T/home/.local"
+    [ "$before" = yes ] && mkdir -p "$T/home/.local/state/omarchy/indicators" && : > "$T/home/.local/state/omarchy/indicators/stay-awake"
+    for spec in "$@"; do
+        fn=${spec%%=*}; rest=${spec#*=}
+        IFS='|' read -r c o e m <<< "$rest"
+        echo "$c" > "$S/$fn.code"
+        [ -n "$o" ] && printf '%s\n' "$o" > "$S/$fn.out"
+        [ -n "$e" ] && printf '%s\n' "$e" > "$S/$fn.err"
+        [ -n "$m" ] && echo "$m" > "$S/$fn.mark"
+    done
+    HOME="$T/home" PATH="$T/bin" T_SPEC="$S" /bin/sh "$tool" "$mode" > "$S/out" 2>&1
     code=$?
-    calls=$(cat "$T/calls")
+    calls=$(tr '\n' ' ' < "$S/calls")
 }
 check() {
-    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | exit $code, said [$out], calls [$calls]"; fi
+    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1  | exit $code, calls [$calls], said [$(tr '\n' ' ' < "$S/out")]"; fi
 }
-allowing='{"enabled":true,"stayAwake":false,"stayAwakeStateLoaded":true,"idle":false}'
-awake='{"enabled":false,"stayAwake":true,"stayAwakeStateLoaded":true,"idle":false}'
-shell="-p /usr/share/omarchy/shell/shell.qml ipc call idle"
-limit="timeout --foreground -k 2 10"
+marked() { [ -f "$T/home/.local/state/omarchy/indicators/stay-awake" ]; }
 
-run yes "$allowing"
-check "S1: the mark set, the shell allowing idle: it asks the shell, then tells it to stay awake, and says so; each call has a time limit that ends in a kill and stays in the caller's process group" \
-      '[ $code = 0 ] && [ "$calls" = "$limit
-$shell status
-$limit
-$shell disable" ] && [[ $out == *"told it again"* ]]'
-run yes "$awake"
-check "S2: the mark set, the shell already staying awake: it only asks" \
-      '[ $code = 0 ] && [ "$calls" = "$limit
-$shell status" ] && [ -z "$out" ]'
-run no "$allowing"
-check "S3: no mark: the shell is left alone, not even asked" \
-      '[ $code = 0 ] && [ -z "$calls" ] && [ -z "$out" ]'
-run yes "$allowing" check "$T/nobin"
-check "S4: no qs at all (no Omarchy shell): nothing happens, it ends well" \
-      '[ $code = 0 ] && [ -z "$out" ]'
-run yes ""
-check "S5: the shell gives no answer (not running): it does not tell it anything" \
-      '[ $code = 0 ] && [ "$calls" = "$limit
-$shell status" ] && [ -z "$out" ]'
-run yes "$allowing" check "" drop
-check "S6: idle allowed while the shell answers (the mark gone by then): it does not tell the shell to stay awake" \
-      '[ $code = 0 ] && [[ $calls != *disable* ]] && [ -z "$out" ] && [ ! -e "$T/home/.local/state/omarchy/indicators/stay-awake" ]'
-run yes "$awake" allow
-check "S7: allow: it tells the shell to allow idle and ends 0" \
-      '[ $code = 0 ] && [ "$calls" = "$limit
-$shell enable" ]'
-run yes "" allow
-check "S8: allow, the shell not answering: it ends 1, so that the mark is taken away by hand" \
-      '[ $code = 1 ]'
-run yes "$awake" allow "$T/nobin"
-check "S9: allow with no qs at all: it ends 1" \
-      '[ $code = 1 ]'
+# hold
+run hold no "disable=0|disabled||create" "status=0|$awake||"
+check "H1: hold: the shell says disabled, writes the mark, says it stays awake: 0" '[ $code = 0 ] && [ "$calls" = "disable status " ]'
+run hold no "disable=0|disabled||" "status=0|$awake||"
+check "T19a: hold: the mark never appears (state reads true): 1 after the 3 s wait, no status call" '[ $code = 1 ] && [ "$calls" = "disable " ]'
+run hold no "disable=0|disabled||create" "status=0|$idle||"
+check "T19b: hold: the mark appears but the state reads false: 1" '[ $code = 1 ] && [ "$calls" = "disable status " ]'
+run hold no "disable=255|$absent||"
+check "T9a: hold: no shell running (exit 255, the message on stdout): 3" '[ $code = 3 ]'
+run hold no "disable=255||$absent|"
+check "T9c: hold: no shell running, the message on stderr only: 3" '[ $code = 3 ]'
+run hold no "disable=255|$noconfig||"
+check "T25a: hold: exit 255 with another message: 1" '[ $code = 1 ]'
+run hold no "disable=0|Function not found.||"
+check "T25b: hold: \"Function not found.\": 1" '[ $code = 1 ]'
+run hold no "disable=124|||"
+check "T25c: hold: the call timed out (124): 1" '[ $code = 1 ]'
+run hold no "disable=1||$absent|"
+check "T25j: hold: the no-shell message with exit 1: 1" '[ $code = 1 ]'
+run hold no "disable=0|$absent||"
+check "T25k: hold: the no-shell message with exit 0: 1" '[ $code = 1 ]'
+run hold no "disable=1|disabled||create" "status=0|$awake||"
+check "T34a: hold: \"disabled\" but exit 1: 1, no further call" '[ $code = 1 ] && [ "$calls" = "disable " ]'
+run hold no "disable=0|disabled||create" "status=1|$awake||"
+check "T34b: hold: the status says awake but exits 1: 1" '[ $code = 1 ] && [ "$calls" = "disable status " ]'
+run hold no "disable=0|disabled||create" "status=255|$absent||"
+check "H2: hold: the shell goes away before the status call: 3" '[ $code = 3 ]'
+
+# verify
+run verify yes "status=0|$awake||"
+check "V1: verify: awake and the mark there: 0" '[ $code = 0 ] && [ "$calls" = "status " ]'
+run verify no "status=0|$awake||"
+check "T33a: verify: the mark missing, the state awake: 1" '[ $code = 1 ]'
+run verify yes "status=0|$idle||"
+check "T33b: verify: the mark there, the state idle: 1" '[ $code = 1 ]'
+run verify yes "status=255||$absent|"
+check "V2: verify: no shell running: 3" '[ $code = 3 ]'
+run verify yes "status=255|$noconfig||"
+check "T25d: verify: exit 255 with another message: 1" '[ $code = 1 ]'
+run verify yes "status=0|Function not found.||"
+check "T25e: verify: \"Function not found.\": 1" '[ $code = 1 ]'
+run verify yes "status=137|||"
+check "T25f: verify: the call was killed (137): 1" '[ $code = 1 ]'
+run verify yes "status=1||$absent|"
+check "T25l: verify: the no-shell message with exit 1: 1" '[ $code = 1 ]'
+run verify yes "status=0|$absent||"
+check "T25m: verify: the no-shell message with exit 0: 1" '[ $code = 1 ]'
+run verify yes "status=1|$awake||"
+check "T34c: verify: awake and the mark there, but exit 1: 1" '[ $code = 1 ]'
+
+# allow
+run allow yes "enable=0|enabled||remove"
+check "A1: allow: the shell says enabled: 0" '[ $code = 0 ] && [ "$calls" = "enable " ]'
+run allow yes "enable=255|$absent||"
+check "T9b: allow: no shell running: 3" '[ $code = 3 ]'
+run allow yes "enable=255|$noconfig||"
+check "T25g: allow: exit 255 with another message: 1" '[ $code = 1 ]'
+run allow yes "enable=0|Function not found.||"
+check "T25h: allow: \"Function not found.\": 1" '[ $code = 1 ]'
+run allow yes "enable=124|||"
+check "T25i: allow: the call timed out (124): 1" '[ $code = 1 ]'
+run allow yes "enable=1||$absent|"
+check "T25n: allow: the no-shell message with exit 1: 1" '[ $code = 1 ]'
+run allow yes "enable=0|$absent||"
+check "T25o: allow: the no-shell message with exit 0: 1" '[ $code = 1 ]'
+run allow yes "enable=1|enabled||remove"
+check "T34d: allow: \"enabled\" but exit 1: 1" '[ $code = 1 ]'
+
+# usage
+run nonsense no
+check "U: an unknown mode: 2 and no call" '[ $code = 2 ] && [ -z "$calls" ]'

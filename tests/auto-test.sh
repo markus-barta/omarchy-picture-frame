@@ -48,6 +48,9 @@ print("%s %s  | %r%s" % ("ok  " if ok else "FAIL", name, n, " | " + why if why a
 PY
 }
 watch() { local i; for i in $(seq 1 "$1"); do step wait:0.5 look:autoBrightness; done; }
+# until_seen <n>: waits (at most 10 s) until n looks have been logged; last_at: the last one's brightness
+until_seen() { local end=$((SECONDS + 10)); until [ "$(seen)" -ge "$1" ]; do [ $SECONDS -ge $end ] && return 1; sleep 0.05; done; }
+last_at() { grep "harness: look autoBrightness " "$log" | tail -1 | sed 's/.*harness: look autoBrightness //' | python3 -c 'import json, sys; print(json.load(sys.stdin)["at"])'; }
 soon() { awk '{ printf "%.3f", $1 + 20 }' /proc/uptime; }
 hand() { printf '%s' "$1" > "$R/remote/inbox.new" && mv "$R/remote/inbox.new" "$R/remote/inbox.json"; }
 
@@ -117,9 +120,18 @@ check "A11: the server sends the brightness it has (0.5) as the light drops: it 
 mark=$(seen); step do:autoBrightness:setAt:0.3; watch 6
 check "C3a: set by hand below the floor (0.3 at 100 lx)" 'len(a) >= 6 and n["ref"] == [100, 0.3] and abs(n["at"] - 0.3) < 0.006'
 lux 400
-mark=$(seen); watch 3; step look:autoBrightness do:autoBrightness:nightNowRead; watch 6; step do:autoBrightness:wake; watch 3
+# Mid-glide by what the frame shows, not by the clock (a busy runner glides
+# further in the same time): one look at a time until the brightness is past
+# 0.36, then "night now" at once.
+mark=$(seen)
+for look in $(seq 1 40); do
+    step wait:0.25 look:autoBrightness
+    until_seen $((mark + look)) || break
+    awk -v at="$(last_at)" 'BEGIN { exit !(at > 0.36) }' && break
+done
+mark=$(seen); step look:autoBrightness do:autoBrightness:nightNowRead; watch 6; step do:autoBrightness:wake; watch 3
 check "C3: night now mid-glide below the floor, the backlight read during the fade: the night keeps the brightness reached, and the wake brings it back" \
-      'len(a) >= 13 and 0.36 < a[3]["at"] < 0.55 and a[9]["black"] > 0.36 and abs(a[9]["black"] - a[3]["at"]) < 0.08 and min(x["at"] for x in a[10:]) > a[9]["black"] - 0.006'
+      'len(a) >= 10 and 0.36 < a[0]["at"] < 0.55 and a[6]["black"] > 0.36 and abs(a[6]["black"] - a[0]["at"]) < 0.08 and min(x["at"] for x in a[7:]) > a[6]["black"] - 0.006'
 lux 100
 
 # switched off in the middle of a glide up from below the floor: the brightness

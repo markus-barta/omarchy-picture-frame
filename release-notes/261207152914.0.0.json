@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207152914.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T15:29:14Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Stays awake, reliably",
+  "headline_de": "Bleibt wach, ganz verlässlich",
+  "items": [
+    {
+      "pill_en": "Stays awake",
+      "pill_de": "Bleibt wach",
+      "benefit_en": "The frame now asks the iPad's shell through its own command to stay awake, checks again after 30 seconds and 2 minutes, and allows sleep again only when it is quit on purpose. A restart or an update no longer lets the iPad fall asleep.",
+      "benefit_de": "Der Rahmen bittet die Shell des iPads jetzt über ihren eigenen Befehl, wach zu bleiben, prüft das nach 30 Sekunden und 2 Minuten noch einmal und lässt das Einschlafen nur wieder zu, wenn man ihn bewusst beendet. Ein Neustart oder ein Update lässt das iPad nicht mehr einschlafen.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Cleanly run",
+      "pill_de": "Sauber gesteuert",
+      "benefit_en": "A small supervisor now starts and stops the slideshow so that a signal can reach only the slideshow itself and nothing is left behind; the end of the night (brightness, album sync) comes as before, however the frame ends.",
+      "benefit_de": "Ein kleiner Aufseher startet und beendet die Diashow jetzt so, dass ein Signal nur sie selbst erreichen kann und nichts übrig bleibt; das Ende der Nacht (Helligkeit, Album-Abgleich) kommt wie bisher, wie immer der Rahmen endet.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

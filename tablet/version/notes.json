@@ -1,5 +1,23 @@
 [
   {
+    "version": "261207152914.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Bleibt wach, ganz verlässlich",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bleibt wach",
+        "text": "Der Rahmen bittet die Shell des iPads jetzt über ihren eigenen Befehl, wach zu bleiben, prüft das nach 30 Sekunden und 2 Minuten noch einmal und lässt das Einschlafen nur wieder zu, wenn man ihn bewusst beendet. Ein Neustart oder ein Update lässt das iPad nicht mehr einschlafen."
+      },
+      {
+        "label": "Sauber gesteuert",
+        "text": "Ein kleiner Aufseher startet und beendet die Diashow jetzt so, dass ein Signal nur sie selbst erreichen kann und nichts übrig bleibt; das Ende der Nacht (Helligkeit, Album-Abgleich) kommt wie bisher, wie immer der Rahmen endet."
+      }
+    ]
+  },
+  {
     "version": "261207130654.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",
