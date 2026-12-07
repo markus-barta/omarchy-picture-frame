@@ -58,6 +58,7 @@ python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   9    faces-summary-test.py @app/frame-faces.py
 python    120  48   selftest-test.py @app/frame-selftest.py
+python    30   5    shell-awake-test.sh @app/shell-awake
 pictures  300  6    sheet-pictures.sh @app @before
 tablet    600  11   sandbox-test.sh @app
 PLAN

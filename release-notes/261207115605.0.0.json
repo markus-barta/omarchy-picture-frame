@@ -1,0 +1,30 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207115605.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T11:56:05Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Stays awake",
+  "headline_de": "Bleibt wach",
+  "items": [
+    {
+      "pill_en": "Stays awake",
+      "pill_de": "Bleibt wach",
+      "benefit_en": "After an update the iPad sometimes fell asleep five minutes later with the frame running, and stayed dark until the next press of the power button. The frame now checks after every start that the system keeps it awake, and tells it again if not.",
+      "benefit_de": "Nach einem Update schlief das iPad manchmal fünf Minuten später ein, obwohl der Rahmen lief, und blieb dunkel bis zum nächsten Druck auf die Ein-Taste. Der Rahmen prüft jetzt nach jedem Start, dass das System ihn wach hält, und sagt es ihm sonst noch einmal.",
+      "group": "fixes"
+    },
+    {
+      "pill_en": "Checked more closely",
+      "pill_de": "Gründlicher geprüft",
+      "benefit_en": "The self-test now takes only plain numbers for its taps and checks that light readings that waited on the sensor reach the open history.",
+      "benefit_de": "Der Selbsttest nimmt beim Antippen nur noch klare Zahlen an und prüft, dass Lichtwerte, die auf den Sensor gewartet haben, im offenen Verlauf ankommen.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

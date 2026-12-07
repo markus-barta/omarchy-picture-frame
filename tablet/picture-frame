@@ -130,6 +130,9 @@ fi
 
 QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
 child=$!
+# The shell may have missed the mark, taken away by the frame before this one
+# and set again here within a moment (shell-awake says how): ask it twice.
+( for pause in 3 30; do sleep "$pause"; "$app/shell-awake"; done ) &
 wait "$child"
 status=$?
 night_over

@@ -93,7 +93,7 @@ elif address:
     print("remote: server named; the frame asks to be let in, its code stands at the foot of its settings")
 REMOTE
 
-chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/frame-selftest.py" \
+chmod +x "$app/picture-frame" "$app/frame-sync.py" "$app/frame-faces.py" "$app/frame-remote.py" "$app/frame-selftest.py" "$app/shell-awake" \
     "$app/setup.sh" "$app/remove.sh"
 cp "$app"/units/picture-frame.service "$app"/units/picture-frame-sync.service "$app"/units/picture-frame-sync.timer \
     "$app"/units/picture-frame-sync.path "$app"/units/picture-frame-faces.service "$app"/units/picture-frame-remote.service \
