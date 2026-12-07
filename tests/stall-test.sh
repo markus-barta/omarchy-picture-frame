@@ -28,11 +28,12 @@ looks() { local n; n=$(grep -c 'harness: look ' "$R/run.log" 2>/dev/null); echo 
 # a pipe gets its text from the pipe (written before the pipe is swapped for
 # a plain file with that text, so it is there when the read wakes); every
 # read after that finds the plain file. hush: both are silent pipes again.
-answer() {
-    python3 - "$R/battery/uevent" 'POWER_SUPPLY_STATUS=Discharging
+answer() {  # [<file> <text>]...   (default: the battery and the light)
+    [ $# -gt 0 ] || set -- "$R/battery/uevent" 'POWER_SUPPLY_STATUS=Discharging
 POWER_SUPPLY_CAPACITY=64
 ' "$R/light/iio:device0/in_illuminance_input" '182
-' <<'PY2'
+'
+    python3 - "$@" <<'PY2'
 import os, stat, sys, time
 held = []
 for path, text in zip(sys.argv[1::2], sys.argv[2::2]):
@@ -48,10 +49,30 @@ for fd in held:
     os.close(fd)        # the waiting read ends here, with its text
 PY2
 }
-hush() {
-    for path in "$R/battery/uevent" "$R/light/iio:device0/in_illuminance_input"; do
+hush() {  # [<file>]...   (default: the battery and the light)
+    [ $# -gt 0 ] || set -- "$R/battery/uevent" "$R/light/iio:device0/in_illuminance_input"
+    for path in "$@"; do
         mkfifo "$path.new" && mv "$path.new" "$path"
     done
+}
+# answer_one <pipe> <text>: the one read waiting on that pipe gets the text;
+# the pipe stays as it is, so every read after it waits again.
+answer_one() {
+    python3 - "$1" "$2" <<'PY3'
+import errno, os, sys, time
+path, text = sys.argv[1], sys.argv[2]
+end = time.monotonic() + 10
+while True:
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)   # only with a read waiting on it
+        break
+    except OSError as error:
+        if error.errno != errno.ENXIO or time.monotonic() > end:
+            sys.exit("answer_one: no read waiting on %s" % path)
+        time.sleep(0.05)
+os.write(fd, text.encode())
+os.close(fd)
+PY3
 }
 # check <name> <python expression>: waits up to 20 s for it to hold. In it:
 #   lk   label -> what look:<item>@label showed since the mark
@@ -109,15 +130,26 @@ check "W4: the sensor found and the pipes silent again: with a sweep and a batte
 mark=$(looks); step call:open:history wait:2 look:historySheet@h1 touch:stageTouch:0.05:0.05:0:0 wait:0.5 look:stageTouch@h2
 check "W5: the history open 2 s with its live reads waiting: it shows no live value yet, and a tap beside it closes it" \
       'lk["h1"]["shown"] and lk["h1"]["sensors"] == ["0x29 -"] and lk["h2"]["osd"] == ""'
-# Open it again while the pipes are still silent and leave it open; then they
-# answer. The reads that were waiting must come through into the open history,
-# with no new opening to start fresh ones.
-mark=$(looks); step call:open:history wait:2 look:historySheet@h3
-check "W6a: the history open again, the pipes still silent: no live value yet" \
-      'lk["h3"]["shown"] and lk["h3"]["sensors"] == ["0x29 -"]'
+# The pipes answer and everything that waited comes through. Then only the
+# history's own live read is made to wait: the counts (both_raw, which only
+# the history reads; the sweeps read the light) become a silent pipe, and the
+# history opens. Exactly that one read gets its answer, every read after it
+# waits for good: the history can show the counts only by taking the answer
+# of the read that waited, never from a fresh one.
 answer
-mark=$(looks); step wait:3 look:historySheet@h4
-check "W6: once they answer, the history still open shows the sensor live (4321 counts)" \
+mark=$(looks); step wait:2 look:stageTouch@drained
+check "W6-: everything that waited has come through (the step before the counts go silent)" 'lk["drained"]["osd"] == ""'
+hush "$R/light/iio:device0/in_illuminance_both_raw"
+mark=$(looks); step call:open:history wait:2 look:historySheet@h3
+check "W6a: the history open, its live read waiting on the counts: no live value yet" \
+      'lk["h3"]["shown"] and lk["h3"]["sensors"] == ["0x29 -"]'
+answer_one "$R/light/iio:device0/in_illuminance_both_raw" '4321
+'
+mark=$(looks); step wait:2 look:historySheet@h4
+check "W6: the read that waited is answered: the history, still open, shows the sensor live (4321 counts)" \
       'lk["h4"]["shown"] and lk["h4"]["sensors"] == ["0x29 4321"]'
+# Reads after it still wait on the counts; they are let through, so the app can end.
+answer "$R/light/iio:device0/in_illuminance_both_raw" '4321
+'
 app_stop "the checks are done"
 app_wait

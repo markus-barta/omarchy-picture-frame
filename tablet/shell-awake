@@ -1,25 +1,42 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Brings Omarchy's shell in line with the stay-awake mark. The shell learns
+# Keeps Omarchy's shell in line with the stay-awake mark. The shell learns
 # of the mark through a watch on its folder and reads it again after each
 # change; when the mark is taken away and set again within a moment, as a
 # restart of the frame does, it can keep the moment between as its state:
 # idle allowed, the mark set. Five minutes later it locks, and the tablet
 # sleeps under a running frame (seen 2026-12-06, release 47's install).
 # Told through the shell's own command, it holds the state at once.
-#   shell-awake     with the mark set and the shell allowing idle, tell it
-#                   to stay awake; otherwise do nothing
+#   shell-awake [check]   with the mark set and the shell allowing idle, tell
+#                         it to stay awake; the mark is looked at again right
+#                         before, so that idle allowed meanwhile stays allowed
+#   shell-awake allow     tell the shell to allow idle (it takes the mark away
+#                         itself, after any "stay awake" it is still writing);
+#                         ends 1 when the shell does not answer
 # OMARCHY_SHELL_QML  the shell to ask (default: Omarchy's own)
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 shell_qml=${OMARCHY_SHELL_QML:-/usr/share/omarchy/shell/shell.qml}
-[ -f "$mark" ] || exit 0
-command -v qs >/dev/null 2>&1 || exit 0
 idle() {
-    OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
+    OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy} timeout -k 2 10 qs -p "$shell_qml" ipc call idle "$1" 2>/dev/null
 }
-case "$(idle status)" in
-*'"stayAwake":false'*)
-    idle disable >/dev/null && echo "shell-awake: the shell had missed the stay-awake mark; told it again"
+case "${1:-check}" in
+check)
+    [ -f "$mark" ] || exit 0
+    command -v qs >/dev/null 2>&1 || exit 0
+    case "$(idle status)" in
+    *'"stayAwake":false'*)
+        [ -f "$mark" ] || exit 0
+        idle disable >/dev/null && echo "shell-awake: the shell had missed the stay-awake mark; told it again"
+        ;;
+    esac
+    exit 0
+    ;;
+allow)
+    command -v qs >/dev/null 2>&1 || exit 1
+    [ "$(idle enable)" = enabled ]
+    ;;
+*)
+    echo "usage: shell-awake [check|allow]" >&2
+    exit 2
     ;;
 esac
-exit 0

@@ -1,5 +1,23 @@
 [
   {
+    "version": "261207121328.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Bleibt verlässlich wach",
+    "intro": "",
+    "items": [
+      {
+        "label": "Bleibt wach",
+        "text": "Der Rahmen prüft jetzt alle zwei Minuten, dass das System ihn wach hält, nicht nur kurz nach dem Start, und gibt das Einschlafen beim Beenden über das System selbst wieder frei."
+      },
+      {
+        "label": "Gründlicher geprüft",
+        "text": "Der Selbsttest prüft den Start und das Ende des Rahmens mit dem Wachhalten und weist nach, dass ein Lichtwert, der auf den Sensor gewartet hat, wirklich im offenen Verlauf ankommt."
+      }
+    ]
+  },
+  {
     "version": "261207115605.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",

@@ -38,8 +38,9 @@
 //                            up there; the next step straight after (no
 //                            commas, so it can stand in steps= too); each
 //                            of the four is a plain number such as 0.5 or
-//                            -27.5, anything else (blank, Infinity, 1e3) is
-//                            not understood and nothing is touched
+//                            -27.5 that stays finite, anything else (blank,
+//                            Infinity, 1e3, 400 digits) is not understood
+//                            and nothing is touched
 //   shot:<label>            a picture now, without the wait before it
 // more=<file>: further steps, one a line, that the test appends while the
 // app runs (with stop=, the app waits for them after its steps).
@@ -250,7 +251,8 @@ Item {
             // Number() reads a blank as 0 and takes Infinity: only plain numbers count
             const plain = /^-?(\d+\.?\d*|\.\d+)$/
             let sent = false
-            if (parts.length !== 6 || !parts.slice(2).every((part) => plain.test(part))) {
+            // and a plain number with 400 digits still turns into Infinity
+            if (parts.length !== 6 || !parts.slice(2).every((part) => plain.test(part) && isFinite(Number(part)))) {
                 console.log("harness: touch " + parts.slice(1).join(":") + " not understood (touch:name:fx:fy:dx:dy)")
             } else if (item) {
                 const x0 = item.width * at0[0], y0 = item.height * at0[1]
