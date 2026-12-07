@@ -1,5 +1,19 @@
 [
   {
+    "version": "261207162912.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "7. Dezember 2026",
+    "kind": "maintenance",
+    "headline": "Gründlicher geprüft",
+    "intro": "",
+    "items": [
+      {
+        "label": "Gründlicher geprüft",
+        "text": "Die Tests für das Wachbleiben finden jetzt jeden übrig gebliebenen Prozess, auch einen, der sich nicht selbst gemeldet hat, schicken ihre Signale nur noch über einen Griff, der keinen fremden Prozess treffen kann, und prüfen unter dem echten systemd, dass nach einem Stopp wirklich nichts übrig bleibt. Am Rahmen selbst ändert sich nichts."
+      }
+    ]
+  },
+  {
     "version": "261207152914.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",
