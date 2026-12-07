@@ -78,9 +78,17 @@ allow_idle() {
 # asks itself, in the foreground: a TERM that comes meanwhile is taken once
 # the question is answered (at most 12 s), so a "stay awake" on its way
 # always reaches the shell before the "allow idle" of the way out.
+# Whether a job of this shell still runs, by the shell's own list of its
+# jobs: a number alone could belong to another process by then.
+runs() {
+    case " $(jobs -rp | tr '\n' ' ') " in *" $1 "*) return 0 ;; esac
+    return 1
+}
 pauser=
 end_pause() {
-    [ -n "$pauser" ] && kill "$pauser" 2>/dev/null && wait "$pauser" 2>/dev/null
+    [ -n "$pauser" ] || return 0
+    runs "$pauser" && kill "$pauser" 2>/dev/null
+    wait "$pauser" 2>/dev/null
     pauser=
 }
 
@@ -119,7 +127,7 @@ NIGHT
 }
 
 child=
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; end_pause; night_over; allow_idle; exit 0' TERM INT
+trap 'end_pause; runs "$child" && kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; night_over; allow_idle; exit 0' TERM INT
 # The battery of the tablet, and its backlight where this user may set it.
 battery=
 for supply in /sys/class/power_supply/*; do
@@ -146,20 +154,28 @@ fi
 QT_QPA_PLATFORM=wayland qml6 "$app/Main.qml" -- "photos=$photos" "battery=$battery" "backlight=$backlight" "light=$sensors" "names=$names" "remote=$remote" &
 child=$!
 pause=${FRAME_AWAKE_FIRST:-3}
+status=
 while :; do
     sleep "$pause" &
     pauser=$!
     # whichever ends first: the app (then its exit status) or the pause
     ended=
     wait -n -p ended "$child" "$pauser"
-    status=$?
-    [ "$ended" = "$child" ] && break
-    [ -z "$ended" ] && ! kill -0 "$child" 2>/dev/null && break
-    pauser=
+    waited=$?
+    if [ "$ended" = "$child" ]; then status=$waited; break; fi
+    end_pause
+    # An app that ended during the last check may be gone from what wait -n
+    # looks at (bash 5.2): ask the list of jobs, before and after the check.
+    runs "$child" || break
     "$app/shell-awake" check
+    runs "$child" || break
     pause=${FRAME_AWAKE_EVERY:-120}
 done
 end_pause
+if [ -z "$status" ]; then
+    wait "$child"
+    status=$?
+fi
 night_over
 allow_idle
 exit "$status"

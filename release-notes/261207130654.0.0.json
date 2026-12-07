@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261207130654.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-07T13:06:54Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "maintenance",
+  "headline_en": "Ends reliably",
+  "headline_de": "Endet verlässlich",
+  "items": [
+    {
+      "pill_en": "Ends reliably",
+      "pill_de": "Endet verlässlich",
+      "benefit_en": "If the frame ends while it is checking that it is kept awake, it now notices right after the check and ends cleanly, also with older versions of the shell that runs it.",
+      "benefit_de": "Endet der Rahmen, während er gerade prüft, ob er wach gehalten wird, merkt er das jetzt gleich danach und beendet sich sauber, auch mit älteren Versionen der Shell, die ihn startet.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}

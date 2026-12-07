@@ -20,11 +20,14 @@ T=$(mktemp -d "${FRAME_TEST_DIR:-${TMPDIR:-/tmp}}/launcher-awake.XXXXXX") || exi
 mkdir -p "$T/bin"
 : > "$T/groups"
 : > "$T/sleeps"
+: > "$T/launchers"
 real_sleep=$(PATH=/usr/bin:/bin command -v sleep) || { echo "FAIL no sleep"; exit 1; }
-cat > "$T/bin/qml6" <<'STUB'
+cat > "$T/bin/qml6" <<STUB
 #!/bin/sh
-[ -n "$T_QUICK" ] && exit 0
-exec sleep 600
+[ -n "\$T_QUICK" ] && exit 0
+# an app that ends by itself after T_LIFE seconds, with exit status 3
+[ -n "\$T_LIFE" ] && { $real_sleep "\$T_LIFE"; exit 3; }
+exec $real_sleep 600
 STUB
 cat > "$T/bin/sleep" <<STUB
 #!/bin/bash
@@ -39,7 +42,7 @@ ps -o pgid= -p $$ | tr -d ' ' >> "$T_GROUPS"
 [ -e "$T_NOSHELL" ] && exit 1
 mark="$HOME/.local/state/omarchy/indicators/stay-awake"
 case "$*" in
-*"ipc call idle status") cat "$T_STATUS" ;;
+*"ipc call idle status") [ -n "$T_SLOWSTATUS" ] && sleep "$T_SLOWSTATUS"; cat "$T_STATUS" ;;
 *"ipc call idle disable")
     [ -n "$T_SLOW" ] && sleep "$T_SLOW"
     mkdir -p "${mark%/*}" && : > "$mark"
@@ -69,10 +72,12 @@ chmod +x "$T/bin/"*
 own=$(ps -o pgid= -p $$ | tr -d ' ')
 ours_group() { ps -eo pgid=,args= | awk -v group="$1" '$1 == group' | grep -q -F -e "$T/" -e "$app"; }
 ours_sleep() { ps -o args= -p "$1" 2>/dev/null | grep -q -F "launcher-awake-sleep $T"; }
+ours_launcher() { ps -o args= -p "$1" 2>/dev/null | grep -q -F "$app/picture-frame run"; }
 sleeps_left() { local one; for one in $(sort -u "$T/sleeps"); do ours_sleep "$one" && return 0; done; return 1; }
 teardown() {
-    local one groups=() pauses=()
-    [ -n "${pid:-}" ] && kill -TERM "$pid" 2>/dev/null
+    local one groups=() pauses=() launchers=()
+    for one in $(sort -u "$T/launchers"); do ours_launcher "$one" && launchers+=("$one"); done
+    for one in "${launchers[@]}"; do kill -TERM "$one" 2>/dev/null; done
     for one in $(sort -u "$T/groups"); do [ "$one" != "$own" ] && ours_group "$one" && groups+=("$one"); done
     for one in $(sort -u "$T/sleeps"); do ours_sleep "$one" && pauses+=("$one"); done
     for one in "${groups[@]}"; do kill -TERM -- "-$one" 2>/dev/null; done
@@ -80,6 +85,7 @@ teardown() {
     "$real_sleep" 0.5
     for one in "${groups[@]}"; do kill -KILL -- "-$one" 2>/dev/null; done
     for one in "${pauses[@]}"; do ours_sleep "$one" && kill -KILL "$one" 2>/dev/null; done
+    for one in "${launchers[@]}"; do ours_launcher "$one" && kill -KILL "$one" 2>/dev/null; done
 }
 trap teardown EXIT
 trap 'exit 1' INT TERM
@@ -98,13 +104,15 @@ start() {
     [ "${3:-yes}" = no ] && : > "$C/noshell"
     HOME="$C/home" XDG_CONFIG_HOME="$C/config" XDG_STATE_HOME="$C/state" XDG_CACHE_HOME="$C/cache" \
         XDG_RUNTIME_DIR="$C/run" PATH="$T/bin:/usr/bin:/bin" FRAME_AWAKE_FIRST="${first:-1}" FRAME_AWAKE_EVERY="${every:-1}" \
-        T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" T_QUICK="${5:-}" \
+        T_CALLS="$C/calls" T_GROUPS="$T/groups" T_STATUS="$C/status" T_NOSHELL="$C/noshell" T_SLOW="${4:-}" T_QUICK="${5:-}" T_LIFE="${life:-}" T_SLOWSTATUS="${slowstatus:-}" \
         "$app/picture-frame" run > "$C/out" 2>&1 &
     pid=$!
+    echo "$pid" >> "$T/launchers"
 }
 # stop: TERM to the launcher, as systemd sends it; waits for it to end
 stop() {
     kill -TERM "$pid" 2>/dev/null
+    until_or 20 'gone $pid' || { echo "     (the launcher did not end within 20 s of TERM; killed)"; kill -KILL "$pid" 2>/dev/null; }
     wait "$pid"
     code=$?
     pid=
@@ -120,7 +128,7 @@ marked() { [ -f "$C/home/.local/state/omarchy/indicators/stay-awake" ]; }
 gone() { local state; state=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$state" ] || [ "${state:0:1}" = Z ]; }
 last_idle() { grep -F "ipc call idle" "$C/calls" | tail -1 | sed 's/.* idle //'; }
 # no "stay awake" written after the last "allow idle" was
-in_order() { awk '/disable written/ { d = NR } /enable written/ { e = NR } END { exit !(e > 0 && d < e) }' "$C/calls"; }
+in_order() { awk '/disable written/ { d = NR } /enable written/ { e = NR } END { exit !(d > 0 && e > d) }' "$C/calls"; }
 
 start l1
 until_or 8 '[ $(count "idle disable") -ge 3 ]'
@@ -177,3 +185,12 @@ until_or 6 '[ -s "$T/sleeps" ] && sleeps_left'
 stop
 check "L8: TERM during a pause: the launcher ends the pause too, nothing of it is left" \
       '[ $code = 0 ] && ! sleeps_left && ! marked'
+
+# The app ends by itself (exit status 3) while a slow check (2 s) is under
+# way, the next pause would be 30 s: the launcher must see it at once after
+# the check, not after the pause, and end with the app's status.
+first=1 every=30 life=2 slowstatus=2 start l9
+until_or 8 'gone $pid' && ended=yes || ended=no
+[ $ended = yes ] && { wait "$pid"; code=$?; pid=; }
+check "L9: the app ends during a check: the launcher ends right after it with the app's exit status (3), idle allowed, no pause left" \
+      '[ $ended = yes ] && [ $code = 3 ] && ! sleeps_left && ! marked && [ "$(last_idle)" = enable ]'
