@@ -174,6 +174,7 @@ Window {
     // so that a reading changing both (6 %, discharging to 5 %, charging)
     // never passes through a critical state on its way.
     property bool batteryCritical: false
+    property bool criticalOnCable: false    // batteryCritical from a falling charge on the cable
     onBatteryCriticalChanged: {
         if (batteryCritical) {
             open("")
@@ -1339,6 +1340,7 @@ Window {
             if (isNaN(percent)) {
                 batteryPercent = -1
                 batteryCritical = false
+                criticalOnCable = false
                 return
             }
             batteryPercent = percent
@@ -1352,12 +1354,17 @@ Window {
                     fillTime(parseInt(values.CHARGE_NOW), parseInt(values.CHARGE_FULL))
                 else
                     fillTime(0, 0)
-                // on the cable but falling, it runs out all the same
-                batteryCritical = chargeFalling && percent >= 0 && percent <= 5
+                // On the cable but falling, it runs out all the same. Shown
+                // for that reason, it stays until the percent is above 5:
+                // the dimmed, still frame may gain a little, and the show
+                // would undo it. (Plugged in while on battery: it goes.)
+                criticalOnCable = batteryState === "charging" && (chargeFalling || criticalOnCable) && percent >= 0 && percent <= 5
+                batteryCritical = criticalOnCable
                 noteReading("battery", [Date.now(), percent, batteryState === "charging" && !chargeFalling ? 1 : 0])
                 return
             }
             fillTime(0, 0)
+            criticalOnCable = false
             batteryCritical = percent >= 0 && percent <= 5
             noteReading("battery", [Date.now(), percent, 0])
             // The time left, from the charge and the mean of the last currents:
