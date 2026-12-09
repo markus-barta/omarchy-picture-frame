@@ -1342,7 +1342,6 @@ Window {
                 return
             }
             batteryPercent = percent
-            noteReading("battery", [Date.now(), percent, values.STATUS === "Charging" && !chargeFalling ? 1 : 0])
             const status = values.STATUS || ""
             batteryState = status === "Discharging" ? "discharging" : status === "Charging" ? "charging"
                 : status === "Full" ? "full" : "idle"
@@ -1355,10 +1354,12 @@ Window {
                     fillTime(0, 0)
                 // on the cable but falling, it runs out all the same
                 batteryCritical = chargeFalling && percent >= 0 && percent <= 5
+                noteReading("battery", [Date.now(), percent, batteryState === "charging" && !chargeFalling ? 1 : 0])
                 return
             }
             fillTime(0, 0)
             batteryCritical = percent >= 0 && percent <= 5
+            noteReading("battery", [Date.now(), percent, 0])
             // The time left, from the charge and the mean of the last currents:
             // one reading jumps with every change of the picture.
             const current = Math.abs(parseInt(values.CURRENT_NOW))
@@ -1435,7 +1436,7 @@ Window {
     // three minutes ago: it charges again. In between, what was said stays.
     function fillTime(charge, full) {
         const now = Date.now()
-        if (!(charge >= 0) || !(full > charge)) {
+        if (!(charge >= 0) || !(full > 0)) {
             filling = []
             batteryFull = ""
             chargeFalling = false
@@ -1454,13 +1455,13 @@ Window {
         }
         const step = full / 1000
         const minute = before(60000), three = before(180000)
-        if ((minute !== null && charge - minute[1] > step) || (three !== null && charge - three[1] > step))
+        if ((minute !== null && charge - minute[1] >= step) || (three !== null && charge - three[1] >= step))
             chargeFalling = false
         else if (three !== null && charge - three[1] < -step)
             chargeFalling = true
         const span = now - kept[0][0]
         const rise = charge - kept[0][1]
-        batteryFull = !chargeFalling && three !== null && charge > three[1] && rise > 0
+        batteryFull = !chargeFalling && full > charge && three !== null && charge > three[1] && rise > 0
             ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
     }
     // ---- light ----
