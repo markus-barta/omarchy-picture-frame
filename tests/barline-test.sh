@@ -45,4 +45,26 @@ CONFIG=$R/config2 app_run run2 $R/run2.log 30 app=$app out=$R/out2 size=1024x768
 line=$(grep 'state at bar' $R/run2.log | sed 's/.* | bar line: //; s/ | next_ms.*//')
 case "$line" in *nächstes*) echo "FAIL L5: a 30-second wait: no next time in the bar  | $line";; "") echo "FAIL L5: no bar line";; *) echo "ok   L5: a 30-second wait: no next time in the bar  | $line";; esac
 echo "pictures: $R/out2"
-grep -i -E 'error|TypeError|undefined' $R/run.log $R/run2.log | sort | uniq -c | head -3
+# L6/L7: the gauge says "Charging" but the charge falls 4000 every 10 s (the
+# screen takes more than the cable gives): "lädt", then after three minutes
+# "lädt nicht", and no time to full.
+mkdir -p $R/battery3 $R/out3 $R/config3/picture-frame $R/remote3 $R/state3
+battery3() { printf 'POWER_SUPPLY_STATUS=Charging\nPOWER_SUPPLY_CAPACITY=40\nPOWER_SUPPLY_CHARGE_FULL=5000000\nPOWER_SUPPLY_CHARGE_NOW=%s\nPOWER_SUPPLY_CURRENT_NOW=300000\n' "$1" > "$R/battery3/uevent.new" && mv "$R/battery3/uevent.new" "$R/battery3/uevent"; }
+battery3 2000000
+printf '[General]\nauto=true\nrotation=%s\nshuffle=false\ndate=day\nseconds=120\nfill=false\nbrightnessScale=2\n' $rot > $R/config3/picture-frame/frame.conf
+( c=2000000; for i in $(seq 1 300); do sleep 1; [ $((i % 10)) = 0 ] || continue; c=$((c - 4000)); battery3 $c; done ) &
+F3=$!
+steps3="bar,$(printf 'photo,%.0s' $(seq 1 135))bar"
+CONFIG=$R/config3 app_run run3 $R/run3.log 300 app=$app out=$R/out3 size=1024x768 shots=0 steps=$steps3 \
+    photos=$P battery=$R/battery3 backlight=$R/backlight names=A,B remote=$R/remote3 state=$R/state3
+kill $F3 2>/dev/null; wait $F3 2>/dev/null
+python3 - $R/run3.log <<'PY3'
+import sys
+bars = [line.split(" | bar line: ")[1].split(" | next_ms")[0].strip() for line in open(sys.argv[1]) if "state at bar" in line and " | bar line: " in line]
+def say(ok, what, line): print("%s %s  | %s" % ("ok  " if ok else "FAIL", what, line))
+if len(bars) < 2:
+    print("FAIL L6: the bar was not opened twice (%d)" % len(bars)); sys.exit()
+say("lädt" in bars[0] and "lädt nicht" not in bars[0], "L6: charging, the charge falling for less than three minutes: still \"lädt\"", bars[0])
+say("lädt nicht" in bars[1] and "voll in" not in bars[1], "L7: \"Charging\" but the charge fell for four minutes: \"lädt nicht\", no time to full", bars[1])
+PY3
+grep -i -E 'error|TypeError|undefined' $R/run.log $R/run2.log $R/run3.log | sort | uniq -c | head -3

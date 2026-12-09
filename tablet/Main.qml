@@ -240,6 +240,10 @@ Window {
     property var drain: []          // the last discharge currents, to steady that estimate
     property string batteryFull: "" // "voll in ca. 2 h" while charging
     property var filling: []        // [ms, charge] while charging, the last ten minutes
+    // The gauge says "Charging" while the cable is in, even when the screen
+    // takes more than the charger gives: then the charge falls, and the line
+    // says "lädt nicht" (see fillTime).
+    property bool chargeFalling: false
     property int brightnessMax: 0
     property real brightnessAt: 1   // the slider, 0 to 1
     // The brightness asked for has been read once since the start: before
@@ -1386,8 +1390,8 @@ Window {
             { text: order.length ? (pos + 1) + " / " + order.length : "" },
             { text: short >= 2 ? "" : nextLine },
             { text: short >= 1 ? batteryShort : batteryLine, meter: "battery", level: batteryPercent / 100,
-              warn: batteryState === "discharging" && batteryPercent >= 0 && batteryPercent <= 15,
-              charging: batteryState === "charging" },
+              warn: (batteryState === "discharging" || chargeFalling) && batteryPercent >= 0 && batteryPercent <= 15,
+              charging: batteryState === "charging" && !chargeFalling },
             { text: short >= 1 ? lightShort : lightLine, meter: "light", level: lightLevel },
             { text: short >= 1 ? "" : syncShort }
         ].filter((part) => part.text !== "")
@@ -1429,6 +1433,7 @@ Window {
         if (!(charge > 0) || !(full > charge)) {
             filling = []
             batteryFull = ""
+            chargeFalling = false
             return
         }
         const kept = filling.filter((one) => one[0] <= now && now - one[0] <= 600000)
@@ -1437,6 +1442,13 @@ Window {
         const span = now - kept[0][0]
         const rise = charge - kept[0][1]
         batteryFull = span >= 180000 && rise > 0 ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
+        // Fallen by more than a thousandth of the full charge over three
+        // minutes or more: not charging. A rise ends it again; a flat
+        // reading keeps what was said.
+        if (span >= 180000 && rise < -full / 1000)
+            chargeFalling = true
+        else if (rise > 0)
+            chargeFalling = false
     }
     // ---- light ----
 
@@ -1651,7 +1663,7 @@ Window {
     readonly property string batteryShort: batteryPercent < 0 ? "" : batteryState === "full" ? "Akku voll" : "Akku " + batteryPercent + " %"
     readonly property string batteryLine: batteryPercent < 0 ? ""
         : batteryState === "full" ? "Akku voll"
-        : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? " · lädt" + (batteryFull !== "" ? ", " + batteryFull : "")
+        : "Akku " + batteryPercent + " %" + (batteryState === "charging" ? (chargeFalling ? " · lädt nicht" : " · lädt" + (batteryFull !== "" ? ", " + batteryFull : ""))
             : batteryState === "idle" ? " · am Netz"
             : batteryLeft !== "" ? " · " + batteryLeft : "")
 
@@ -3163,12 +3175,13 @@ Window {
             Glyph { visible: win.serverAway; kind: "cloud-off"; tone: win.overlay === "plate" ? "dark" : "light" }
             Glyph { visible: win.syncFailed; kind: "refresh-cw-off"; tone: win.overlay === "plate" ? "dark" : "light" }
         }
-        // On battery and getting low: the one thing shown without being asked.
+        // On battery, or on the cable with the charge falling, and getting
+        // low: the one thing shown without being asked.
         Row {
             id: lowBattery
             anchors { right: parent.right; top: parent.top; rightMargin: 24; topMargin: 20 }
             spacing: 6
-            readonly property bool low: win.batteryState === "discharging" && win.batteryPercent >= 0 && win.batteryPercent < 20
+            readonly property bool low: (win.batteryState === "discharging" || win.chargeFalling) && win.batteryPercent >= 0 && win.batteryPercent < 20
             readonly property bool veryLow: low && win.batteryPercent < 10
             opacity: low ? (veryLow ? 0.96 : 0.62) : 0
             visible: opacity > 0
@@ -3944,7 +3957,7 @@ Window {
                 Row {
                     x: 6; spacing: 8
                     BarMeter { anchors.verticalCenter: parent.verticalCenter; kind: "battery"; level: win.batteryPercent / 100
-                        warn: win.batteryState === "discharging" && win.batteryPercent >= 0 && win.batteryPercent <= 15; charging: win.batteryState === "charging" }
+                        warn: (win.batteryState === "discharging" || win.chargeFalling) && win.batteryPercent >= 0 && win.batteryPercent <= 15; charging: win.batteryState === "charging" && !win.chargeFalling }
                     Text { text: win.batteryLine !== "" ? win.batteryLine : "Akku unbekannt"; color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 15 }
                 }
                 HistoryChart {

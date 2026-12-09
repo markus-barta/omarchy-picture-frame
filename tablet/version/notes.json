@@ -1,5 +1,19 @@
 [
   {
+    "version": "261209125245.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "9. Dezember 2026",
+    "kind": "fix",
+    "headline": "Ehrlich beim Laden",
+    "intro": "",
+    "items": [
+      {
+        "label": "Lädt nicht",
+        "text": "Steckt das Kabel, aber der Bildschirm braucht mehr Strom, als ankommt, sinkt der Akku trotzdem. Die Zeile unter der Leiste sagt dann nach drei Minuten „lädt nicht“ statt „lädt“, und die Warnungen bei wenig Akku erscheinen wie ohne Kabel."
+      }
+    ]
+  },
+  {
     "version": "261207182335.0.0",
     "scheme": "inspr-calver-3",
     "date": "7. Dezember 2026",
