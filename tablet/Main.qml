@@ -240,10 +240,7 @@ Window {
     property var drain: []          // the last discharge currents, to steady that estimate
     property string batteryFull: "" // "voll in ca. 2 h" while charging
     property var filling: []        // [ms, charge] while charging, the last ten minutes
-    // The gauge says "Charging" while the cable is in, even when the screen
-    // takes more than the charger gives: then the charge falls, and the line
-    // says "lädt nicht" (see fillTime).
-    property bool chargeFalling: false
+    property bool chargeFalling: false  // on the cable, but the charge falls (see fillTime)
     property int brightnessMax: 0
     property real brightnessAt: 1   // the slider, 0 to 1
     // The brightness asked for has been read once since the start: before
@@ -1428,9 +1425,14 @@ Window {
     // (not from the current, whose sign the gauge does not promise). It is
     // told once the charge has risen for three minutes; it grows as charging
     // slows near the top. fillTime(0, 0): not charging, start again.
+    // The gauge says "Charging" while the cable is in, also when the screen
+    // takes more than the charger gives. Fallen by more than a thousandth of
+    // the full charge against the reading of three minutes ago: chargeFalling,
+    // "lädt nicht". Risen by as much against the reading of a minute or of
+    // three minutes ago: it charges again. In between, what was said stays.
     function fillTime(charge, full) {
         const now = Date.now()
-        if (!(charge > 0) || !(full > charge)) {
+        if (!(charge >= 0) || !(full > charge)) {
             filling = []
             batteryFull = ""
             chargeFalling = false
@@ -1439,16 +1441,24 @@ Window {
         const kept = filling.filter((one) => one[0] <= now && now - one[0] <= 600000)
         kept.push([now, charge])
         filling = kept
+        // the newest reading at least `age` ms old, or none
+        function before(age) {
+            let found = null
+            for (const one of kept)
+                if (now - one[0] >= age)
+                    found = one
+            return found
+        }
+        const step = full / 1000
+        const minute = before(60000), three = before(180000)
+        if ((minute !== null && charge - minute[1] > step) || (three !== null && charge - three[1] > step))
+            chargeFalling = false
+        else if (three !== null && charge - three[1] < -step)
+            chargeFalling = true
         const span = now - kept[0][0]
         const rise = charge - kept[0][1]
-        batteryFull = span >= 180000 && rise > 0 ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
-        // Fallen by more than a thousandth of the full charge over three
-        // minutes or more: not charging. A rise ends it again; a flat
-        // reading keeps what was said.
-        if (span >= 180000 && rise < -full / 1000)
-            chargeFalling = true
-        else if (rise > 0)
-            chargeFalling = false
+        batteryFull = !chargeFalling && three !== null && charge > three[1] && rise > 0
+            ? "voll in " + aboutTime((full - charge) / rise * span / 60000) : ""
     }
     // ---- light ----
 
