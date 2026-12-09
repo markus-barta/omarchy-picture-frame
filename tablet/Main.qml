@@ -166,7 +166,8 @@ Window {
     property string nightPending: ""        // a photo asked for while the night was dark: shown when it is over
     property string nightMarked: "-"        // what the night mark holds, as last written
     readonly property bool onBattery: batteryState === "discharging"
-    // On battery at 5 % or less: "Bitte laden" over the photo, as on the
+    // On battery at 5 % or less (or on the cable while the charge falls,
+    // see fillTime): "Bitte laden" over the photo, as on the
     // e-ink frame, and the show and the slow zoom stand still until it
     // charges. A dark night still goes over it.
     // Set once per battery reading from the percent and the status together,
@@ -1341,11 +1342,10 @@ Window {
                 return
             }
             batteryPercent = percent
-            noteReading("battery", [Date.now(), percent, values.STATUS === "Charging" ? 1 : 0])
+            noteReading("battery", [Date.now(), percent, values.STATUS === "Charging" && !chargeFalling ? 1 : 0])
             const status = values.STATUS || ""
             batteryState = status === "Discharging" ? "discharging" : status === "Charging" ? "charging"
                 : status === "Full" ? "full" : "idle"
-            batteryCritical = batteryState === "discharging" && percent >= 0 && percent <= 5
             if (batteryState !== "discharging") {
                 drain = []
                 batteryLeft = ""
@@ -1353,9 +1353,12 @@ Window {
                     fillTime(parseInt(values.CHARGE_NOW), parseInt(values.CHARGE_FULL))
                 else
                     fillTime(0, 0)
+                // on the cable but falling, it runs out all the same
+                batteryCritical = chargeFalling && percent >= 0 && percent <= 5
                 return
             }
             fillTime(0, 0)
+            batteryCritical = percent >= 0 && percent <= 5
             // The time left, from the charge and the mean of the last currents:
             // one reading jumps with every change of the picture.
             const current = Math.abs(parseInt(values.CURRENT_NOW))
@@ -1656,7 +1659,7 @@ Window {
         const kept = (list) => list.filter((one) => one[0] <= now && now - one[0] <= 49 * 3600 * 1000)
         const battery = kept(history.battery)
         if (batteryPercent >= 0)
-            battery.push([now, batteryPercent, batteryState === "charging" ? 1 : 0])
+            battery.push([now, batteryPercent, batteryState === "charging" && !chargeFalling ? 1 : 0])
         const light = kept(history.light)
         if (lightLux >= 0)
             light.push([now, Math.round(lightLux * 10) / 10])
@@ -2658,7 +2661,8 @@ Window {
                     shown_at: shownAt > 0 ? Math.round(shownAt / 1000) : null },
             position: shown !== "" && at < 0 ? null
                 : { index: order.length ? (at >= 0 ? at : pos) + 1 : 0, of: order.length },
-            battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: batteryState },
+            // "not-charging": on the cable, but the charge falls (see fillTime)
+            battery: batteryPercent < 0 ? null : { percent: batteryPercent, state: chargeFalling ? "not-charging" : batteryState },
             release: versionNow,
             // Photos left out or shown again here that the server does not have yet, oldest first.
             hide_queue: hideQueued.slice(0, 64)
