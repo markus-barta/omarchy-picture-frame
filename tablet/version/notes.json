@@ -1,5 +1,19 @@
 [
   {
+    "version": "261218095812.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "18. Dezember 2026",
+    "kind": "fix",
+    "headline": "Helligkeit folgt dem Raum",
+    "intro": "",
+    "items": [
+      {
+        "label": "Automatische Helligkeit",
+        "text": "Bei groben Luxwerten nutzt die Automatik jetzt die feineren Rohwerte der Lichtsensoren. Ist ein Sensor verdeckt, zählt der hellere, und die Helligkeit folgt sanft. Die Lichtanzeige zeigt dann einen relativen Wert; Nachtstunden und der Hinweis bei leerem Akku behalten ihre Helligkeit."
+      }
+    ]
+  },
+  {
     "version": "261209125245.0.0",
     "scheme": "inspr-calver-3",
     "date": "9. Dezember 2026",

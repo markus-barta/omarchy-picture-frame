@@ -90,6 +90,31 @@ installed, with its version in small; a tap shows what each release brought.
 
 The texts on screen are German.
 
+Where a sensor's lux reading is too coarse, automatic brightness follows its
+raw all-light channel instead. An integer reading of 20 lx or less selects
+raw where available; fractional lux or more than 40 lx returns to lux. Once
+fractional precision is seen, exact integer readings also stay in lux. This
+is a resolution check: sysfs has no general flag proving calibration. The
+raw channel is normalized to 100 ms integration and gain 1 using the driver's
+integration-time and calibscale attributes (seconds, or legacy milliseconds;
+missing attributes use 100 ms and gain 1). The brighter sensor counts. If one
+needs raw, all sensors with raw channels are compared in those units.
+
+The bar then says, for example, “Licht 89 % relativ”, a logarithmic relative
+level rather than a lux measurement. This is `100 × ln(1 + counts) / ln(65536)`,
+clamped to 0–100 %, using normalized counts after the screen-light allowance.
+It describes a position on the sensor's logarithmic scale, not a percentage
+of the current room light or of the backlight: about 19 000 counts shows 89 %,
+and about 5 000 shows 77 %, even though that is only about a quarter of the
+room's raw signal. The history keeps relative readings
+separately from lux. Both paths use the same logarithmic smoothing, square
+root response, hand-set anchor, dead band and capped glide. Changing units
+rebases the anchor at the brightness reached. A small allowance for the
+screen's own light (64 normalized counts at full physical backlight,
+proportional below that) prevents very low readings from feeding back into
+brightness. The existing backlight floor, night and low-battery priorities
+still apply; dark-room leakage beyond that allowance needs device testing.
+
 The orientation setting exists because display rotation does not work on
 every tablet under Omarchy A: the app turns its own picture instead.
 
@@ -278,7 +303,12 @@ file for its owner only. Naming the server again starts a new pairing.
   fill, the date and its strength, how the date, number and marks sit on the photo, the photo number, the transition, the slow
   zoom and its options, the time range of the photos (and the years picked),
   the night hours, their style, the wake and the weekend, the night's
-  brightness, the brightness of the day, the orientation. The frame tells the
+  brightness, the brightness of the day, the orientation. Automatic brightness
+  is offered as `brightness_auto: [false, true]` in the existing settings
+  capabilities when a light reading and backlight are available;
+  its current mode is reported in settings. The current brightness remains
+  in `brightness`; no ambient-light field or new wire format is added.
+  The frame tells the
   server what it takes for each: a list of values, or a range with presets to
   offer (any interval from 5 s to 24 h, night hours in quarter hours, a wake
   of 1 to 240 minutes, a night brightness up to a half, a slow zoom of 1 to

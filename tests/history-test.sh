@@ -66,8 +66,8 @@ app_hold run $log 150 app=$app out=$R/out size=1024x768 shots=0 steps=photo more
     photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
 
 mark=$(seen barNote); step bar wait:3 look:barNote
-check barNote "H1: two sensors: the brighter one counts (Licht 7,0 lx)" \
-      '"Licht 7,0 lx" in n["text"] and "light" in " ".join(n["meters"])'
+check barNote "H1: coarse lux and raw counts: meaningful relative light" \
+      '"relativ" in n["text"] and "lx" not in n["text"] and "light" in " ".join(n["meters"])'
 
 mark=$(seen historySheet); step press:barPart-light release:barPart-light wait:2 look:historySheet
 check historySheet "H2: a tap on the light opens the history: 24 h from the file, both sensors live with their addresses" \
@@ -80,7 +80,7 @@ check historySheet "H3: live: a hand over 0x29 shows within a second; 0x5c is th
 
 mark=$(seen historySheet); step do:historyView:tap:0 wait:1.5 look:historySheet
 check historySheet "H4: the 1 Min view draws the readings of the last minute" \
-      'n["span"] == 60000 and n["light"] >= 3 and n["battery"] >= 1'
+      'n["span"] == 60000 and n["relative"] >= 3 and n["battery"] >= 1'
 
 mark=$(seen historySheet); step photo wait:1 bar wait:1 press:barPart-battery release:barPart-battery wait:1.5 look:historySheet
 check historySheet "H5: a tap on the battery opens it too, on the span chosen before" \
@@ -99,7 +99,7 @@ mark=$(seen historySheet); step bar wait:1 press:barPart-light release:barPart-l
 check historySheet "H8: a sensor that comes later is found, also when others answer already" \
       'n["shown"] and len(n["sensors"]) == 3 and any(one.startswith("0x3C ") for one in n["sensors"])'
 mark=$(seen barNote); step photo wait:1 bar wait:2.5 look:barNote
-check barNote "H9: and it counts where it is the brightest (Licht 50 lx)" '"Licht 50 lx" in n["text"]'
+check barNote "H9: and its brighter raw channel counts on the relative scale" '"Licht 89 % relativ" in n["text"]'
 
 app_stop "the checks are done"
 app_wait

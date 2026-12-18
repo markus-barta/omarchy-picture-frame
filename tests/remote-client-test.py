@@ -40,10 +40,10 @@ def fresh(folder=None, identity="server-a"):
     return fr.Client(NoWire(), folder, identity), folder
 
 
-def app_says(client, folder, settings=None, done=(), ignored=(), photo="p1", playing=True, server="server-a", held=None, hide_queue=None):
+def app_says(client, folder, settings=None, done=(), ignored=(), photo="p1", playing=True, server="server-a", held=None, hide_queue=None, choices=None):
     """The slideshow writes how it stands; `server` is whom its done and ignored lists are for."""
     state = {"form": 3, "for": server, "seq": client.seq, "done": list(done), "ignored": list(ignored),
-             "settings": settings or {"interval": 60}, "choices": {"interval": [30, 60]},
+             "settings": settings or {"interval": 60}, "choices": choices if choices is not None else {"interval": [30, 60]},
              "commands": ["next", "prev", "pause", "resume", "set"], "playing": playing,
              "photo": {"id": photo, "taken": "2024-05-17", "shown_at": 1764712800}, "position": {"index": 1, "of": 9},
              "next_at": 1764712920, "screen": "dim", "night_until": 1764741600, "held": held,
@@ -555,6 +555,17 @@ sent.call = lambda method, path, body: (200, body)
 check("the report speaks the server's words",
       (lambda told: (told["position"], told["battery"]))(sent.report({"position": {"index": 2, "of": 9}, "battery": {"percent": 80, "state": "charging"}})),
       ({"index": 2, "total": 9}, {"pct": 80, "charging": True}))
+
+auto_client, auto_folder = fresh()
+auto_settings = {"brightness": 0.63, "brightness_auto": True}
+auto_choices = {"brightness": {"from": 0, "to": 1}, "brightness_auto": [False, True]}
+app_says(auto_client, auto_folder, auto_settings, choices=auto_choices)
+turn(auto_client)
+check("automatic brightness availability and current brightness pass through the existing contract",
+      (auto_client.outgoing["settings"], auto_client.outgoing["capabilities"]["settings"]),
+      (auto_settings, auto_choices))
+check("the wire preserves the advertised automatic brightness setting",
+      sent.report(auto_client.outgoing)["settings"], auto_settings)
 
 print("--- 8. what is logged about an error never is the error's own text; whole-text checks ---")
 check("an error with a header in its text", fr.reason(ValueError("Invalid header value b'Bearer secret\\nx'")), "no answer (ValueError)")
