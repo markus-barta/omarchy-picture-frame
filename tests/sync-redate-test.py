@@ -37,7 +37,8 @@ def check(label, got, want):
     ok_all &= ok
     print("%s %s%s" % ("ok  " if ok else "FAIL", label, "" if ok else "  got %r, wanted %r" % (got, want)))
 
-with tempfile.TemporaryDirectory() as folder:
+with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as state:
+    fs.state_home = lambda: state
     download_time = time.time() - 3600
     for guid in (A, B, C):
         path = os.path.join(folder, guid + ".jpg")

@@ -154,12 +154,33 @@ those, `F` fit or fill, `D` date, `E` transition, `M` motion, `S` sync.
 ## The album
 
 In the Photos app, open the shared album's settings and switch on
-"Public Website". The link looks like
-`https://www.icloud.com/sharedalbum/#B0aBcDeFgHiJkL`. Anyone with the link can
-see the album, so treat it like a password. It is stored only in
-`~/.config/picture-frame/config.json` on the tablet.
+"Public Website" (or choose "Anyone with the link" in its sharing options).
+Both `https://www.icloud.com/sharedalbum/#<token>` and the newer
+`https://photos.icloud.com/shared/album/<id>` links work. A bare legacy token
+also works. Anyone with the link can see the album, so treat it like a
+password. It is stored only in `~/.config/picture-frame/config.json` on the
+tablet.
 
-Videos in the album are skipped.
+To change albums, replace the `album` value in that JSON file with the full
+new public link, keeping the other settings. Run
+`systemctl --user start picture-frame-sync.service` on the tablet or wait
+for the next scheduled sync. The link chooses the interface. Videos
+are skipped. The previous photos stay until the new listing is complete
+and its usable photos have downloaded; a failed or empty listing keeps
+the existing photos.
+
+In der Fotos-App in den Albumeinstellungen „Öffentliche Website“ aktivieren
+oder in den Freigabeoptionen „Alle mit dem Link“ wählen. Unterstützt werden
+die bisherigen Links `https://www.icloud.com/sharedalbum/#<token>` (auch der
+Token allein) und die neuen Links `https://photos.icloud.com/shared/album/<id>`.
+Den Link wie ein Passwort behandeln: Jeder mit dem Link kann das Album sehen.
+Zum Wechseln in `~/.config/picture-frame/config.json` auf dem Tablet den Wert
+von `album` durch den vollständigen neuen Link ersetzen; die anderen Werte
+beibehalten. Danach auf dem Tablet
+`systemctl --user start picture-frame-sync.service` ausführen oder den nächsten
+Abgleich abwarten. Videos werden ausgelassen. Die bisherigen Fotos bleiben, bis das
+neue Album vollständig gelesen und seine nutzbaren Fotos heruntergeladen
+sind. Bei einem Fehler oder einer leeren Antwort bleiben die Fotos erhalten.
 
 ## Versions
 
@@ -423,8 +444,9 @@ what it shows, and real presses held as long as a test needs them, through
 QtTest's `TestEvent`), while each test plays the outside world with
 its own settings, a stand-in battery and backlight, and commands through the
 remote control's hand-over files. They wait on real time, up to about six
-minutes a test. Two Python tests check the remote client's and the sync's
-own logic without Qt.
+minutes a test. Python tests check the remote client's and the sync's
+own logic without Qt, including both album link formats against synthetic
+answers without accessing iCloud.
 
 ```sh
 python3 tests/make-photos.py ~/frame-test-photos      # stand-in photos (needs Pillow)

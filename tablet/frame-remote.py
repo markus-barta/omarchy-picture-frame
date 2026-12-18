@@ -461,6 +461,9 @@ class Wire:
             told["position"] = {"index": position.get("index"), "total": position.get("of")}
         if isinstance(battery, dict):
             told["battery"] = {"pct": battery.get("percent"), "charging": battery.get("state") == "charging"}
+        source = read_json(os.path.join(os.path.dirname(FOLDER), "album-source.json"))
+        if source and source.get("album_source") in ("photos-shared-album", "sharedstreams"):
+            told["album_source"] = source["album_source"]
         return self.call("POST", "/state", told)[1]
 
     def hide(self, photo, scope, on):

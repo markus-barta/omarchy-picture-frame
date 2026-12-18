@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Both album protocols against synthetic answers; no live network or album data.
+usage: sync-album-test.py <path to tablet/frame-sync.py>
+"""
+import contextlib
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+import zlib
+from unittest.mock import patch
+
+app = os.path.abspath(sys.argv.pop(1))
+spec = importlib.util.spec_from_file_location("frame_sync", app)
+fs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fs)
+remote_spec = importlib.util.spec_from_file_location("frame_remote", os.path.join(os.path.dirname(app), "frame-remote.py"))
+fr = importlib.util.module_from_spec(remote_spec)
+remote_spec.loader.exec_module(fr)
+
+KEY = "SyntheticAlbumKey"
+LINK = "https://photos.icloud.com/shared/album/" + KEY
+LEGACY = "https://www.icloud.com/sharedalbum/#B0SyntheticKey"
+OLD = "00000000-0000-4000-8000-000000000000"
+WHEN = 1704240000000
+
+
+def wrapped(**values):
+    return {key: {"value": value} for key, value in values.items()}
+
+
+def resource(slot, kind="public.jpeg", width=4000, height=3000, path="original"):
+    return wrapped(**{"res" + slot + "Width": width, "res" + slot + "Height": height,
+                      "res" + slot + "FileType": kind,
+                      "res" + slot + "Res": {"downloadURL": "https://fixture.icloud-content.com/" + path + "/${f}?q=a%2Bb&e=123"}})
+
+
+def pair(index, kind=1):
+    name = "synthetic-asset-%d" % index
+    master_name = "synthetic-master-%d" % index
+    master = {"recordName": master_name, "recordType": "CPLMaster", "fields": wrapped(dataClassType=kind)}
+    master["fields"].update(resource("Original", path="original/%d" % index))
+    asset = {"recordName": name, "recordType": "CPLAsset",
+             "fields": wrapped(masterRef={"recordName": master_name}, assetDate=WHEN + index * 86400000)}
+    return asset, master
+
+
+def guid(index):
+    return hashlib.sha256(("CPLAsset:synthetic-asset-%d" % index).encode()).hexdigest()[:32].upper()
+
+
+def png():
+    # One synthetic pixel, generated without image libraries or photographs.
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00\x40\x80\xc0")) + chunk(b"IEND", b""))
+
+
+def jpeg():
+    # A baseline 1 x 1 grey JPEG: DC zero, EOB, then padding. No photo data.
+    def segment(marker, data):
+        return b"\xff" + bytes([marker]) + struct.pack(">H", len(data) + 2) + data
+    counts = b"\x01" + b"\x00" * 15
+    return (b"\xff\xd8" + segment(0xdb, b"\x00" + b"\x01" * 64)
+            + segment(0xc0, b"\x08\x00\x01\x00\x01\x01\x01\x11\x00")
+            + segment(0xc4, b"\x00" + counts + b"\x00")
+            + segment(0xc4, b"\x10" + counts + b"\x00")
+            + segment(0xda, b"\x01\x01\x00\x00\x3f\x00") + b"\x3f\xff\xd9")
+
+
+class Answer(io.BytesIO):
+    status = 200
+
+
+class AlbumTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = os.path.join(self.temp.name, "photos")
+        os.mkdir(self.folder)
+        self.config = {"album": LINK, "photos_dir": self.folder}
+        self.pairs = [pair(0), pair(1), pair(2, 2)]
+        self.pairs[1][1]["fields"].update(resource("Original", "public.heic", path="heic/1"))
+        self.pairs[1][1]["fields"].update(resource("JPEGMed", width=1000, height=800, path="medium/1"))
+        self.resolve = {"results": [{"containerIdentifier": "com.apple.photos.cloud", "databaseScope": "SHARED",
+            "zoneID": {"zoneName": "SharedCollectionSynthetic", "ownerRecordName": "synthetic-owner"},
+            "anonymousPublicAccess": {"databasePartition": "https://p12-ckdatabasews.icloud.com:443",
+                                      "token": "synthetic+access/=key"}}]}
+        self.ranks, self.gets, self.requests = [], [], []
+        self.resolves = 0
+        self.broken = None
+        self.expire_query = self.expire_download = None
+        self.image = png()
+        self.observe = lambda: None
+        self.output = io.StringIO()
+        self.enter(contextlib.redirect_stdout(self.output))
+        self.enter(patch.object(fs, "state_home", lambda: self.temp.name))
+        self.enter(patch.object(fs, "cache_home", lambda: os.path.join(self.temp.name, "cache")))
+        self.enter(patch.object(fs.SIGNED_OPENER, "open", self.open))
+        self.enter(patch.object(fs.urllib.request, "urlopen", side_effect=AssertionError("live network forbidden")))
+        self.enter(patch.object(fs.time, "sleep"))
+
+    def enter(self, manager):
+        value = manager.__enter__()
+        self.addCleanup(manager.__exit__, None, None, None)
+        return value
+
+    def error(self, request, status):
+        raise urllib.error.HTTPError(request.full_url, status, "synthetic error", {}, io.BytesIO(b"{}"))
+
+    def open(self, request, timeout):
+        self.requests.append(request)
+        url = urllib.parse.urlsplit(request.full_url)
+        if request.get_method() == "GET":
+            self.observe()
+            self.gets.append(url.path)
+            if self.expire_download and "/1/" in url.path:
+                code, self.expire_download = self.expire_download, None
+                self.error(request, code)
+            if self.broken == "download" and "/1/" in url.path:
+                self.error(request, 404)
+            if self.broken == "bad-image" and url.path.startswith("/original/"):
+                return Answer(b"\xff\xd8\xfftruncated")
+            return Answer(self.image)
+        body = json.loads(request.data)
+        params = urllib.parse.parse_qs(url.query)
+        self.assertEqual(params["sharing_url_key"], [KEY])
+        self.assertEqual(url.hostname, "ckdatabasews.icloud.com")
+        self.assertEqual(request.get_header("Origin"), "https://photos.icloud.com")
+        self.assertEqual(request.get_header("Content-type"), "text/plain")
+        if url.path.endswith("/resolve"):
+            self.resolves += 1
+            self.assertEqual(body, {"shortGUIDs": [{"value": KEY}]})
+            return Answer(json.dumps(self.resolve).encode())
+        self.assertEqual(params["publicAccessAuthToken"], ["synthetic+access/=key"])
+        if body["query"]["recordType"] == "HyperionIndexCountLookup":
+            count = 0 if self.broken == "empty" else len(self.pairs)
+            return Answer(json.dumps({"records": [{"fields": wrapped(itemCount=count)}]}).encode())
+        self.assertEqual(body["resultsLimit"], 50)
+        self.assertIn("resJPEGMedRes", body["desiredKeys"])
+        self.assertNotIn("location", body["desiredKeys"])
+        rank = body["query"]["filterBy"][1]["fieldValue"]["value"]
+        self.ranks.append(rank)
+        if rank and self.expire_query:
+            code, self.expire_query = self.expire_query, None
+            self.error(request, code)
+        if rank and self.broken == "listing":
+            self.error(request, 500)
+        page = self.pairs[rank:rank + 2]
+        records = [master for asset, master in page] + [asset for asset, master in page]
+        if rank and self.broken == "truncated":
+            records = []
+        if rank and self.broken == "duplicate":
+            records = list(self.pairs[0])
+        if self.broken == "master":
+            records = [record for record in records if record["recordType"] != "CPLMaster"]
+        if self.broken == "record":
+            records.append({"serverErrorCode": "SYNTHETIC_FAILURE", "reason": "never-echo-server-reason"})
+        return Answer(json.dumps({"records": records, "continuationMarker": "ignored"}).encode())
+
+    def old_photo(self):
+        path = os.path.join(self.folder, OLD + ".jpg")
+        with open(path, "wb") as handle:
+            handle.write(png())
+        return path
+
+    def source(self):
+        path = os.path.join(self.temp.name, "picture-frame", "album-source.json")
+        if not os.path.exists(path):
+            return None
+        with open(path) as handle:
+            return json.load(handle)
+
+    def test_links(self):
+        self.assertEqual(fs.album_source(LEGACY), ("sharedstreams", "B0SyntheticKey"))
+        self.assertEqual(fs.album_source("B0SyntheticKey"), ("sharedstreams", "B0SyntheticKey"))
+        self.assertEqual(fs.album_source(LINK + "/?ignored=1#ignored"), ("photos-shared-album", KEY))
+        for bad in (None, {}, "short", "http://" + LINK[8:], LINK + "/extra", LINK.replace(".com", ".com.invalid"),
+                    LINK.replace("photos.", "user@photos."), LINK.replace(".com/", ".com:8443/"),
+                    "https://invalid.example/#B0SyntheticKey", "https://www.icloud.com/other/#B0SyntheticKey"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as caught:
+                fs.album_source(bad)
+            self.assertNotIn(KEY, str(caught.exception))
+
+    def test_pages_slots_dates_and_stability(self):
+        result = fs.sync(self.config)
+        self.assertEqual((result["photos"], result["videos_skipped"], result["downloaded"]), (2, 1, 2))
+        self.assertEqual(self.ranks, [0, 2])
+        self.assertEqual(self.gets, ["/original/0/photo.jpg", "/medium/1/photo.jpg"])
+        self.assertEqual(sorted(os.listdir(self.folder)), sorted(guid(i) + ".png" for i in (0, 1)))
+        self.assertEqual(os.stat(os.path.join(self.folder, guid(0) + ".png")).st_mtime, WHEN / 1000)
+        self.assertEqual(fs.sync(self.config)["downloaded"], 0)
+        self.assertEqual(len(self.gets), 2)
+        self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+        self.assertNotIn(KEY, self.output.getvalue())
+        self.assertNotIn("synthetic+access", self.output.getvalue())
+        self.assertNotIn("icloud-content.com", self.output.getvalue())
+
+    def test_failed_or_malformed_listing_keeps_old(self):
+        old = self.old_photo()
+        for broken in ("listing", "truncated", "duplicate", "master", "record"):
+            with self.subTest(broken=broken):
+                self.broken = broken
+                with self.assertRaises(ConnectionError):
+                    fs.sync(self.config)
+                self.assertEqual(os.listdir(self.folder), [OLD + ".jpg"])
+                self.assertTrue(os.path.getsize(old))
+                self.assertIsNone(self.source())
+        self.assertNotIn("never-echo-server-reason", self.output.getvalue())
+
+    def test_link_switch_partial_download_restart_then_cleanup(self):
+        old = self.old_photo()
+        unrelated = os.path.join(self.folder, "keep.txt")
+        with open(unrelated, "w") as handle:
+            handle.write("synthetic unrelated file")
+        self.observe = lambda: self.assertTrue(os.path.exists(old))
+        self.broken = "download"
+        result = fs.sync(self.config)
+        self.assertEqual((result["downloaded"], result["removed"], result["failed"]), (1, 0, 1))
+        self.assertTrue(os.path.exists(old))
+        self.assertIsNone(self.source())
+        self.broken = None
+        self.gets.clear()
+        result = fs.sync(self.config)  # all state is loaded anew from files
+        self.assertEqual((result["downloaded"], result["removed"], result["failed"]), (1, 1, 0))
+        self.assertEqual(self.gets, ["/medium/1/photo.jpg"])
+        self.assertTrue(os.path.exists(unrelated))
+
+    def test_empty_and_video_only_keep_old(self):
+        old = self.old_photo()
+        self.broken = "empty"
+        self.assertEqual(fs.sync(self.config)["removed"], 0)
+        self.broken = None
+        self.pairs = [pair(0, 2)]
+        self.assertEqual(fs.sync(self.config)["removed"], 0)
+        self.assertTrue(os.path.exists(old))
+        self.assertIsNone(self.source())
+
+    def test_unknown_type_preserves_old_and_source(self):
+        old = self.old_photo()
+        self.pairs.append(pair(3, 99))
+        self.assertEqual(fs.sync(self.config)["removed"], 0)
+        self.assertTrue(os.path.exists(old))
+        self.assertIsNone(self.source())
+
+    def test_dry_run_changes_nothing(self):
+        old = self.old_photo()
+        result = fs.sync(self.config, dry_run=True)
+        self.assertEqual((result["downloaded"], result["removed"]), (0, 0))
+        self.assertTrue(os.path.exists(old))
+        self.assertEqual(self.gets, [])
+        self.assertIsNone(self.source())
+
+    def test_private_missing_or_unsafe_resolution(self):
+        original = copy.deepcopy(self.resolve)
+        variants = [[], None, {"results": []}, {"results": [{"serverErrorCode": "NOT_FOUND", "reason": "private-reason"}]}]
+        for key in ("requireAppleLogin", "minimallyResolved"):
+            variant = copy.deepcopy(original)
+            variant["results"][0][key] = True
+            variants.append(variant)
+        for access in (None, [], {}, {"token": [], "databasePartition": "https://ckdatabasews.icloud.com"},
+                       {"token": "synthetic", "databasePartition": "https://ckdatabasews.icloud.com.invalid"}):
+            variant = copy.deepcopy(original)
+            variant["results"][0]["anonymousPublicAccess"] = access
+            variants.append(variant)
+        old = self.old_photo()
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.resolve = variant
+                with self.assertRaises(ConnectionError) as caught:
+                    fs.sync(self.config)
+                self.assertNotIn("private-reason", str(caught.exception))
+                self.assertTrue(os.path.exists(old))
+        self.assertEqual(self.ranks, [])
+
+    def test_expired_query_refreshes_once(self):
+        for code in (401, 403, 410):
+            with self.subTest(code=code):
+                self.resolves = 0
+                self.ranks.clear()
+                self.expire_query = code
+                result = fs.sync(self.config, dry_run=True)
+                self.assertEqual(result["photos"], 2)
+                self.assertEqual(self.resolves, 2)
+                self.assertEqual(self.ranks, [0, 2, 0, 2])
+
+    def test_expired_download_reuses_completed_files(self):
+        self.expire_download = 403
+        result = fs.sync(self.config)
+        self.assertEqual(result["downloaded"], 2)
+        self.assertEqual(self.resolves, 2)
+        self.assertEqual(self.gets, ["/original/0/photo.jpg", "/medium/1/photo.jpg", "/medium/1/photo.jpg"])
+
+    def test_repeated_expiry_is_bounded_and_keeps_old(self):
+        old = self.old_photo()
+        def expired(*args, **kwargs):
+            raise fs.ExpiredAccess("synthetic expiry")
+        with patch.object(fs, "list_photos_album", side_effect=expired) as listing:
+            with self.assertRaises(ConnectionError):
+                fs.sync(self.config)
+            self.assertEqual(listing.call_count, 2)
+        self.assertTrue(os.path.exists(old))
+
+    def test_corrupt_primary_falls_back_to_derivative(self):
+        self.pairs[0][1]["fields"].update(resource("JPEGMed", width=100, height=100, path="fallback"))
+        self.broken = "bad-image"
+        self.assertEqual(fs.sync(self.config)["failed"], 0)
+        self.assertEqual(self.gets[:2], ["/original/0/photo.jpg", "/fallback/photo.jpg"])
+
+    def test_edited_asset_and_largest_renderable_slot(self):
+        asset, master = self.pairs[0]
+        asset["fields"].update(resource("JPEGMed", width=200, height=200, path="edited"))
+        self.assertEqual(fs.photos_candidates(asset, master)[0]["url"].split("/")[3], "edited")
+        asset["fields"].update(resource("JPEGFull", width=300, height=300, path="edited-full"))
+        self.assertIn("/edited-full/", fs.photos_candidates(asset, master)[0]["url"])
+        asset["fields"] = wrapped(masterRef={"recordName": master["recordName"]})
+        master["pluginFields"] = wrapped(dynamic_resJPEGFullResScaledTemplate="https://fixture.icloud-content.com/${m}/${f}")
+        master["fields"].update(wrapped(resJPEGFullWidth=5000, resJPEGFullHeight=4000))
+        self.assertIn("/4096/photo.jpg", fs.photos_candidates(asset, master)[0]["url"])
+
+    def test_numeric_date_priority_ignores_encrypted_or_invalid_values(self):
+        asset, master = pair(0)
+        asset["fields"].update(wrapped(assetDateEnc="opaque", assetDate=float("nan"), addedDate=WHEN))
+        master["fields"].update(wrapped(originalCreationDateEnc=True, originalCreationDate=1e30))
+        self.assertEqual(fs.photos_created(asset, master), WHEN / 1000)
+        asset["fields"].update(wrapped(assetDateEnc=0))
+        self.assertEqual(fs.photos_created(asset, master), 0)
+        for width in (True, [], float("inf"), 10 ** 1000):
+            master["fields"].update(wrapped(resOriginalWidth=width))
+            self.assertEqual(fs.photos_candidates(asset, master), [])
+
+    def test_download_url_validation_preserves_signed_bytes(self):
+        good = "https://fixture.icloud-content.com/photo.jpg?x=a%2Bb&z=%2F"
+        self.assertTrue(fs.signed_image_url(good))
+        for bad in (good.replace("https:", "http:"), good.replace(".com/", ".com.invalid/"),
+                    good.replace("fixture.", "user@fixture."), good.replace(".com/", ".com:8443/"),
+                    good + "#fragment", good + "\n", "https://icloud-content.com/photo.jpg"):
+            self.assertFalse(fs.signed_image_url(bad))
+        fs.sync(self.config)
+        self.assertIn("?q=a%2Bb&e=123", [request.full_url for request in self.requests if request.get_method() == "GET"][0])
+        self.assertIsNone(fs.NoRedirect().redirect_request(None, None, 302, "", {}, "https://invalid.example"))
+
+    def test_post_retries_and_redacts_malformed_json(self):
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=[Answer(b"invalid"), Answer(b"[]")]) as opened:
+            self.assertEqual(fs.post("https://invalid.example", {}, signed=True), (200, []))
+            self.assertEqual(opened.call_count, 2)
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=TimeoutError("do-not-echo-capability")) as opened:
+            with self.assertRaises(ConnectionError) as caught:
+                fs.post("https://invalid.example", {}, signed=True)
+            self.assertEqual(opened.call_count, 3)
+            self.assertNotIn("do-not-echo", str(caught.exception))
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=fs.http.client.IncompleteRead(b"synthetic-private")) as opened:
+            with self.assertRaises(ConnectionError) as caught:
+                fs.post("https://invalid.example", {}, signed=True)
+            self.assertEqual(opened.call_count, 3)
+            self.assertNotIn("synthetic-private", str(caught.exception))
+
+    def test_count_overflow_and_missing_records_fail_closed(self):
+        for answer in ({"records": []}, {"records": [{"fields": wrapped(itemCount=True)}]},
+                       {"records": [{"fields": wrapped(itemCount=100001)}]}, {"records": None}):
+            old = self.old_photo()
+            with patch.object(fs, "post", side_effect=[(200, self.resolve), (200, answer)]):
+                with self.assertRaises(ConnectionError):
+                    fs.sync(self.config)
+            self.assertTrue(os.path.exists(old))
+        self.pairs = [pair(0)]
+        with patch.object(fs, "post", side_effect=[(200, self.resolve),
+                (200, {"records": [{"fields": wrapped(itemCount=1)}]}),
+                (200, {"records": list(pair(0)) + list(pair(1))})]):
+            with self.assertRaises(ConnectionError):
+                fs.sync(self.config)
+
+    def test_throttle_does_not_retry(self):
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=lambda request, timeout: self.error(request, 429)) as opened:
+            with self.assertRaises(ConnectionError):
+                fs.sync(self.config)
+            self.assertEqual(opened.call_count, 1)
+
+    def test_download_limit_and_redirect_are_not_published(self):
+        old = self.old_photo()
+        with patch.object(fs, "MAX_DOWNLOAD", 8):
+            self.assertEqual(fs.sync(self.config)["failed"], 2)
+        self.assertTrue(os.path.exists(old))
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=lambda request, timeout: self.error(request, 302)) as opened:
+            with self.assertRaises(ConnectionError):
+                fs.sync(self.config)
+            self.assertEqual(opened.call_count, 1)
+
+    def test_legacy_download_and_return_switch(self):
+        fs.sync(self.config)
+        fresh = sorted(os.listdir(self.folder))
+        self.config["album"] = LEGACY
+        items = [{"photoGuid": OLD, "dateCreated": "2024-01-03T00:00:00Z",
+                  "derivatives": {"1": {"checksum": "synthetic", "width": 1, "height": 1}}}]
+        with patch.object(fs, "list_album", return_value=("synthetic-host", items)), \
+                patch.object(fs, "post", return_value=(200, {"items": {"synthetic": {"url_location": "synthetic", "url_path": "/photo"}}})), \
+                patch.object(fs, "fetch", side_effect=ConnectionError("offline")):
+            self.assertEqual(fs.sync(self.config)["removed"], 0)
+            self.assertEqual(sorted(os.listdir(self.folder)), fresh)
+            self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+        def legacy_fetch(url, path):
+            with open(path, "wb") as handle:
+                handle.write(png())
+        with patch.object(fs, "list_album", return_value=("synthetic-host", items)), \
+                patch.object(fs, "post", return_value=(200, {"items": {"synthetic": {"url_location": "synthetic", "url_path": "/photo"}}})), \
+                patch.object(fs, "fetch", side_effect=legacy_fetch):
+            self.assertEqual(fs.sync(self.config)["removed"], 2)
+            self.assertEqual(self.source(), {"album_source": "sharedstreams"})
+
+    def test_remote_reports_only_published_source(self):
+        with patch.object(fr, "FOLDER", os.path.join(self.temp.name, "picture-frame", "remote")):
+            wire = fr.Wire("http://synthetic.invalid", "synthetic")
+            wire.call = lambda method, path, body: (200, body)
+            self.assertNotIn("album_source", wire.report({"playing": True}))
+            self.broken = "download"
+            self.old_photo()
+            fs.sync(self.config)
+            self.assertNotIn("album_source", wire.report({"playing": True}))
+            self.broken = None
+            fs.sync(self.config)
+            self.assertEqual(wire.report({"playing": True})["album_source"], "photos-shared-album")
+
+
+    def test_jpeg_and_optional_decoder_rejection(self):
+        self.image = jpeg()
+        result = fs.sync(self.config)
+        self.assertEqual(result["downloaded"], 2)
+        self.assertEqual(sorted(os.listdir(self.folder)), sorted(guid(i) + ".jpg" for i in (0, 1)))
+        path = os.path.join(self.folder, guid(0) + ".jpg")
+        calls = []
+        def decoder(arguments, **kwargs):
+            check = arguments[arguments.index("-o") + 1]
+            self.assertNotEqual(os.path.dirname(check), self.folder)
+            calls.append(check)
+            return type("Decoded", (), {"returncode": 1})()
+        with patch.object(fs.shutil, "which", return_value="synthetic-decoder"), \
+                patch.object(fs.subprocess, "run", side_effect=decoder):
+            with self.assertRaises(ValueError):
+                fs.checked_kind(path)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(os.path.exists(calls[0]))
+
+    def test_thumbnails_and_source_stay_on_incomplete_switch(self):
+        old = self.old_photo()
+        thumbs = os.path.join(self.temp.name, "cache", "picture-frame", "thumbs")
+        os.makedirs(thumbs)
+        old_thumb = os.path.join(thumbs, OLD + ".jpg")
+        with open(old_thumb, "wb") as handle:
+            handle.write(jpeg())
+        self.broken = "download"
+        fs.sync(self.config)
+        self.assertTrue(os.path.exists(old))
+        self.assertTrue(os.path.exists(old_thumb))
+        self.broken = None
+        fs.sync(self.config)
+        self.assertFalse(os.path.exists(old_thumb))
+
+    def test_removal_failure_keeps_previous_source_report(self):
+        self.old_photo()
+        real_unlink = fs.os.unlink
+        def cannot_remove(path, *args, **kwargs):
+            if path == os.path.join(self.folder, OLD + ".jpg"):
+                raise PermissionError("synthetic refusal")
+            return real_unlink(path, *args, **kwargs)
+        with patch.object(fs.os, "unlink", side_effect=cannot_remove):
+            result = fs.sync(self.config)
+        self.assertEqual(result["removed"], 0)
+        self.assertIsNone(self.source())
+
+
+class Results(unittest.TextTestResult):
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.stream.writeln("ok   " + test._testMethodName)
+
+
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(AlbumTests)
+result = unittest.TextTestRunner(resultclass=Results, verbosity=0).run(suite)
+sys.exit(0 if result.wasSuccessful() else 1)
