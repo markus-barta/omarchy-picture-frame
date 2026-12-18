@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Mirror the photos of one public iCloud shared album into a local folder.
 
-No Apple login is involved: a shared album with "Public Website" switched on
-can be read through the web interface behind
-https://www.icloud.com/sharedalbum/#<token>. That interface is not documented
-by Apple and may change.
+No Apple login is involved: public shared albums use either the legacy
+sharedstreams interface or the Photos CloudKit interface, selected by their
+link. These interfaces are not documented by Apple and may change.
 
 Videos are skipped. Photos are stored as <photoGuid>.jpg (or .png). Only files
 with such names are ever deleted, and only after a listing that returned
@@ -20,14 +19,19 @@ Exit status: 0 in sync, 1 the album could not be listed, 2 some downloads failed
 import argparse
 import datetime
 import fcntl
+import hashlib
+import http.client
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -36,6 +40,29 @@ OURS = re.compile(r"^[0-9A-Za-z-]{16,64}\.(jpg|png)$")
 HEADERS = {"Content-Type": "text/plain", "Origin": "https://www.icloud.com", "User-Agent": "Mozilla/5.0"}
 BATCH = 25
 THUMB = 384             # the side of the small square copies, in pixels
+PHOTOS_ROOT = "https://ckdatabasews.icloud.com/database/1/com.apple.photos.cloud/production/"
+PHOTOS_HEADERS = dict(HEADERS, Origin="https://photos.icloud.com")
+SLOTS = ("JPEGFull", "Original", "JPEGLarge", "JPEGMed", "JPEGThumb")
+MAX_ASSETS = 100000
+MAX_DOWNLOAD = 64 << 20
+LOGIN_HINT = "Album verlangt Anmeldung – in den Freigabeoptionen ‚Alle mit dem Link‘ wählen"
+DESIRED_KEYS = ["masterRef", "dataClassType", "assetDate", "assetDateEnc", "addedDate",
+                "originalCreationDate", "originalCreationDateEnc"]
+for _slot in SLOTS:
+    DESIRED_KEYS.extend("res" + _slot + suffix for suffix in ("Width", "Height", "FileType", "Res"))
+    DESIRED_KEYS.append("dynamic_res" + _slot + "ResScaledTemplate")
+
+
+class ExpiredAccess(ConnectionError):
+    """Resolve afresh once, rather than retrying an expired signed request."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+SIGNED_OPENER = urllib.request.build_opener(NoRedirect())
 
 
 def say(*parts):
@@ -56,11 +83,29 @@ def state_home():
 
 def token_of(album):
     """The album token from a share link, or the token itself."""
-    token = album.split("#", 1)[1] if "#" in album else album
-    token = token.strip().strip("/")
+    if not isinstance(album, str):
+        raise ValueError("unsupported album link")
+    album = album.strip()
+    # Legacy parsing accepted any page with a fragment, including locale
+    # paths, queries and HTTP links. The page itself is never requested.
+    token = album.split("#", 1)[-1].strip().strip("/")
     if len(token) < 10 or not re.fullmatch(r"[0-9A-Za-z_;-]+", token):
         raise ValueError("the album link has no usable token after '#'")
     return token
+
+
+def album_source(album):
+    """Return the protocol and its case-sensitive key, without logging either."""
+    if isinstance(album, str):
+        try:
+            link = urllib.parse.urlsplit(album.strip())
+        except ValueError:
+            return "sharedstreams", token_of(album)
+        if (link.scheme == "https" and link.netloc in ("photos.icloud.com", "photos.icloud.com:443")):
+            match = re.fullmatch(r"/shared/album/([A-Za-z0-9_-]{10,128})/?", link.path)
+            if match:
+                return "photos-shared-album", match[1]
+    return "sharedstreams", token_of(album)
 
 
 def first_host(token):
@@ -71,24 +116,29 @@ def first_host(token):
     return "p%02d-sharedstreams.icloud.com" % partition
 
 
-def post(url, body, tries=3):
+def post(url, body, tries=3, signed=False):
     """POST JSON; returns (status, parsed body). Retries on network errors and 5xx."""
     data = json.dumps(body).encode()
     wait = 2
     for attempt in range(1, tries + 1):
         try:
-            request = urllib.request.Request(url, data=data, headers=HEADERS, method="POST")
-            with urllib.request.urlopen(request, timeout=40) as response:
-                return response.status, json.loads(response.read() or b"{}")
+            request = urllib.request.Request(url, data=data, headers=PHOTOS_HEADERS if signed else HEADERS, method="POST")
+            open_url = SIGNED_OPENER.open if signed else urllib.request.urlopen
+            with open_url(request, timeout=40) as response:
+                payload = response.read((8 << 20) + 1) if signed else response.read()
+                if signed and len(payload) > (8 << 20):
+                    raise ConnectionError("iCloud answer too large")
+                return response.status, json.loads(payload or b"{}")
         except urllib.error.HTTPError as error:
-            payload = error.read()
+            payload = error.read(8 << 20) if signed else error.read()
+            error.close()
             if error.code < 500:
                 try:
                     return error.code, json.loads(payload or b"{}")
-                except ValueError:
+                except (ValueError, RecursionError):
                     return error.code, {}
             problem = "HTTP %d" % error.code
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, RecursionError, http.client.HTTPException) as error:
             problem = type(error).__name__
         if attempt == tries:
             raise ConnectionError(problem)
@@ -110,6 +160,178 @@ def list_album(token):
     raise ConnectionError("album listing kept redirecting")
 
 
+def field(record, key):
+    fields = record.get("pluginFields" if key.startswith("dynamic_") else "fields") if isinstance(record, dict) else None
+    entry = fields.get(key) if isinstance(fields, dict) else None
+    return entry.get("value") if isinstance(entry, dict) else None
+
+
+def photos_failure(code, resolving=False):
+    # Never include server reasons, owner data or capability URLs in errors.
+    if resolving and code in ("NOT_FOUND", "AUTHENTICATION_REQUIRED", "ACCESS_DENIED"):
+        raise ConnectionError(LOGIN_HINT + ". Auch den Link prüfen.")
+    if code in ("AUTHENTICATION_REQUIRED", "ACCESS_DENIED"):
+        raise ExpiredAccess(LOGIN_HINT)
+    if code == "THROTTLED":
+        raise ConnectionError("iCloud rate limit reached; try again later")
+    raise ConnectionError("iCloud could not read this shared album; check its public link")
+
+
+def photos_created(asset, master):
+    for record, key in ((asset, "assetDateEnc"), (asset, "assetDate"),
+                        (master, "originalCreationDateEnc"), (master, "originalCreationDate"),
+                        (asset, "addedDate")):
+        stamp = field(record, key)
+        if type(stamp) not in (int, float):
+            continue
+        try:
+            if math.isfinite(stamp):
+                seconds = stamp / 1000
+                datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+                return seconds
+        except (ValueError, OverflowError, OSError):
+            pass
+    return None
+
+
+def finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def signed_image_url(value):
+    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f]", value):
+        return False
+    try:
+        url = urllib.parse.urlsplit(value)
+        return (url.scheme == "https" and url.hostname is not None
+                and re.fullmatch(r"[A-Za-z0-9.-]+\.icloud-content\.com", url.hostname) is not None
+                and url.username is None and url.password is None and url.port in (None, 443)
+                and not url.fragment)
+    except ValueError:
+        return False
+
+
+def photos_candidates(asset, master):
+    for record in (asset, master):
+        candidates = []
+        for slot in SLOTS:
+            prefix = "res" + slot
+            kind, width, height = (field(record, prefix + suffix) for suffix in ("FileType", "Width", "Height"))
+            if not all(finite_number(side) and side > 0 for side in (width, height)):
+                continue
+            raw = field(record, prefix + "Res")
+            native = kind in ("public.jpeg", "public.png") or (not kind and slot != "Original")
+            direct = raw.get("downloadURL") if native and isinstance(raw, dict) else None
+            value = direct if direct is not None else field(record, "dynamic_" + prefix + "ResScaledTemplate")
+            if not isinstance(value, str):
+                continue
+            value = value.replace("${f}", "photo.png" if direct and kind == "public.png" else "photo.jpg")
+            value = value.replace("${m}", str(int(min(4096, max(width, height)))))
+            if signed_image_url(value):
+                candidates.append({"url": value, "width": width, "height": height, "checksum": slot})
+        if candidates:       # edited resources win over their master
+            return sorted(candidates, key=lambda candidate: candidate["width"] * candidate["height"], reverse=True)
+    return []
+
+
+def list_photos_album(token):
+    """List the entire public CloudKit collection, or fail before any deletion."""
+    params = {"remapEnums": "true", "getCurrentSyncToken": "true", "sharing_url_key": token}
+
+    def request(path, body):
+        status, answer = post(PHOTOS_ROOT + path + "?" + urllib.parse.urlencode(params), body, signed=True)
+        if status in (401, 403, 410):
+            raise ExpiredAccess("iCloud access expired (HTTP %d)" % status)
+        if status == 429:
+            photos_failure("THROTTLED")
+        if status != 200:
+            raise ConnectionError("iCloud album answered HTTP %d" % status)
+        if not isinstance(answer, dict):
+            raise ConnectionError("Malformed iCloud album answer")
+        if answer.get("serverErrorCode"):
+            photos_failure(answer["serverErrorCode"], path == "public/records/resolve")
+        return answer
+
+    answer = request("public/records/resolve", {"shortGUIDs": [{"value": token}]})
+    results = answer.get("results")
+    if not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict):
+        photos_failure(None)
+    resolved = results[0]
+    if resolved.get("serverErrorCode"):
+        photos_failure(resolved["serverErrorCode"], True)
+    access = resolved.get("anonymousPublicAccess")
+    if resolved.get("requireAppleLogin") or resolved.get("minimallyResolved") or not access:
+        raise ConnectionError(LOGIN_HINT)
+    zone = resolved.get("zoneID")
+    scope = resolved.get("databaseScope")
+    if (resolved.get("containerIdentifier") != "com.apple.photos.cloud"
+            or not isinstance(zone, dict) or not isinstance(zone.get("zoneName"), str)
+            or not zone["zoneName"].startswith("SharedCollection")
+            or scope not in ("SHARED", "PUBLIC", "PRIVATE", "shared", "public", "private")
+            or not isinstance(access, dict) or not isinstance(access.get("token"), str) or not access["token"]):
+        photos_failure(None)
+    partition = access.get("databasePartition")
+    if not isinstance(partition, str) or not re.fullmatch(r"https://(?:p\d+-)?ckdatabasews\.icloud\.com(?::443)?/?", partition):
+        raise ConnectionError("Unexpected iCloud database partition")
+    params["publicAccessAuthToken"] = access["token"]
+
+    def query(record_type, filters, page=False):
+        body = {"zoneID": zone, "query": {"recordType": record_type, "filterBy": filters}}
+        if page:
+            body.update(resultsLimit=50, desiredKeys=DESIRED_KEYS)
+        records = request(scope.lower() + "/records/query", body).get("records")
+        if not isinstance(records, list):
+            raise ConnectionError("Missing iCloud record list")
+        for record in records:
+            if not isinstance(record, dict) or record.get("serverErrorCode"):
+                photos_failure(record.get("serverErrorCode") if isinstance(record, dict) else None)
+        return records
+
+    counts = query("HyperionIndexCountLookup", [{"fieldName": "indexCountID", "comparator": "IN",
+                    "fieldValue": {"value": ["CPLAssetByAddedDate"], "type": "STRING_LIST"}}])
+    count = field(counts[0], "itemCount") if counts else None
+    if type(count) is not int or not 0 <= count <= MAX_ASSETS:
+        raise ConnectionError("Invalid iCloud album count")
+    items, seen = [], set()
+    while len(items) < count:    # every successful page advances; count is bounded
+        records = query("CPLAssetAndMasterByAddedDate", [
+            {"fieldName": "direction", "comparator": "EQUALS", "fieldValue": {"value": "ASCENDING", "type": "STRING"}},
+            {"fieldName": "startRank", "comparator": "EQUALS", "fieldValue": {"value": len(items), "type": "INT64"}}], True)
+        masters = {}
+        for record in records:
+            if record.get("recordType") == "CPLMaster":
+                name = record.get("recordName")
+                if not isinstance(name, str) or not name or name in masters:
+                    raise ConnectionError("Missing or repeated iCloud master ID")
+                masters[name] = record
+        assets = [record for record in records if record.get("recordType") == "CPLAsset"]
+        if not assets or len(items) + len(assets) > count:
+            raise ConnectionError("Incomplete iCloud album listing")
+        for asset in assets:
+            name, ref = asset.get("recordName"), field(asset, "masterRef")
+            if not isinstance(name, str) or not name or name in seen:
+                raise ConnectionError("Missing or repeated iCloud asset ID")
+            seen.add(name)
+            ref_name = ref.get("recordName") if isinstance(ref, dict) else None
+            master = masters.get(ref_name) if isinstance(ref_name, str) else None
+            if master is None:
+                raise ConnectionError("Incomplete iCloud asset and master pair")
+            if field(master, "dataClassType") == 2:
+                items.append({"mediaAssetType": "video"})
+                continue
+            candidates = photos_candidates(asset, master) if field(master, "dataClassType") == 1 else []
+            guid = hashlib.sha256(("CPLAsset:" + name).encode("utf-8")).hexdigest()[:32].upper()
+            items.append({"photoGuid": guid, "downloadCandidates": candidates,
+                          "derivatives": {str(i): candidate for i, candidate in enumerate(candidates)},
+                          "created": photos_created(asset, master)})
+    return None, items
+
+
 def best_derivative(item):
     """The largest still image the album offers for this item."""
     best, best_area = None, -1
@@ -127,6 +349,8 @@ def created_at(item):
     """When the photo was taken: dateCreated, else batchDateCreated, the first
     that can be read (as the server counts the photos for the e-ink frame, so
     both frames number a photo alike); None if neither can."""
+    if "created" in item:
+        return item["created"]
     for key in ("dateCreated", "batchDateCreated"):
         stamp = item.get(key)
         if not isinstance(stamp, str) or not stamp:
@@ -138,19 +362,39 @@ def created_at(item):
     return None
 
 
-def fetch(url, part, tries=3):
+def fetch(url, part, tries=3, signed=False):
     wait = 2
     for attempt in range(1, tries + 1):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
-            with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
+            open_url = SIGNED_OPENER.open if signed else urllib.request.urlopen
+            with open_url(request, timeout=120) as response, open(part, "wb") as out:
+                size = 0
                 while True:
                     chunk = response.read(1 << 16)
                     if not chunk:
                         break
+                    size += len(chunk)
+                    if signed and size > MAX_DOWNLOAD:
+                        raise ValueError("photo exceeds download limit")
                     out.write(chunk)
+                # http.client ends a response cut short by a clean close with an
+                # empty read instead of an error: a declared length still owed
+                # means the photo is incomplete.
+                if getattr(response, "length", None):
+                    raise http.client.IncompleteRead(b"", response.length)
             return
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
+        except urllib.error.HTTPError as error:
+            error.close()
+            if signed and error.code in (401, 403, 410):
+                raise ExpiredAccess("iCloud download access expired (HTTP %d)" % error.code) from None
+            if signed and error.code < 500:
+                raise ConnectionError("photo download answered HTTP %d" % error.code) from None
+            if attempt == tries:
+                raise ConnectionError("HTTP %d" % error.code) from None
+            time.sleep(wait)
+            wait *= 3
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
             if attempt == tries:
                 raise ConnectionError(type(error).__name__)
             time.sleep(wait)
@@ -165,6 +409,29 @@ def kind_of(path):
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     return None
+
+
+def checked_kind(path):
+    """Reject truncated files; where installed, ask the thumbnail decoder too."""
+    kind = kind_of(path)
+    with open(path, "rb") as handle:
+        data = handle.read(MAX_DOWNLOAD + 1)
+    if (kind is None or len(data) > MAX_DOWNLOAD
+            or (kind == "jpg" and b"\xff\xd9" not in data[3:])
+            or (kind == "png" and not data.endswith(b"IEND\xaeB`\x82"))):
+        raise ValueError("not a complete JPEG or PNG")
+    tool = shutil.which("vipsthumbnail")
+    if tool:
+        try:
+            with tempfile.TemporaryDirectory(prefix="frame-decode-") as temporary:
+                check = os.path.join(temporary, "check.jpg")
+                answer = subprocess.run([tool, "--size", "1", "-o", check, path],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                if answer.returncode or not os.path.exists(check) or os.path.getsize(check) == 0:
+                    raise ValueError("photo could not be decoded")
+        except subprocess.SubprocessError:
+            raise ValueError("photo decoder timed out") from None
+    return kind
 
 
 def make_thumbs(folder, thumbs):
@@ -230,11 +497,46 @@ def leave(fresh):
 
 
 def sync(config, dry_run=False):
-    token = token_of(config["album"])
+    source, token = album_source(config["album"])
+    result = {"downloaded": 0, "redated": 0}
+    for attempt in range(2):
+        try:
+            return sync_once(config, dry_run, source, token, result, can_refresh=not attempt)
+        except ExpiredAccess:
+            if source != "photos-shared-album" or attempt:
+                raise ConnectionError("iCloud access expired again; keeping the existing photos") from None
+            say("iCloud access expired; resolving the album once more")
+
+
+def read_album_state():
+    try:
+        with open(os.path.join(state_home(), "picture-frame", "album-source.json")) as handle:
+            state = json.load(handle)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_album_state(state):
+    # The mirror hash distinguishes album changes without persisting the key.
+    state_dir = os.path.join(state_home(), "picture-frame")
+    try:
+        os.makedirs(state_dir, exist_ok=True)
+        path = os.path.join(state_dir, "album-source.json")
+        with open(path + ".new", "w") as handle:
+            json.dump(state, handle)
+            handle.write("\n")
+        os.replace(path + ".new", path)
+    except OSError:
+        raise ConnectionError("could not save the album source; retry sync") from None
+
+
+def sync_once(config, dry_run, source, token, result, can_refresh=True):
     folder = os.path.expanduser(config.get("photos_dir", "~/Pictures/frame"))
     os.makedirs(folder, exist_ok=True)
 
-    host, items = list_album(token)
+    signed = source == "photos-shared-album"
+    host, items = list_photos_album(token) if signed else list_album(token)
     wanted, videos, unusable = {}, 0, 0
     for item in items:
         if item.get("mediaAssetType") == "video":
@@ -244,7 +546,7 @@ def sync(config, dry_run=False):
         if not GUID.match(guid) or not derivative:
             unusable += 1
             continue
-        wanted[guid] = (derivative, created_at(item))
+        wanted[guid] = (item.get("downloadCandidates") or [derivative], created_at(item))
     say("album: %d items, %d photos, %d videos skipped, %d unusable" % (len(items), len(wanted), videos, unusable))
 
     present = {}
@@ -254,37 +556,77 @@ def sync(config, dry_run=False):
     missing = [guid for guid in wanted if guid not in present]
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
-    result = {"album_items": len(items), "photos": len(wanted), "videos_skipped": videos,
-              "downloaded": 0, "removed": 0, "failed": 0, "redated": 0}
+    result.update(album_items=len(items), photos=len(wanted), videos_skipped=videos,
+                  removed=0, failed=0)
     if dry_run:
         return result
 
+    state = read_album_state()
+    mirror = hashlib.sha256((source + ":" + token).encode()).hexdigest()
+    switching = state.get("mirror") != mirror
+    previous = len(present)
+    if wanted and switching:
+        # The old album's size is counted once, when this switch begins: photos
+        # that earlier attempts of the same switch downloaded must not inflate
+        # it, and photos both albums share must still count.
+        if state.get("switch_to") != mirror or not isinstance(state.get("switch_old"), int):
+            state["switch_to"], state["switch_old"] = mirror, len(present)
+        previous = state["switch_old"]
+    if wanted and (not signed or switching):
+        # pixdcon sends both hidden-ID forms for sharedstreams. Keep both
+        # while files coexist, in either direction, before publishing files.
+        state["album_source"] = "sharedstreams"
+        save_album_state(state)
+
     for start in range(0, len(missing), BATCH):
         batch = missing[start:start + BATCH]
-        try:
-            status, answer = post("https://%s/%s/sharedstreams/webasseturls" % (host, token), {"photoGuids": batch})
-        except ConnectionError as error:
-            status, answer = 0, {}
-            say("download links not available (%s)" % error)
-        links = answer.get("items", {}) if status == 200 else {}
+        links = {}
+        if not signed:
+            try:
+                status, answer = post("https://%s/%s/sharedstreams/webasseturls" % (host, token), {"photoGuids": batch})
+            except ConnectionError as error:
+                status, answer = 0, {}
+                say("download links not available (%s)" % error)
+            links = answer.get("items", {}) if status == 200 else {}
         for guid in batch:
-            derivative, created = wanted[guid]
-            link = links.get(derivative["checksum"])
+            candidates, created = wanted[guid]
             part = os.path.join(folder, guid + ".part")
             try:
-                if not link:
-                    raise ConnectionError("no link")
-                fetch("https://%s%s" % (link["url_location"], link["url_path"]), part)
-                kind = kind_of(part)
+                kind = None
+                for derivative in candidates:
+                    try:
+                        if signed:
+                            fetch(derivative["url"], part, signed=True)
+                            kind = checked_kind(part)
+                        else:
+                            link = links.get(derivative["checksum"])
+                            if not link:
+                                raise ConnectionError("no link")
+                            fetch("https://%s%s" % (link["url_location"], link["url_path"]), part)
+                            kind = kind_of(part)
+                            if not kind:
+                                raise ValueError("not a JPEG or PNG")
+                        break
+                    except ExpiredAccess:
+                        raise
+                    except (ConnectionError, ValueError, OSError, KeyError):
+                        if not signed:
+                            raise       # keep the legacy per-photo reason
+                        kind = None
                 if not kind:
-                    raise ValueError("not a JPEG or PNG")
-                if created:
+                    raise ValueError("no usable JPEG or PNG download")
+                if created is not None:
                     os.utime(part, (created, created))
-                os.replace(part, os.path.join(folder, "%s.%s" % (guid, kind)))
+                name = "%s.%s" % (guid, kind)
+                os.replace(part, os.path.join(folder, name))
+                present[guid] = name
                 result["downloaded"] += 1
             except (ConnectionError, ValueError, OSError, KeyError) as error:
+                if isinstance(error, ExpiredAccess) and can_refresh:
+                    raise
                 result["failed"] += 1
-                say("skipped one photo (%s)" % error)
+                say("skipped one photo (%s)" % (type(error).__name__ if signed else error))
+            finally:
                 try:
                     os.unlink(part)
                 except OSError:
@@ -307,12 +649,23 @@ def sync(config, dry_run=False):
         except OSError as error:
             say("could not set the date of one photo (%s)" % error)
 
-    for name in stale:
+    # Steady-state cleanup is independent of download failures. A new album
+    # must have at least 90% of its usable photos before retiring old files.
+    # Failed listings never get here; empty/video-only listings keep files.
+    # On a switch, items Apple lists but that cannot be used still count
+    # towards the album's size, up to the number of old photos (as
+    # pixdcon does), so a listing that is mostly unusable never retires a
+    # full folder.
+    ready = sum(guid in present for guid in wanted)
+    expected = max(len(wanted), min(previous, len(wanted) + unusable))
+    cleanup = bool(wanted) and (not switching or ready * 10 >= expected * 9)
+    retired = True
+    for name in stale if cleanup else []:
         try:
             os.unlink(os.path.join(folder, name))
             result["removed"] += 1
         except OSError:
-            pass
+            retired = False
     for name in os.listdir(folder):
         if name.endswith(".part"):
             try:
@@ -320,6 +673,8 @@ def sync(config, dry_run=False):
             except OSError:
                 pass
     result["small_copies"] = make_thumbs(folder, os.path.join(cache_home(), "picture-frame", "thumbs"))
+    if cleanup and retired:
+        save_album_state({"album_source": source, "mirror": mirror})
     return result
 
 

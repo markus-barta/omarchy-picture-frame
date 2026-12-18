@@ -1,5 +1,19 @@
 [
   {
+    "version": "261218211843.0.0",
+    "scheme": "inspr-calver-3",
+    "date": "18. Dezember 2026",
+    "kind": "fix",
+    "headline": "Neue Albumlinks bringen wieder neue Fotos",
+    "intro": "",
+    "items": [
+      {
+        "label": "Geteilte Alben",
+        "text": "Der Rahmen liest die neuen öffentlichen Albumlinks von iCloud Fotos ebenso wie die bisherigen Links geteilter Alben. Videos werden ausgelassen, für HEIC-Fotos wird eine darstellbare Kopie verwendet. Beim Albumwechsel bleiben die bisherigen Fotos erhalten, bis das neue Album gelesen und mindestens 90 % seiner nutzbaren Fotos vorhanden sind. Bei einem Lesefehler oder einer leeren Antwort bleiben die Fotos erhalten. Fehlende Downloads werden beim nächsten Abgleich erneut versucht."
+      }
+    ]
+  },
+  {
     "version": "261218105045.0.0",
     "scheme": "inspr-calver-3",
     "date": "18. Dezember 2026",
