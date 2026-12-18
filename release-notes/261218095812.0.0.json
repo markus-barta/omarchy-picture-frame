@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261218095812.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-18T09:58:12Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Brightness follows the room",
+  "headline_de": "Helligkeit folgt dem Raum",
+  "items": [
+    {
+      "pill_en": "Automatic brightness",
+      "pill_de": "Automatische Helligkeit",
+      "benefit_en": "Sensors with coarse lux readings now use their finer raw light values. A shaded sensor gives way to the brighter one, and the backlight follows smoothly. The light display then shows a relative level; night hours and the low-battery notice keep their brightness.",
+      "benefit_de": "Bei groben Luxwerten nutzt die Automatik jetzt die feineren Rohwerte der Lichtsensoren. Ist ein Sensor verdeckt, zählt der hellere, und die Helligkeit folgt sanft. Die Lichtanzeige zeigt dann einen relativen Wert; Nachtstunden und der Hinweis bei leerem Akku behalten ihre Helligkeit.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
