@@ -555,7 +555,7 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
             present[name.rsplit(".", 1)[0]] = name
     missing = [guid for guid in wanted if guid not in present]
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
-    previous = len(present)
+    previous = len(stale)  # photos of the album being left, not new ones from earlier attempts
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
     result.update(album_items=len(items), photos=len(wanted), videos_skipped=videos,
                   removed=0, failed=0)
@@ -646,7 +646,7 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
     # must have at least 90% of its usable photos before retiring old files.
     # Failed listings never get here; empty/video-only listings keep files.
     # On a switch, items Apple lists but that cannot be used still count
-    # towards the album's size, up to the number of photos already here (as
+    # towards the album's size, up to the number of old photos (as
     # pixdcon does), so a listing that is mostly unusable never retires a
     # full folder.
     ready = sum(guid in present for guid in wanted)

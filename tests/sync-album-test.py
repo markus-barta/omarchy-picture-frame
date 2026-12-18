@@ -331,6 +331,47 @@ class AlbumTests(unittest.TestCase):
         self.assertTrue(all(os.path.exists(path) for path in old))
         self.assertEqual(self.source(), {"album_source": "sharedstreams"})
 
+    def test_switch_retry_counts_only_old_photos(self):
+        fs.sync(self.config)
+        old = [os.path.join(self.folder, guid(i) + ".png") for i in (0, 1)]
+        self.key = KEY + "Different"
+        self.config["album"] = LINK + "Different"
+        # Two usable photos and one unusable item; the second download fails
+        # once, so the retry finds one new photo already in the folder.
+        self.pairs = [pair(10), pair(11), pair(12, 99)]
+        failures = {11}
+        real_fetch = fs.fetch
+        def download(url, path, **kwargs):
+            if any("/%d/" % i in url for i in failures):
+                raise ConnectionError("synthetic offline")
+            return real_fetch(url, path, **kwargs)
+        with patch.object(fs, "fetch", side_effect=download):
+            self.assertEqual(fs.sync(self.config)["removed"], 0)
+            failures.clear()
+            result = fs.sync(self.config)
+        self.assertEqual((result["downloaded"], result["removed"]), (1, 2))
+        self.assertTrue(all(not os.path.exists(path) for path in old))
+        self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+
+    def test_complete_download_with_spent_length_is_published(self):
+        class FullAnswer:
+            def __init__(self):
+                self.data = io.BytesIO(jpeg())
+                self.length = len(jpeg())
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self, size):
+                chunk = self.data.read(size)
+                self.length -= len(chunk)
+                return chunk
+        part = os.path.join(self.folder, "synthetic.part")
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=lambda request, timeout: FullAnswer()):
+            fs.fetch("https://fixture.icloud-content.com/full", part, signed=True)
+        with open(part, "rb") as handle:
+            self.assertEqual(handle.read(), jpeg())
+
     def test_download_cut_short_is_retried_and_not_published(self):
         class ShortAnswer:
             def __init__(self):

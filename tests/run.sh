@@ -57,7 +57,7 @@ quick     240  8    settings-migration-test.sh @app
 quick     180  4    selftest-dry-test.sh @app
 python    180  146  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
-python    60   34   sync-album-test.py @app/frame-sync.py
+python    60   36   sync-album-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
 python    30   64   light-math-test.js @app
 python    30   19   settings-migration-validator-test.py
