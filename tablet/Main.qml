@@ -12,6 +12,7 @@ import QtQuick.Window
 import QtQuick.Effects
 import Qt.labs.folderlistmodel
 import "night.js" as Night
+import "light.js" as Light
 
 Window {
     id: win
@@ -58,6 +59,7 @@ Window {
         property bool brightnessAuto: false   // the brightness follows the room's light (where there is a light sensor)
         property int brightnessPace: 3        // how many seconds it takes to follow a change of the light (darker: half again as long)
         property real autoRefLux: -1          // the anchor light: the light autoDay belongs to; -1: none yet
+        property string autoRefMode: "lux"    // autoRefLux's unit: lux or normalised raw counts
         property real autoDay: -1             // the daytime brightness wished for at the anchor light; -1: none yet
         property bool autoNeeded: false       // the wish changed, its light is not taken yet
         property real autoLast: -1            // where the last glide settled (to start from after a restart); -1: none
@@ -1477,14 +1479,19 @@ Window {
     // address ("0x29") from the device tree where it says.
     property var lightSensors: []
     property real lightLux: -1      // -1: no sensor, or no reading yet
+    property real lightValue: -1    // controller input, in lightMode's units
+    property string lightMode: "lux"
+    property var lightSamples: ({}) // dir -> last valid sample, for resolution hysteresis and clipping
+    property real lightReadAt: 0
     // "Licht 3,4 lx", "Licht 120 lx", "Licht 1.240 lx"
     function luxText(lux) {
         return (lux < 10 ? lux.toFixed(1).replace(".", ",") : Math.round(lux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
     }
-    readonly property string lightShort: lightLux < 0 ? "" : luxText(lightLux)
+    readonly property string lightShort: lightValue < 0 ? "" : lightMode === "raw"
+        ? Math.round(lightLevel * 100) + " % relativ" : luxText(lightLux)
     readonly property string lightLine: lightShort === "" ? "" : "Licht " + lightShort
     // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
-    readonly property real lightLevel: lightLux < 0 ? 0 : Math.max(0, Math.min(1, Math.log(1 + lightLux) / Math.LN10 / 4))
+    readonly property real lightLevel: Light.level(lightValue, lightMode)
     // One search at a time; a search is numbered, and what an older one finds
     // is dropped. Closing the bar ends a search that never finished. A search
     // runs again every 5 minutes and when the history opens, so that a sensor
@@ -1508,9 +1515,9 @@ Window {
                 return
         }
         // one sweep at a time: two sensors take about a second, and a new one
-        // every second would drop each before it ends; a sweep stuck for 5 s
+        // every second would drop each before it ends; a sweep stuck for 15 s
         // gives way
-        if (lightSweeping && Date.now() - lightSweepAt < 5000 && Date.now() >= lightSweepAt)
+        if (lightSweeping && Date.now() - lightSweepAt < 15000 && Date.now() >= lightSweepAt)
             return
         lightRead += 1
         lightSweeping = true
@@ -1530,6 +1537,7 @@ Window {
             if (found.length === 0) {
                 lightRead += 1      // a read under way for the sensors before no longer counts
                 lightLux = -1
+                lightValue = -1
             } else {
                 lightRead += 1
                 readLux(found, 0, [], lightRead)
@@ -1537,8 +1545,8 @@ Window {
             return
         }
         const dir = lightBase + "/iio:device" + n
-        readSlow(dir + "/in_illuminance_input", function(text) {
-            if (isNaN(parseFloat(text)))
+        readLightFiles(dir, function(reading) {
+            if (Light.sample(reading, null, 0) === null)
                 return findLight(n + 1, found, search)
             readSlow(dir + "/uevent", function(info) {
                 const at = (info.match(/^OF_FULLNAME=.*@([0-9a-fA-F]+)\s*$/m) || [])[1]
@@ -1547,27 +1555,62 @@ Window {
         })
     }
     // The brighter of the sensors counts: another may face away or be shaded.
-    // None answering: they are gone, look for them again next time. Reads are
-    // numbered too: only the latest one's outcome counts.
+    // None answering: hold the output until a valid reading returns; the
+    // periodic search still finds replacements. Reads are numbered too:
+    // only the latest one's outcome counts.
     property int lightRead: 0
+    // Keep hardware reads off the UI thread, including the optional raw and
+    // exposure attributes. Check exposure again after the count: a change
+    // halfway through a sweep is discarded, rather than a false light step.
+    function readLightFiles(dir, then) {
+        const files = ["in_illuminance_integration_time", "in_illuminance_calibscale",
+            "in_illuminance_input", "in_illuminance_both_raw",
+            "in_illuminance_integration_time", "in_illuminance_calibscale"]
+        const values = []
+        const next = function(i) {
+            if (i >= files.length) {
+                if (values[0] !== values[4] || values[1] !== values[5])
+                    return then({ lux: "", both: "", time: "", gain: "" })
+                return then({ lux: values[2], both: values[3], time: values[0], gain: values[1] })
+            }
+            readSlow(dir + "/" + files[i], function(text) {
+                values.push(text.trim())
+                next(i + 1)
+            })
+        }
+        next(0)
+    }
     function readLux(sensors, i, values, read) {
         if (read !== lightRead)
             return
         if (i >= sensors.length) {
             lightSweeping = false
             lightSweeps += 1
-            const good = values.filter((v) => !isNaN(v))
-            if (good.length === 0) {
-                lightSensors = []
+            const combined = Light.combine(values)
+            if (combined.value < 0) {
                 lightLux = -1
+                lightValue = -1
                 return
             }
-            lightLux = Math.max(0, Math.max(...good))
-            noteReading("light", [Date.now(), lightLux])
+            lightMode = combined.mode
+            lightValue = combined.value
+            lightLux = lightMode === "lux" ? lightValue : -1
+            lightReadAt = Date.now()
+            noteReading(lightMode === "raw" ? "relative" : "light", [lightReadAt, lightValue])
             return
         }
-        readSlow(sensors[i].dir + "/in_illuminance_input", function(text) {
-            readLux(sensors, i + 1, values.concat([parseFloat(text)]), read)
+        const dir = sensors[i].dir
+        readLightFiles(dir, function(reading) {
+            if (read !== lightRead)
+                return
+            const physical = nightDark ? 0 : batteryCritical ? 1 / 12 : Math.max(floorAt, brightnessAt)
+            const sample = Light.sample(reading, lightSamples[dir], physical)
+            if (sample !== null) {
+                const next = Object.assign({}, lightSamples)
+                next[dir] = sample
+                lightSamples = next
+            }
+            readLux(sensors, i + 1, values.concat([sample]), read)
         })
     }
     // The history's sensors, live: dir -> { lux, both, ir, low, high }, both
@@ -1608,9 +1651,21 @@ Window {
                                       high: isNaN(raw) ? was.high : Math.max(raw, was.high === undefined ? raw : was.high) }
                         lightLive = live
                         // for the history's chart only; the light that counts comes from the sweeps (readLux)
-                        const values = lightSensors.map((one) => (live[one.dir] || {}).lux).filter((v) => v >= 0)
-                        if (values.length > 0)
-                            noteReading("light", [Date.now(), Math.max(...values)])
+                        if (lightMode === "raw") {
+                            const samples = lightSensors.map((one) => {
+                                const value = live[one.dir] || {}, sample = lightSamples[one.dir] || {}
+                                return Light.sample({ lux: value.lux, both: value.both,
+                                    time: sample.time || "", gain: sample.gain || "" }, sample,
+                                    nightDark ? 0 : batteryCritical ? 1 / 12 : Math.max(floorAt, brightnessAt))
+                            })
+                            const combined = Light.combine(samples)
+                            if (combined.mode === "raw" && combined.value >= 0)
+                                noteReading("relative", [Date.now(), combined.value])
+                        } else {
+                            const values = lightSensors.map((one) => (live[one.dir] || {}).lux).filter((v) => v >= 0)
+                            if (values.length > 0)
+                                noteReading("light", [Date.now(), Math.max(...values)])
+                        }
                     })
                 })
             })
@@ -1624,8 +1679,8 @@ Window {
     // every 5 minutes. And every single reading of the last 15 minutes, only in
     // memory: twice a second while the history is open, for the short views.
     // A file cut off by a crash reads as none; the history then starts anew.
-    property var history: ({ battery: [], light: [] })
-    property var recent: ({ battery: [], light: [] })
+    property var history: ({ battery: [], light: [], relative: [] })
+    property var recent: ({ battery: [], light: [], relative: [] })
     property real historyNow: Date.now()
     property real historySpan: 24 * 3600 * 1000     // the view chosen in the history panel
     readonly property var historyViews: [[60000, "1 Min"], [600000, "10 Min"], [3600000, "1 Std"], [21600000, "6 Std"], [86400000, "24 Std"], [172800000, "48 Std"]]
@@ -1642,7 +1697,7 @@ Window {
                 const kept = JSON.parse(request.responseText)
                 const fine = (list) => Array.isArray(list) ? list.filter((one) => Array.isArray(one) && one.length >= 2
                     && typeof one[0] === "number" && typeof one[1] === "number") : []
-                history = { battery: fine(kept.battery), light: fine(kept.light) }
+                history = { battery: fine(kept.battery), light: fine(kept.light), relative: fine(kept.relative) }
             } catch (error) {
                 // none yet, or cut off: start anew
             }
@@ -1671,7 +1726,10 @@ Window {
         const light = kept(history.light)
         if (lightLux >= 0)
             light.push([now, Math.round(lightLux * 10) / 10])
-        history = { battery: battery, light: light }
+        const relative = kept(history.relative)
+        if (lightMode === "raw" && lightValue >= 0)
+            relative.push([now, Math.round(lightValue * 10) / 10])
+        history = { battery: battery, light: light, relative: relative }
         historyNow = now
         historyMinutes += 1
         if (historyMinutes % 5 === 0) {
@@ -1871,14 +1929,22 @@ Window {
         autoFreshAfter = lightSweeps
     }
     function autoTick() {
-        if (lightLux < 0 || lightSweeps <= autoFreshAfter)
+        if (lightValue < 0 || lightSweeps <= autoFreshAfter || Date.now() - lightReadAt > 15000 || Date.now() < lightReadAt)
             return      // D4: neither anchor nor glide before a fresh reading
-        const light = Math.log(1 + lightLux) / Math.LN10
+        const light = Math.log(1 + lightValue) / Math.LN10
+        if (prefs.autoRefMode !== lightMode) {
+            // Units cannot share an anchor. Rebase at the output reached,
+            // preserving an explicit pending hand wish. No brightness jump.
+            if (!prefs.autoNeeded)
+                prefs.autoDay = brightnessAt
+            prefs.autoNeeded = true
+            prefs.autoRefMode = lightMode
+        }
         if (prefs.autoNeeded || prefs.autoRefLux < 0 || prefs.autoDay < 0) {
             // D4: the wish's light
             if (prefs.autoDay < 0)
                 prefs.autoDay = brightnessAt
-            prefs.autoRefLux = lightLux
+            prefs.autoRefLux = lightValue
             prefs.autoNeeded = false
             setBrightness(prefs.autoDay)
             prefs.autoLast = prefs.autoDay
@@ -2301,6 +2367,7 @@ Window {
         night_wake: { kind: "int", min: 1, max: 240, presets: [5, 10, 30, "morning"] },
         night_weekend: [false, true],
         night_brightness: { kind: "range", from: 0, to: 0.5, step: 0.01, presets: [0, 0.05, 0.1, 0.2, 0.3] },
+        brightness_auto: [false, true],
         orientation: [0, 90, 180, 270]
     })
     // Night now ("dark until the morning") only where the screen can go dark.
@@ -2320,6 +2387,8 @@ Window {
 
     // Brightness and night dimming are there only where the backlight can be set.
     function remoteHas(name) {
+        if (name === "brightness_auto")
+            return brightnessMax > 0 && lightValue >= 0
         return brightnessMax > 0 || (name !== "brightness" && name.indexOf("night") !== 0)
     }
     // The brightness of the day: during the night the rail stands at the night's.
@@ -2349,6 +2418,8 @@ Window {
             range_years: rangeYears,
             orientation: prefs.rotation
         }
+        if (remoteHas("brightness_auto"))
+            now.brightness_auto = prefs.brightnessAuto
         if (remoteHas("night")) {
             now.night = nightWindow(prefs.night)
             now.night_brightness = nightLevelNow
@@ -2457,6 +2528,9 @@ Window {
                 if (prefs.auto)
                     restartAdvance()
             }
+        } else if (name === "brightness_auto") {
+            if (value !== prefs.brightnessAuto)
+                setBrightnessAuto(value)
         } else if (name === "date_faint") {
             prefs.dateFaint = value
         } else if (name === "overlay_style") {
@@ -3487,6 +3561,7 @@ Window {
             function wake() { win.wakeNight() }
             readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
                 target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
+                mode: win.lightMode, light: win.lightValue, label: win.lightShort, floor: win.floorAt,
                 ref: [prefs.autoRefLux, Math.round(prefs.autoDay * 1000) / 1000], raw: win.brightnessRaw,
                 on: win.autoOn, needed: prefs.autoNeeded, last: Math.round(prefs.autoLast * 1000) / 1000,
                 critical: win.batteryCritical, osd: win.osd, black: Math.round(prefs.nightBlackAt * 1000) / 1000 })
@@ -3935,6 +4010,7 @@ Window {
             objectName: "historySheet"
             readonly property var look: ({ shown: win.osd === "history", span: win.historySpan,
                 battery: win.historyOf("battery").length, light: win.historyOf("light").length,
+                relative: win.historyOf("relative").length,
                 sensors: win.lightSensors.map((sensor) => sensor.at + " " + (win.lightLive[sensor.dir] ? win.lightLive[sensor.dir].both : "-")) })
             anchors.centerIn: parent
             width: Math.min(stage.width - 48, 704)
@@ -3989,16 +4065,17 @@ Window {
                 }
                 // the light, where there is a sensor or was one
                 Row {
-                    visible: win.lightSensors.length > 0 || win.history.light.length > 0
+                    visible: win.lightSensors.length > 0 || win.history.light.length > 0 || win.history.relative.length > 0
                     x: 6; spacing: 8
                     BarMeter { anchors.verticalCenter: parent.verticalCenter; kind: "light"; level: win.lightLevel }
                     Text { text: win.lightLine !== "" ? win.lightLine : "Licht: kein Sensor"; color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 15 }
                 }
                 HistoryChart {
-                    visible: win.lightSensors.length > 0 || win.history.light.length > 0
+                    visible: win.lightSensors.length > 0 || win.history.light.length > 0 || win.history.relative.length > 0
                     width: parent.width; height: 110
-                    points: win.historyOf("light"); low: 0; high: 10000; logScale: true; now: win.historyNow; span: win.historySpan
-                    fitted: win.historySpan <= 3600000; unit: "lx"
+                    points: win.historyOf(win.lightMode === "raw" ? "relative" : "light")
+                    low: 0; high: win.lightMode === "raw" ? 65535 : 10000; logScale: true; now: win.historyNow; span: win.historySpan
+                    fitted: win.historySpan <= 3600000; unit: win.lightMode === "raw" ? "relativ" : "lx"
                     gap: Math.max(win.historySpan / 30, 75000)     // with the history closed, the light is read every 60 s
                 }
                 // each sensor, live: to find where it sits and how it reacts
@@ -4013,7 +4090,9 @@ Window {
                             width: parent.width; height: 20
                             Text {
                                 x: 6
-                                text: "Sensor " + (sensorRow.modelData.at || "?") + "   " + (sensorRow.live.lux >= 0 ? win.luxText(sensorRow.live.lux) : "…")
+                                text: "Sensor " + (sensorRow.modelData.at || "?") + "   "
+                                    + ((win.lightSamples[sensorRow.modelData.dir] || {}).mode === "raw" ? "relativ (Rohwerte)"
+                                        : sensorRow.live.lux >= 0 ? win.luxText(sensorRow.live.lux) : "…")
                                 color: Qt.rgba(1, 1, 1, 0.85); font.family: "Adwaita Sans"; font.pixelSize: 14
                             }
                             Text {
