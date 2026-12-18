@@ -9,7 +9,7 @@
     "items": [
       {
         "label": "Automatische Helligkeit",
-        "text": "Auch nach hellem Sonnenlicht bleibt die eingestellte Helligkeit erhalten. Kurze Aussetzer eines Lichtsensors lassen das Bild nicht mehr dunkler werden. Die Lichtanzeige zeigt den Anteil am Messbereich: Eine Hand vor den Sensoren ist deutlich zu sehen. Der Verlauf öffnet sich auch dann, wenn sich die Lichtanzeige beim Tippen ändert. die gespeicherten Einstellungen bleiben beim Update erhalten."
+        "text": "Auch nach hellem Sonnenlicht bleibt die eingestellte Helligkeit erhalten. Kurze Aussetzer eines Lichtsensors lassen das Bild nicht mehr dunkler werden. Die Lichtanzeige zeigt den Anteil am Messbereich: Eine Hand vor den Sensoren ist deutlich zu sehen. Der Verlauf öffnet sich auch dann, wenn sich die Lichtanzeige beim Tippen ändert. Die gespeicherten Einstellungen bleiben beim Update erhalten."
       }
     ]
   },
