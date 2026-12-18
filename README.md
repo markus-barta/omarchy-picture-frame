@@ -166,8 +166,9 @@ new public link, keeping the other settings. Run
 `systemctl --user start picture-frame-sync.service` on the tablet or wait
 for the next scheduled sync. The link chooses the interface. Videos
 are skipped. The previous photos stay until the new listing is complete
-and its usable photos have downloaded; a failed or empty listing keeps
-the existing photos.
+and at least 90% of its usable photos are present; a failed or empty listing
+keeps the existing photos. Remaining downloads are retried on the next sync.
+For the same album, photos no longer listed are removed even if a download fails.
 
 In der Fotos-App in den Albumeinstellungen „Öffentliche Website“ aktivieren
 oder in den Freigabeoptionen „Alle mit dem Link“ wählen. Unterstützt werden
@@ -179,8 +180,11 @@ von `album` durch den vollständigen neuen Link ersetzen; die anderen Werte
 beibehalten. Danach auf dem Tablet
 `systemctl --user start picture-frame-sync.service` ausführen oder den nächsten
 Abgleich abwarten. Videos werden ausgelassen. Die bisherigen Fotos bleiben, bis das
-neue Album vollständig gelesen und seine nutzbaren Fotos heruntergeladen
-sind. Bei einem Fehler oder einer leeren Antwort bleiben die Fotos erhalten.
+neue Album vollständig gelesen und mindestens 90 % seiner nutzbaren Fotos
+vorhanden sind. Bei einem Lesefehler oder einer leeren Antwort bleiben die
+Fotos erhalten. Fehlende Downloads werden beim nächsten Abgleich erneut
+versucht. Beim selben Album werden nicht mehr enthaltene Fotos auch dann
+entfernt, wenn ein Download fehlschlägt.
 
 ## Versions
 

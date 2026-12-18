@@ -86,13 +86,9 @@ def token_of(album):
     if not isinstance(album, str):
         raise ValueError("unsupported album link")
     album = album.strip()
-    token = album
-    if ":" in album or "/" in album or "#" in album:
-        link = urllib.parse.urlsplit(album)
-        if (link.scheme != "https" or link.netloc not in ("www.icloud.com", "www.icloud.com:443")
-                or link.path != "/sharedalbum/" or link.query):
-            raise ValueError("unsupported album link; use a public iCloud shared album link")
-        token = link.fragment.strip("/")
+    # Legacy parsing accepted any page with a fragment, including locale
+    # paths, queries and HTTP links. The page itself is never requested.
+    token = album.split("#", 1)[-1].strip().strip("/")
     if len(token) < 10 or not re.fullmatch(r"[0-9A-Za-z_;-]+", token):
         raise ValueError("the album link has no usable token after '#'")
     return token
@@ -101,7 +97,10 @@ def token_of(album):
 def album_source(album):
     """Return the protocol and its case-sensitive key, without logging either."""
     if isinstance(album, str):
-        link = urllib.parse.urlsplit(album.strip())
+        try:
+            link = urllib.parse.urlsplit(album.strip())
+        except ValueError:
+            return "sharedstreams", token_of(album)
         if (link.scheme == "https" and link.netloc in ("photos.icloud.com", "photos.icloud.com:443")):
             match = re.fullmatch(r"/shared/album/([A-Za-z0-9_-]{10,128})/?", link.path)
             if match:
@@ -413,7 +412,7 @@ def checked_kind(path):
     with open(path, "rb") as handle:
         data = handle.read(MAX_DOWNLOAD + 1)
     if (kind is None or len(data) > MAX_DOWNLOAD
-            or (kind == "jpg" and not data.endswith(b"\xff\xd9"))
+            or (kind == "jpg" and b"\xff\xd9" not in data[3:])
             or (kind == "png" and not data.endswith(b"IEND\xaeB`\x82"))):
         raise ValueError("not a complete JPEG or PNG")
     tool = shutil.which("vipsthumbnail")
@@ -497,14 +496,37 @@ def sync(config, dry_run=False):
     result = {"downloaded": 0, "redated": 0}
     for attempt in range(2):
         try:
-            return sync_once(config, dry_run, source, token, result)
+            return sync_once(config, dry_run, source, token, result, can_refresh=not attempt)
         except ExpiredAccess:
             if source != "photos-shared-album" or attempt:
                 raise ConnectionError("iCloud access expired again; keeping the existing photos") from None
             say("iCloud access expired; resolving the album once more")
 
 
-def sync_once(config, dry_run, source, token, result):
+def read_album_state():
+    try:
+        with open(os.path.join(state_home(), "picture-frame", "album-source.json")) as handle:
+            state = json.load(handle)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_album_state(state):
+    # The mirror hash distinguishes album changes without persisting the key.
+    state_dir = os.path.join(state_home(), "picture-frame")
+    try:
+        os.makedirs(state_dir, exist_ok=True)
+        path = os.path.join(state_dir, "album-source.json")
+        with open(path + ".new", "w") as handle:
+            json.dump(state, handle)
+            handle.write("\n")
+        os.replace(path + ".new", path)
+    except OSError:
+        raise ConnectionError("could not save the album source; retry sync") from None
+
+
+def sync_once(config, dry_run, source, token, result, can_refresh=True):
     folder = os.path.expanduser(config.get("photos_dir", "~/Pictures/frame"))
     os.makedirs(folder, exist_ok=True)
 
@@ -533,6 +555,15 @@ def sync_once(config, dry_run, source, token, result):
                   removed=0, failed=0)
     if dry_run:
         return result
+
+    state = read_album_state()
+    mirror = hashlib.sha256((source + ":" + token).encode()).hexdigest()
+    switching = state.get("mirror") != mirror
+    if wanted and (not signed or switching):
+        # pixdcon sends both hidden-ID forms for sharedstreams. Keep both
+        # while files coexist, in either direction, before publishing files.
+        state["album_source"] = "sharedstreams"
+        save_album_state(state)
 
     for start in range(0, len(missing), BATCH):
         batch = missing[start:start + BATCH]
@@ -566,16 +597,20 @@ def sync_once(config, dry_run, source, token, result):
                     except ExpiredAccess:
                         raise
                     except (ConnectionError, ValueError, OSError, KeyError):
+                        if not signed:
+                            raise       # keep the legacy per-photo reason
                         kind = None
                 if not kind:
                     raise ValueError("no usable JPEG or PNG download")
                 if created is not None:
                     os.utime(part, (created, created))
-                os.replace(part, os.path.join(folder, "%s.%s" % (guid, kind)))
+                name = "%s.%s" % (guid, kind)
+                os.replace(part, os.path.join(folder, name))
+                present[guid] = name
                 result["downloaded"] += 1
-            except ExpiredAccess:
-                raise
             except (ConnectionError, ValueError, OSError, KeyError) as error:
+                if isinstance(error, ExpiredAccess) and can_refresh:
+                    raise
                 result["failed"] += 1
                 say("skipped one photo (%s)" % (type(error).__name__ if signed else error))
             finally:
@@ -601,10 +636,13 @@ def sync_once(config, dry_run, source, token, result):
         except OSError as error:
             say("could not set the date of one photo (%s)" % error)
 
-    # Never retire the previous album while any replacement failed to arrive.
-    # An empty listing (including a video-only album) also keeps the mirror.
+    # Steady-state cleanup is independent of download failures. A new album
+    # must have at least 90% of its usable photos before retiring old files.
+    # Failed listings never get here; empty/video-only listings keep files.
+    ready = sum(guid in present for guid in wanted)
+    cleanup = bool(wanted) and (not switching or ready * 10 >= len(wanted) * 9)
     retired = True
-    for name in stale if not result["failed"] and not unusable else []:
+    for name in stale if cleanup else []:
         try:
             os.unlink(os.path.join(folder, name))
             result["removed"] += 1
@@ -617,19 +655,8 @@ def sync_once(config, dry_run, source, token, result):
             except OSError:
                 pass
     result["small_copies"] = make_thumbs(folder, os.path.join(cache_home(), "picture-frame", "thumbs"))
-    if wanted and not result["failed"] and not unusable and retired:
-        # Only the published protocol is needed by the remote's hidden-list
-        # migration. No link, album ID, anonymous token or signed URL persists.
-        state_dir = os.path.join(state_home(), "picture-frame")
-        try:
-            os.makedirs(state_dir, exist_ok=True)
-            path = os.path.join(state_dir, "album-source.json")
-            with open(path + ".new", "w") as handle:
-                json.dump({"album_source": source}, handle)
-                handle.write("\n")
-            os.replace(path + ".new", path)
-        except OSError:
-            raise ConnectionError("could not save the album source; retry sync") from None
+    if cleanup and retired:
+        save_album_state({"album_source": source, "mirror": mirror})
     return result
 
 

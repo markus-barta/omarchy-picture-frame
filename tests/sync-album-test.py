@@ -89,6 +89,7 @@ class AlbumTests(unittest.TestCase):
         self.folder = os.path.join(self.temp.name, "photos")
         os.mkdir(self.folder)
         self.config = {"album": LINK, "photos_dir": self.folder}
+        self.key = KEY
         self.pairs = [pair(0), pair(1), pair(2, 2)]
         self.pairs[1][1]["fields"].update(resource("Original", "public.heic", path="heic/1"))
         self.pairs[1][1]["fields"].update(resource("JPEGMed", width=1000, height=800, path="medium/1"))
@@ -134,13 +135,13 @@ class AlbumTests(unittest.TestCase):
             return Answer(self.image)
         body = json.loads(request.data)
         params = urllib.parse.parse_qs(url.query)
-        self.assertEqual(params["sharing_url_key"], [KEY])
+        self.assertEqual(params["sharing_url_key"], [self.key])
         self.assertEqual(url.hostname, "ckdatabasews.icloud.com")
         self.assertEqual(request.get_header("Origin"), "https://photos.icloud.com")
         self.assertEqual(request.get_header("Content-type"), "text/plain")
         if url.path.endswith("/resolve"):
             self.resolves += 1
-            self.assertEqual(body, {"shortGUIDs": [{"value": KEY}]})
+            self.assertEqual(body, {"shortGUIDs": [{"value": self.key}]})
             return Answer(json.dumps(self.resolve).encode())
         self.assertEqual(params["publicAccessAuthToken"], ["synthetic+access/=key"])
         if body["query"]["recordType"] == "HyperionIndexCountLookup":
@@ -179,15 +180,26 @@ class AlbumTests(unittest.TestCase):
         if not os.path.exists(path):
             return None
         with open(path) as handle:
-            return json.load(handle)
+            state = json.load(handle)
+        # Protocol is public; the mirror identity stays local to the sync.
+        mirror = state.get("mirror")
+        if mirror is not None:
+            self.assertRegex(mirror, r"^[0-9a-f]{64}$")
+            self.assertNotIn(KEY, json.dumps(state))
+        return {"album_source": state["album_source"]}
 
     def test_links(self):
-        self.assertEqual(fs.album_source(LEGACY), ("sharedstreams", "B0SyntheticKey"))
-        self.assertEqual(fs.album_source("B0SyntheticKey"), ("sharedstreams", "B0SyntheticKey"))
+        for legacy in (LEGACY, "B0SyntheticKey", "#B0SyntheticKey", "/B0SyntheticKey/",
+                       LEGACY.replace("/sharedalbum/", "/sharedalbum/de-de/"),
+                       LEGACY.replace("https:", "http:"), LEGACY.replace("www.", ""),
+                       LEGACY.replace("/#", "/?lang=de#"),
+                       "https://[invalid]/#B0SyntheticKey",
+                       "https://invalid.example/#B0SyntheticKey", "https://www.icloud.com/other/#B0SyntheticKey"):
+            with self.subTest(legacy=legacy):
+                self.assertEqual(fs.album_source(legacy), ("sharedstreams", "B0SyntheticKey"))
         self.assertEqual(fs.album_source(LINK + "/?ignored=1#ignored"), ("photos-shared-album", KEY))
         for bad in (None, {}, "short", "http://" + LINK[8:], LINK + "/extra", LINK.replace(".com", ".com.invalid"),
-                    LINK.replace("photos.", "user@photos."), LINK.replace(".com/", ".com:8443/"),
-                    "https://invalid.example/#B0SyntheticKey", "https://www.icloud.com/other/#B0SyntheticKey"):
+                    LINK.replace("photos.", "user@photos."), LINK.replace(".com/", ".com:8443/")):
             with self.subTest(bad=bad), self.assertRaises(ValueError) as caught:
                 fs.album_source(bad)
             self.assertNotIn(KEY, str(caught.exception))
@@ -228,7 +240,7 @@ class AlbumTests(unittest.TestCase):
         result = fs.sync(self.config)
         self.assertEqual((result["downloaded"], result["removed"], result["failed"]), (1, 0, 1))
         self.assertTrue(os.path.exists(old))
-        self.assertIsNone(self.source())
+        self.assertEqual(self.source(), {"album_source": "sharedstreams"})
         self.broken = None
         self.gets.clear()
         result = fs.sync(self.config)  # all state is loaded anew from files
@@ -246,12 +258,82 @@ class AlbumTests(unittest.TestCase):
         self.assertTrue(os.path.exists(old))
         self.assertIsNone(self.source())
 
-    def test_unknown_type_preserves_old_and_source(self):
+    def test_unknown_type_does_not_block_usable_switch(self):
         old = self.old_photo()
         self.pairs.append(pair(3, 99))
-        self.assertEqual(fs.sync(self.config)["removed"], 0)
-        self.assertTrue(os.path.exists(old))
-        self.assertIsNone(self.source())
+        self.assertEqual(fs.sync(self.config)["removed"], 1)
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+
+    def test_steady_photos_cleanup_with_failed_and_unusable_items(self):
+        fs.sync(self.config)
+        self.pairs = [pair(1), pair(3), pair(4, 99)]
+        with patch.object(fs, "fetch", side_effect=ConnectionError("synthetic offline")):
+            result = fs.sync(self.config)
+        self.assertEqual((result["removed"], result["failed"]), (1, 1))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, guid(0) + ".png")))
+        self.assertTrue(os.path.exists(os.path.join(self.folder, guid(1) + ".png")))
+
+    def test_steady_legacy_cleanup_and_real_failure_reason(self):
+        self.config["album"] = LEGACY
+        def item(index):
+            return {"photoGuid": "11111111-0000-4000-8000-%012d" % index,
+                    "derivatives": {"1": {"checksum": "synthetic", "width": 1, "height": 1}}}
+        def download(url, path):
+            with open(path, "wb") as handle:
+                handle.write(png())
+        items = [item(0), item(1)]
+        with patch.object(fs, "list_album", return_value=("synthetic-host", items)), \
+                patch.object(fs, "post", return_value=(200, {"items": {"synthetic": {"url_location": "synthetic", "url_path": "/photo"}}})), \
+                patch.object(fs, "fetch", side_effect=download):
+            fs.sync(self.config)
+            items[:] = [item(1), item(3), {}]
+            with patch.object(fs, "fetch", side_effect=ConnectionError("synthetic offline reason")):
+                result = fs.sync(self.config)
+        self.assertEqual((result["removed"], result["failed"]), (1, 1))
+        self.assertIn("skipped one photo (synthetic offline reason)", self.output.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.folder, item(0)["photoGuid"] + ".png")))
+        self.assertTrue(os.path.exists(os.path.join(self.folder, item(1)["photoGuid"] + ".png")))
+
+    def test_same_protocol_switch_requires_90_percent_of_usable_photos(self):
+        fs.sync(self.config)
+        old = [os.path.join(self.folder, guid(i) + ".png") for i in (0, 1)]
+        # A different album using the same protocol must still be guarded.
+        self.key = KEY + "Different"
+        self.config["album"] = LINK + "Different"
+        self.pairs = [pair(i) for i in range(10, 20)] + [pair(20, 99)]
+        failures = {11, 19}
+        real_fetch = fs.fetch
+        def download(url, path, **kwargs):
+            self.assertEqual(self.source(), {"album_source": "sharedstreams"})
+            self.assertTrue(all(os.path.exists(path) for path in old))
+            if any("/%d/" % i in url for i in failures):
+                raise ConnectionError("synthetic offline")
+            return real_fetch(url, path, **kwargs)
+        with patch.object(fs, "fetch", side_effect=download):
+            result = fs.sync(self.config)
+            self.assertEqual((result["downloaded"], result["failed"], result["removed"]), (8, 2, 0))
+            failures.remove(19)
+            result = fs.sync(self.config)
+        self.assertEqual((result["downloaded"], result["failed"], result["removed"]), (1, 1, 2))
+        self.assertTrue(all(not os.path.exists(path) for path in old))
+        self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+
+    def test_failed_or_empty_listing_preserves_completed_mirror_state(self):
+        fs.sync(self.config)
+        state = fs.read_album_state()
+        before = sorted(os.listdir(self.folder))
+        self.config["album"] = LINK + "Different"
+        self.key = KEY + "Different"
+        for broken in ("listing", "empty"):
+            self.broken = broken
+            if broken == "listing":
+                with self.assertRaises(ConnectionError):
+                    fs.sync(self.config)
+            else:
+                self.assertEqual(fs.sync(self.config)["removed"], 0)
+            self.assertEqual(fs.read_album_state(), state)
+            self.assertEqual(sorted(os.listdir(self.folder)), before)
 
     def test_dry_run_changes_nothing(self):
         old = self.old_photo()
@@ -300,6 +382,34 @@ class AlbumTests(unittest.TestCase):
         self.assertEqual(result["downloaded"], 2)
         self.assertEqual(self.resolves, 2)
         self.assertEqual(self.gets, ["/original/0/photo.jpg", "/medium/1/photo.jpg", "/medium/1/photo.jpg"])
+
+    def test_persistent_download_expiry_skips_photo_and_continues(self):
+        self.pairs = [pair(i) for i in range(10)]
+        original_open = self.open
+        def expires(request, timeout):
+            if request.get_method() == "GET" and "/1/" in request.full_url:
+                self.gets.append("expired")
+                self.error(request, code)
+            return original_open(request, timeout)
+        for code in (401, 403, 410):
+            with self.subTest(code=code):
+                self.old_photo()
+                # Reuse completed files; the rejected photo still needs a refresh.
+                missing = os.path.join(self.folder, guid(0) + ".png")
+                if os.path.exists(missing):
+                    os.unlink(missing)
+                self.resolves = 0
+                self.gets.clear()
+                with patch.object(fs.SIGNED_OPENER, "open", side_effect=expires):
+                    result = fs.sync(self.config)
+                self.assertEqual(self.resolves, 2)
+                self.assertEqual(self.gets.count("expired"), 2)
+                self.assertEqual(result["failed"], 1)
+                self.assertEqual(result["removed"], 1)
+                self.assertTrue(os.path.exists(os.path.join(self.folder, guid(9) + ".png")))
+                self.assertFalse(os.path.exists(os.path.join(self.folder, guid(1) + ".png")))
+                self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+                self.assertFalse(any(name.endswith(".part") for name in os.listdir(self.folder)))
 
     def test_repeated_expiry_is_bounded_and_keeps_old(self):
         old = self.old_photo()
@@ -396,6 +506,44 @@ class AlbumTests(unittest.TestCase):
                 fs.sync(self.config)
             self.assertEqual(opened.call_count, 1)
 
+    def test_streaming_cap_stops_before_reading_the_whole_photo(self):
+        self.assertEqual(fs.MAX_DOWNLOAD, 64 << 20)
+        class LargeAnswer:
+            reads = 0
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self, size):
+                self.reads += 1
+                # Finite stream: without the streaming guard fetch returns.
+                return b"x" * size if self.reads <= (64 << 20) // size + 2 else b""
+        answer = LargeAnswer()
+        part = os.path.join(self.folder, "synthetic.part")
+        with patch.object(fs.SIGNED_OPENER, "open", return_value=answer):
+            with self.assertRaisesRegex(ValueError, "download limit"):
+                fs.fetch("https://fixture.icloud-content.com/large", part, signed=True)
+        self.assertEqual(answer.reads, (64 << 20) // (1 << 16) + 1)
+        self.assertEqual(os.path.getsize(part), 64 << 20)
+
+    def test_real_signed_opener_refuses_download_redirect(self):
+        requests = []
+        def transport(handler, request):
+            requests.append(request.full_url)
+            headers = fs.http.client.HTTPMessage()
+            headers["Location"] = "https://outside.invalid/redirected"
+            response = fs.urllib.response.addinfourl(Answer(png()), headers, request.full_url, 302)
+            response.msg = "Found"
+            return response
+        # Restore the actual opener method, replacing only the HTTPS transport.
+        # A default redirect handler would attempt another request and fail here.
+        real_open = fs.urllib.request.OpenerDirector.open.__get__(fs.SIGNED_OPENER)
+        with patch.object(fs.SIGNED_OPENER, "open", real_open), \
+                patch.object(fs.urllib.request.HTTPSHandler, "https_open", transport):
+            with self.assertRaisesRegex(ConnectionError, "HTTP 302"):
+                fs.fetch("https://fixture.icloud-content.com/photo", os.path.join(self.folder, "image.part"), signed=True)
+        self.assertEqual(requests, ["https://fixture.icloud-content.com/photo"])
+
     def test_legacy_download_and_return_switch(self):
         fs.sync(self.config)
         fresh = sorted(os.listdir(self.folder))
@@ -407,7 +555,7 @@ class AlbumTests(unittest.TestCase):
                 patch.object(fs, "fetch", side_effect=ConnectionError("offline")):
             self.assertEqual(fs.sync(self.config)["removed"], 0)
             self.assertEqual(sorted(os.listdir(self.folder)), fresh)
-            self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
+            self.assertEqual(self.source(), {"album_source": "sharedstreams"})
         def legacy_fetch(url, path):
             with open(path, "wb") as handle:
                 handle.write(png())
@@ -417,7 +565,7 @@ class AlbumTests(unittest.TestCase):
             self.assertEqual(fs.sync(self.config)["removed"], 2)
             self.assertEqual(self.source(), {"album_source": "sharedstreams"})
 
-    def test_remote_reports_only_published_source(self):
+    def test_remote_reports_dual_ids_during_switch(self):
         with patch.object(fr, "FOLDER", os.path.join(self.temp.name, "picture-frame", "remote")):
             wire = fr.Wire("http://synthetic.invalid", "synthetic")
             wire.call = lambda method, path, body: (200, body)
@@ -425,10 +573,22 @@ class AlbumTests(unittest.TestCase):
             self.broken = "download"
             self.old_photo()
             fs.sync(self.config)
-            self.assertNotIn("album_source", wire.report({"playing": True}))
+            self.assertEqual(wire.report({"playing": True})["album_source"], "sharedstreams")
             self.broken = None
             fs.sync(self.config)
             self.assertEqual(wire.report({"playing": True})["album_source"], "photos-shared-album")
+            self.config["album"] = LEGACY
+            legacy = [{"photoGuid": OLD, "derivatives": {"1": {"checksum": "synthetic", "width": 1, "height": 1}}}]
+            def unavailable(*args):
+                # The reverse switch must request both lists before the first
+                # legacy file can be published, even if its download fails.
+                self.assertEqual(wire.report({"playing": True})["album_source"], "sharedstreams")
+                raise ConnectionError("synthetic offline")
+            with patch.object(fs, "list_album", return_value=("synthetic-host", legacy)), \
+                    patch.object(fs, "post", return_value=(200, {"items": {"synthetic": {"url_location": "synthetic", "url_path": "/photo"}}})), \
+                    patch.object(fs, "fetch", side_effect=unavailable):
+                self.assertEqual(fs.sync(self.config)["failed"], 1)
+            self.assertEqual(wire.report({"playing": True})["album_source"], "sharedstreams")
 
 
     def test_jpeg_and_optional_decoder_rejection(self):
@@ -450,6 +610,15 @@ class AlbumTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(os.path.exists(calls[0]))
 
+    def test_jpeg_trailers_accepted_but_truncation_rejected(self):
+        self.image = jpeg() + b"synthetic camera trailer"
+        self.assertEqual(fs.sync(self.config)["downloaded"], 2)
+        path = os.path.join(self.folder, "truncated.jpg")
+        with open(path, "wb") as handle:
+            handle.write(jpeg()[:-2])
+        with self.assertRaisesRegex(ValueError, "complete JPEG"):
+            fs.checked_kind(path)
+
     def test_thumbnails_and_source_stay_on_incomplete_switch(self):
         old = self.old_photo()
         thumbs = os.path.join(self.temp.name, "cache", "picture-frame", "thumbs")
@@ -465,7 +634,7 @@ class AlbumTests(unittest.TestCase):
         fs.sync(self.config)
         self.assertFalse(os.path.exists(old_thumb))
 
-    def test_removal_failure_keeps_previous_source_report(self):
+    def test_removal_failure_keeps_dual_source_report(self):
         self.old_photo()
         real_unlink = fs.os.unlink
         def cannot_remove(path, *args, **kwargs):
@@ -475,7 +644,7 @@ class AlbumTests(unittest.TestCase):
         with patch.object(fs.os, "unlink", side_effect=cannot_remove):
             result = fs.sync(self.config)
         self.assertEqual(result["removed"], 0)
-        self.assertIsNone(self.source())
+        self.assertEqual(self.source(), {"album_source": "sharedstreams"})
 
 
 class Results(unittest.TextTestResult):
