@@ -17,6 +17,7 @@ sensor() {
     echo "$4" > "$dir/in_illuminance_integration_time.new" && mv "$dir/in_illuminance_integration_time.new" "$dir/in_illuminance_integration_time"
     echo "$5" > "$dir/in_illuminance_calibscale.new" && mv "$dir/in_illuminance_calibscale.new" "$dir/in_illuminance_calibscale"
     echo 0 > "$dir/in_illuminance_ir_raw"
+    echo ct821 > "$dir/name"
 }
 battery Charging 80
 sensor 0 10 19000 0.1 1; sensor 4 3 5000 0.1 1
@@ -96,7 +97,7 @@ app_hold run "$log" 360 app="$app" out="$R/out" size=1024x768 shots=0 steps=phot
     photos="$P" battery="$R/battery" backlight="$R/backlight" light="$R/light" remote="$R/remote" state="$R/state"
 
 check "R1: coarse lux uses the brighter raw sensor; German relative label" \
-    '{"auto running": n["active"] and n["on"] and not n["needed"], "raw mode": n["mode"] == "raw", "brighter sensor": 18900 < n["light"] < 19000, "relative label": "relativ" in n["label"] and "lx" not in n["label"], "initial anchor": 18900 < n["ref"][0] < 19000, "initial brightness": abs(n["at"] - 0.716) < 0.006}'
+    '{"auto running": n["active"] and n["on"] and not n["needed"], "raw mode": n["mode"] == "raw", "brighter sensor": 18900 < n["light"] < 19000, "relative label": "Messbereich" in n["label"] and "lx" not in n["label"], "initial anchor": 18900 < n["ref"][0] < 19000, "initial brightness": abs(n["at"] - 0.716) < 0.006}'
 python3 - "$R/remote/state.json" <<'PY'
 import json, sys, time
 end = time.monotonic() + 10
@@ -123,7 +124,7 @@ sensor 0 10 19057 0.1 1
 check "R3: stable raw noise does not flicker" '{"new reading": 18950 < n["light"] < 19057, "no flicker": max(x["at"] for x in trail) - min(x["at"] for x in trail) < 0.006}' 6
 sensor 0 10 38114 0.2 1; sensor 4 3 10000 0.2 1
 check "R4: integration-time change preserves the light and brightness" '{"normalized light": 18950 < n["light"] < 19057, "no flicker": max(x["at"] for x in trail) - min(x["at"] for x in trail) < 0.006}' 6
-sensor 0 10 38114 0.1 2; sensor 4 3 10000 0.1 2
+sensor 0 10 9528.5 0.1 0.5; sensor 4 3 2500 0.1 0.5
 check "R5: channel-gain change preserves the light and brightness" '{"normalized light": 18950 < n["light"] < 19057, "no flicker": max(x["at"] for x in trail) - min(x["at"] for x in trail) < 0.006}' 6
 sensor 0 3 5000 0.1 1; sensor 4 10 19000 0.1 1
 check "R6: swapping the shaded sensor leaves the room light unchanged" '{"brighter sensor": 18900 < n["light"] < 19000, "same brightness": abs(n["at"] - 0.716) < 0.01}' 6
@@ -134,14 +135,19 @@ check "R8: zero: existing automatic minimum, no invalid target" '{"zero light": 
 # Physical backlight is still at 55%: 35 counts are below its 35.2 allowance.
 sensor 0 0 35 0.1 1; sensor 4 0 35 0.1 1
 check "R9: dark-room screen leakage cannot raise the backlight" '{"zero light": n["light"] == 0, "brightness stays at minimum": all(0.119 <= x["at"] <= 0.126 for x in trail)}' 6
-sensor 0 10 65535 0.1 1; sensor 4 10 65535 0.1 1
-check "R10: saturation glides to bright, never wraps to darkness" '{"bright output": n["at"] > 0.99, "saturated light": n["light"] > 65000, "every observed step < 0.2": max_step < 0.2}'
-sensor 0 100 19000 0.1 1; sensor 4 100 5000 0.1 1
-check "R11: usable calibrated lux returns with no brightness jump" '{"lux mode": n["mode"] == "lux", "calibrated reading": n["lux"] == 100, "lux label": "lx" in n["label"], "no brightness jump": all(x["at"] > 0.99 for x in trail)}' 6
+sensor 0 65535 34000 0.1 1; sensor 4 65535 34000 0.1 1
+check "R10: saturation glides to bright, never wraps to darkness" '{"bright output": n["at"] > 0.99, "raw overflow": n["mode"] == "raw", "saturated light": 37800 < n["light"] < 38000, "every observed step < 0.2": max_step < 0.2}'
+sensor 0 100.25 34000 0.1 1; sensor 4 100.25 34000 0.1 1
+check "R11: usable calibrated lux returns with no brightness jump" '{"lux mode": n["mode"] == "lux", "calibrated reading": n["lux"] == 100.25, "lux label": "lx" in n["label"], "wish intact": abs(n["ref"][1] - 0.716) < 0.006, "capped glide": max_step < 0.2}' 6
 
-# Return to coarse raw before checking all output priorities.
-sensor 0 10 19000 0.1 1; sensor 4 3 5000 0.1 1
-check "R11b: coarse raw resumes without a jump" '{"raw mode": n["mode"] == "raw", "no brightness jump": all(x["at"] > 0.99 for x in trail)}' 6
+# A newly found coarse sensor requires raw again; the calibrated sensors
+# provide both units in that same sweep. Then return to room light.
+sensor 0 100.25 34000 0.1 1; sensor 4 100.25 34000 0.1 1
+sensor 1 3 5000 0.1 1; step call:searchLight
+check "R11b: mixed sensors return to raw without losing the wish" '{"raw mode": n["mode"] == "raw", "wish intact": abs(n["ref"][1] - 0.716) < 0.006, "capped glide": max_step < 0.2}' 6
+
+sensor 0 10 19000 0.1 1; sensor 4 10 19000 0.1 1
+check "R11c: room light restores the original brightness wish" '{"raw mode": n["mode"] == "raw", "wish intact": abs(n["ref"][1] - 0.716) < 0.006, "room brightness": abs(n["at"] - 0.716) < 0.012}'
 
 # A two-hour scheduled night window enclosing now, including across midnight.
 window=$(python3 - <<'PY'
@@ -151,12 +157,12 @@ print(json.dumps({"night": {"start": (now-datetime.timedelta(hours=1)).strftime(
 PY
 )
 send "$window"
-check "R12: scheduled dim night retains priority and the daytime wish" '{"auto inactive": not n["active"], "night brightness": abs(n["at"] - 0.1) < 0.006, "daytime wish": n["ref"][1] > 0.99}'
+check "R12: scheduled dim night retains priority and the daytime wish" '{"auto inactive": not n["active"], "night brightness": abs(n["at"] - 0.1) < 0.006, "daytime wish": abs(n["ref"][1] - 0.716) < 0.006}'
 send '{"night":null}'
-check "R13: night ends: auto resumes at the daytime brightness" '{"auto running": n["active"] and n["on"], "daytime brightness": n["at"] > 0.99}'
+check "R13: night ends: auto resumes at the daytime brightness" '{"auto running": n["active"] and n["on"], "daytime brightness": abs(n["at"] - 0.716) < 0.012}'
 battery Discharging 5
 step bar
-check "R14: low battery retains priority with the daytime wish intact" '{"low battery": n["critical"], "auto inactive": not n["active"], "daytime wish": n["ref"][1] > 0.99}'
+check "R14: low battery retains priority with the daytime wish intact" '{"low battery": n["critical"], "auto inactive": not n["active"], "daytime wish": abs(n["ref"][1] - 0.716) < 0.006}'
 python3 - "$R/backlight/brightness" <<'PY'
 import sys, time
 end = time.monotonic() + 10
@@ -176,7 +182,7 @@ PY
 battery Charging 80
 step bar; send '{"brightness_auto":false}'
 check "R16: remote manual mode keeps priority" '{"manual mode": not n["on"] and not n["active"], "battery recovered": not n["critical"]}' 6
-sensor 0 10 0 0.1 1; sensor 4 10 0 0.1 1
+sensor 0 10 0 0.1 1; sensor 4 10 0 0.1 1; sensor 1 0 0 0.1 1
 # Manual mode stops the auto sensor timer; request a real worker sweep so
 # this checks a changed reading without waiting for the minute history poll.
 step call:readLight

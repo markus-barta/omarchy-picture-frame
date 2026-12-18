@@ -33,19 +33,25 @@ battery = [[now - (48 - i) * 1800000, 100 - i, 0] for i in range(47)]
 light = [[now - (48 - i) * 1800000, 150.0] for i in range(47)]
 json.dump({"battery": battery, "light": light}, open(sys.argv[1], "w"))
 PY
-printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\n' > $R/config/picture-frame/frame.conf
+printf '[General]\nauto=false\nrotation=0\nshuffle=false\ndate=day\nseconds=120\nfill=false\n' > "$R/config/picture-frame/frame.conf"
 : > "$R/more"
 step() { printf '%s\n' "$@" >> "$R/more"; }
 log=$R/run.log
 seen() { local n; n=$(grep -c "harness: look $1 " "$log" 2>/dev/null); echo "${n:-0}"; }
 # check <item> <name> <python expression on n, the item's last look since the mark>: waits up to 20 s.
 check() {
-    python3 - "$log" "$mark" "$1" "$2" "$3" <<'PY'
+    python3 - "$log" "$mark" "$1" "$2" "$3" "$R/light" "$R/more" <<'PY' || app_failed=1
 import json, sys, time
 log, mark, item, name, expr = sys.argv[1:6]
+light_base = sys.argv[6]
+def isolated(n, devices):
+    return (n["lightBase"] == light_base and sorted(n["sensorDirs"]) ==
+            sorted(light_base + "/iio:device" + str(i) for i in devices))
 mark = int(mark)
 end = time.monotonic() + 20
 ok, n, why = False, None, "no look yet"
+observed = mark
+pending = None
 while True:
     try:
         seen = [line for line in open(log, errors="replace") if "harness: look %s " % item in line]
@@ -53,25 +59,35 @@ while True:
             n = json.loads(seen[-1].split("harness: look %s " % item, 1)[1])
             why = ""
             ok = bool(eval(expr))
+        if pending is not None and len(seen) > pending:
+            pending = None
+        observed = len(seen)
     except Exception as error:
         why = "%s: %s" % (type(error).__name__, error)
     if ok or time.monotonic() > end:
         break
+    # Once the scripted look has landed, keep observing until the condition
+    # holds. At most one extra look is outstanding; never retry the tap.
+    if observed > mark and pending is None:
+        with open(sys.argv[7], "a") as more:
+            more.write("look:" + item + "\n")
+        pending = observed
     time.sleep(0.25)
 print("%s %s  | %r%s" % ("ok  " if ok else "FAIL", name, n, " | " + why if why and not ok else ""))
+sys.exit(0 if ok else 1)
 PY
 }
 
-app_hold run $log 150 app=$app out=$R/out size=1024x768 shots=0 steps=photo more=$R/more \
-    photos=$P battery=$R/battery backlight=$R/backlight light=$R/light remote=$R/remote state=$R/state
+app_hold run "$log" 150 app="$app" out="$R/out" size=1024x768 shots=0 steps=photo more="$R/more" \
+    photos="$P" battery="$R/battery" backlight="$R/backlight" light="$R/light" remote="$R/remote" state="$R/state"
 
 mark=$(seen barNote); step bar wait:3 look:barNote
 check barNote "H1: coarse lux and raw counts: meaningful relative light" \
-      '"relativ" in n["text"] and "lx" not in n["text"] and "light" in " ".join(n["meters"])'
+      '"Messbereich" in n["text"] and "lx" not in n["text"] and "light" in " ".join(n["meters"])'
 
 mark=$(seen historySheet); step press:barPart-light release:barPart-light wait:2 look:historySheet
 check historySheet "H2: a tap on the light opens the history: 24 h from the file, both sensors live with their addresses" \
-      'n["shown"] and n["span"] == 86400000 and n["battery"] >= 47 and n["light"] >= 47 and sorted(n["sensors"]) == ["0x29 8092", "0x5C 5552"]'
+      'n["shown"] and n["span"] == 86400000 and n["battery"] >= 47 and n["light"] >= 47 and sorted(n["sensors"]) == ["0x29 8092", "0x5C 5552"] and isolated(n, [0, 1])'
 
 sensor 1 29 2 1200
 mark=$(seen historySheet); step wait:2 look:historySheet
@@ -82,8 +98,32 @@ mark=$(seen historySheet); step do:historyView:tap:0 wait:1.5 look:historySheet
 check historySheet "H4: the 1 Min view draws the readings of the last minute" \
       'n["span"] == 60000 and n["relative"] >= 3 and n["battery"] >= 1'
 
-mark=$(seen historySheet); step photo wait:1 bar wait:1 press:barPart-battery release:barPart-battery wait:1.5 look:historySheet
-check historySheet "H5: a tap on the battery opens it too, on the span chosen before" \
+# Keep a finger down while a new light reading changes the bar's model.
+# It must not destroy the battery's tap target and cancel the release.
+mark=$(seen barNote); step photo wait:1 bar wait:1 look:barNote
+check barNote "H5a: before pressing, the light still shows the original reading" \
+      '"light 0.08" in n["meters"]'
+pressed=$(grep -c 'harness: press barPart-battery sent' "$log")
+step press:barPart-battery
+python3 - "$log" "$pressed" <<'PY' || app_failed=1
+import sys, time
+log, before = sys.argv[1], int(sys.argv[2])
+end = time.monotonic() + 20
+while time.monotonic() < end:
+    if open(log, errors="replace").read().count("harness: press barPart-battery sent") > before:
+        break
+    time.sleep(.1)
+else:
+    print("FAIL H5: the battery never received the press before the light change")
+    sys.exit(1)
+PY
+mark=$(seen barNote)
+sensor 0 5c 3 6552
+step call:readLight wait:1 look:barNote
+check barNote "H5b: a light reading changes while the battery stays pressed" \
+      '"light 0.10" in n["meters"]'
+mark=$(seen historySheet); step release:barPart-battery wait:1.5 look:historySheet
+check historySheet "H5: a tap on the battery survives a light update and keeps the span chosen before" \
       'n["shown"] and n["span"] == 60000'
 
 mark=$(seen historySheet); step do:historyView:tap:5 wait:1 look:historySheet
@@ -97,9 +137,9 @@ check historySheet "H6: closed (as a tap beside it does), it is gone" 'not n["sh
 sensor 2 3c 50 20000
 mark=$(seen historySheet); step bar wait:1 press:barPart-light release:barPart-light wait:2.5 look:historySheet
 check historySheet "H8: a sensor that comes later is found, also when others answer already" \
-      'n["shown"] and len(n["sensors"]) == 3 and any(one.startswith("0x3C ") for one in n["sensors"])'
+      'n["shown"] and len(n["sensors"]) == 3 and any(one.startswith("0x3C ") for one in n["sensors"]) and isolated(n, [0, 1, 2])'
 mark=$(seen barNote); step photo wait:1 bar wait:2.5 look:barNote
-check barNote "H9: and its brighter raw channel counts on the relative scale" '"Licht 89 % relativ" in n["text"]'
+check barNote "H9: and its brighter raw channel counts on the relative scale" '"Licht 30 % des Messbereichs" in n["text"]'
 
 app_stop "the checks are done"
 app_wait
