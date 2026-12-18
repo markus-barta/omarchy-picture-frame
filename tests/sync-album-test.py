@@ -319,6 +319,39 @@ class AlbumTests(unittest.TestCase):
         self.assertTrue(all(not os.path.exists(path) for path in old))
         self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
 
+    def test_mostly_unusable_switch_keeps_the_old_photos(self):
+        fs.sync(self.config)
+        old = [os.path.join(self.folder, guid(i) + ".png") for i in (0, 1)]
+        self.key = KEY + "Different"
+        self.config["album"] = LINK + "Different"
+        # One usable photo, four Apple lists but the frame cannot use.
+        self.pairs = [pair(10)] + [pair(i, 99) for i in range(11, 15)]
+        result = fs.sync(self.config)
+        self.assertEqual((result["downloaded"], result["removed"]), (1, 0))
+        self.assertTrue(all(os.path.exists(path) for path in old))
+        self.assertEqual(self.source(), {"album_source": "sharedstreams"})
+
+    def test_download_cut_short_is_retried_and_not_published(self):
+        class ShortAnswer:
+            def __init__(self):
+                self.data = io.BytesIO(jpeg()[:40])
+                self.length = len(jpeg()) - 40
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self, size):
+                return self.data.read(size)
+        answers = []
+        def opened(request, timeout):
+            answers.append(ShortAnswer())
+            return answers[-1]
+        part = os.path.join(self.folder, "synthetic.part")
+        with patch.object(fs.SIGNED_OPENER, "open", side_effect=opened):
+            with self.assertRaisesRegex(ConnectionError, "IncompleteRead"):
+                fs.fetch("https://fixture.icloud-content.com/short", part, signed=True)
+        self.assertEqual(len(answers), 3)
+
     def test_failed_or_empty_listing_preserves_completed_mirror_state(self):
         fs.sync(self.config)
         state = fs.read_album_state()

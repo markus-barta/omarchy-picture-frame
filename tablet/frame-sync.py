@@ -378,6 +378,11 @@ def fetch(url, part, tries=3, signed=False):
                     if signed and size > MAX_DOWNLOAD:
                         raise ValueError("photo exceeds download limit")
                     out.write(chunk)
+                # http.client ends a response cut short by a clean close with an
+                # empty read instead of an error: a declared length still owed
+                # means the photo is incomplete.
+                if getattr(response, "length", None):
+                    raise http.client.IncompleteRead(b"", response.length)
             return
         except urllib.error.HTTPError as error:
             error.close()
@@ -550,6 +555,7 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
             present[name.rsplit(".", 1)[0]] = name
     missing = [guid for guid in wanted if guid not in present]
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
+    previous = len(present)
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
     result.update(album_items=len(items), photos=len(wanted), videos_skipped=videos,
                   removed=0, failed=0)
@@ -639,8 +645,13 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
     # Steady-state cleanup is independent of download failures. A new album
     # must have at least 90% of its usable photos before retiring old files.
     # Failed listings never get here; empty/video-only listings keep files.
+    # On a switch, items Apple lists but that cannot be used still count
+    # towards the album's size, up to the number of photos already here (as
+    # pixdcon does), so a listing that is mostly unusable never retires a
+    # full folder.
     ready = sum(guid in present for guid in wanted)
-    cleanup = bool(wanted) and (not switching or ready * 10 >= len(wanted) * 9)
+    expected = max(len(wanted), min(previous, len(wanted) + unusable))
+    cleanup = bool(wanted) and (not switching or ready * 10 >= expected * 9)
     retired = True
     for name in stale if cleanup else []:
         try:
