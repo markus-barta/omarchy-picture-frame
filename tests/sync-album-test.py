@@ -353,6 +353,18 @@ class AlbumTests(unittest.TestCase):
         self.assertTrue(all(not os.path.exists(path) for path in old))
         self.assertEqual(self.source(), {"album_source": "photos-shared-album"})
 
+    def test_switch_counts_photos_both_albums_share(self):
+        fs.sync(self.config)
+        kept, gone = (os.path.join(self.folder, guid(i) + ".png") for i in (0, 1))
+        self.key = KEY + "Different"
+        self.config["album"] = LINK + "Different"
+        # The new album shares one photo and lists one item the frame cannot use.
+        self.pairs = [pair(0), pair(12, 99)]
+        result = fs.sync(self.config)
+        self.assertEqual(result["removed"], 0)
+        self.assertTrue(os.path.exists(kept) and os.path.exists(gone))
+        self.assertEqual(self.source(), {"album_source": "sharedstreams"})
+
     def test_complete_download_with_spent_length_is_published(self):
         class FullAnswer:
             def __init__(self):

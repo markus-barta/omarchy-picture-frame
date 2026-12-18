@@ -555,7 +555,6 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
             present[name.rsplit(".", 1)[0]] = name
     missing = [guid for guid in wanted if guid not in present]
     stale = [name for guid, name in present.items() if guid not in wanted] if wanted else []
-    previous = len(stale)  # photos of the album being left, not new ones from earlier attempts
     say("folder: %d present, %d to download, %d to remove" % (len(present), len(missing), len(stale)))
     result.update(album_items=len(items), photos=len(wanted), videos_skipped=videos,
                   removed=0, failed=0)
@@ -565,6 +564,14 @@ def sync_once(config, dry_run, source, token, result, can_refresh=True):
     state = read_album_state()
     mirror = hashlib.sha256((source + ":" + token).encode()).hexdigest()
     switching = state.get("mirror") != mirror
+    previous = len(present)
+    if wanted and switching:
+        # The old album's size is counted once, when this switch begins: photos
+        # that earlier attempts of the same switch downloaded must not inflate
+        # it, and photos both albums share must still count.
+        if state.get("switch_to") != mirror or not isinstance(state.get("switch_old"), int):
+            state["switch_to"], state["switch_old"] = mirror, len(present)
+        previous = state["switch_old"]
     if wanted and (not signed or switching):
         # pixdcon sends both hidden-ID forms for sharedstreams. Keep both
         # while files coexist, in either direction, before publishing files.
