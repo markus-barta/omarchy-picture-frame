@@ -1,0 +1,23 @@
+{
+  "schema": "inspr.release-note-snapshot.v1",
+  "version": "261218105045.0.0",
+  "version_scheme": "inspr-calver-3",
+  "captured_at": "2026-12-18T10:50:45Z",
+  "membership_source": "release-draft",
+  "field_source": "release-draft",
+  "frozen": true,
+  "kind": "fix",
+  "headline_en": "Your brightness setting stays yours",
+  "headline_de": "Die Wunschhelligkeit bleibt erhalten",
+  "items": [
+    {
+      "pill_en": "Automatic brightness",
+      "pill_de": "Automatische Helligkeit",
+      "benefit_en": "The chosen brightness is preserved after bright sunlight. Brief gaps in a light sensor no longer dim the picture. The light display shows the share of the sensor range, making a hand covering the sensors easy to see. The history opens even if the light display changes during the tap. The saved settings are kept when updating.",
+      "benefit_de": "Auch nach hellem Sonnenlicht bleibt die eingestellte Helligkeit erhalten. Kurze Aussetzer eines Lichtsensors lassen das Bild nicht mehr dunkler werden. Die Lichtanzeige zeigt den Anteil am Messbereich: Eine Hand vor den Sensoren ist deutlich zu sehen. Der Verlauf öffnet sich auch dann, wenn sich die Lichtanzeige beim Tippen ändert. die gespeicherten Einstellungen bleiben beim Update erhalten.",
+      "group": "fixes"
+    }
+  ],
+  "hidden": 0,
+  "gaps": []
+}
