@@ -58,8 +58,9 @@ Window {
         property real lowBatteryAt: -1        // the brightness asked for while "Bitte laden" keeps the backlight low; -1: it is not
         property bool brightnessAuto: false   // the brightness follows the room's light (where there is a light sensor)
         property int brightnessPace: 3        // how many seconds it takes to follow a change of the light (darker: half again as long)
-        property real autoRefLux: -1          // the anchor light: the light autoDay belongs to; -1: none yet
-        property string autoRefMode: "lux"    // autoRefLux's unit: lux or normalised raw counts
+        property real autoRefLux: -1          // lux anchor for autoDay; always lux, also for rollback; -1: none
+        property real autoRefRaw: -1          // raw anchor, separate so older releases still read lux
+        property string autoRefMode: "lux"    // which anchor drives the controller
         property real autoDay: -1             // the daytime brightness wished for at the anchor light; -1: none yet
         property bool autoNeeded: false       // the wish changed, its light is not taken yet
         property real autoLast: -1            // where the last glide settled (to start from after a restart); -1: none
@@ -552,6 +553,7 @@ Window {
     // Once the settings are loaded: no setting is written before (see starts).
     function afterLoad() {
         prefs.starts += 1
+        migrateLightAnchor()
         prefsLoaded = true
         const asking = stemOf(prefs.hideAsking), askingHidden = asking !== "" && startHidden(asking)
         // The photos left out before there was a choice count as left out on
@@ -569,6 +571,14 @@ Window {
             if (askingHidden && !(last && last.on))
                 queueHides([[asking, "device", true]])
             prefs.hideAsking = ""
+        }
+    }
+    function migrateLightAnchor() {
+        // Release 261218095812.0.0 stored raw in the lux key. Run only after
+        // starts refreshed Qt Settings' complete loaded snapshot.
+        if (prefs.autoRefMode === "raw" && prefs.autoRefRaw < 0) {
+            prefs.autoRefRaw = prefs.autoRefLux
+            prefs.autoRefLux = -1
         }
     }
     // Left out as the settings file had it at the start.
@@ -1478,9 +1488,12 @@ Window {
     // The light sensors found under lightBase: [{ dir, at }], at their I2C
     // address ("0x29") from the device tree where it says.
     property var lightSensors: []
+    property bool lightFound: false     // capability remains available once found this run
     property real lightLux: -1      // -1: no sensor, or no reading yet
     property real lightValue: -1    // controller input, in lightMode's units
     property string lightMode: "lux"
+    property var lightPair: ({ raw: -1, lux: -1 }) // latest complete pair, both from one sweep
+    property real lightClip: 65535
     property var lightSamples: ({}) // dir -> last valid sample, for resolution hysteresis and clipping
     property real lightReadAt: 0
     // "Licht 3,4 lx", "Licht 120 lx", "Licht 1.240 lx"
@@ -1488,10 +1501,10 @@ Window {
         return (lux < 10 ? lux.toFixed(1).replace(".", ",") : Math.round(lux).toLocaleString(Qt.locale("de_DE"), "f", 0)) + " lx"
     }
     readonly property string lightShort: lightValue < 0 ? "" : lightMode === "raw"
-        ? Math.round(lightLevel * 100) + " % relativ" : luxText(lightLux)
+        ? Math.round(lightLevel * 100) + " % des Messbereichs" : luxText(lightLux)
     readonly property string lightLine: lightShort === "" ? "" : "Licht " + lightShort
     // A dark room to bright daylight on one scale: 1 lx is a quarter, 10 000 lx full.
-    readonly property real lightLevel: Light.level(lightValue, lightMode)
+    readonly property real lightLevel: Light.level(lightValue, lightMode, lightClip)
     // One search at a time; a search is numbered, and what an older one finds
     // is dropped. Closing the bar ends a search that never finished. A search
     // runs again every 5 minutes and when the history opens, so that a sensor
@@ -1534,6 +1547,8 @@ Window {
             lightLooking = false
             lightSearched = Date.now()
             lightSensors = found
+            if (found.length > 0)
+                lightFound = true
             if (found.length === 0) {
                 lightRead += 1      // a read under way for the sensors before no longer counts
                 lightLux = -1
@@ -1565,13 +1580,13 @@ Window {
     function readLightFiles(dir, then) {
         const files = ["in_illuminance_integration_time", "in_illuminance_calibscale",
             "in_illuminance_input", "in_illuminance_both_raw",
-            "in_illuminance_integration_time", "in_illuminance_calibscale"]
+            "in_illuminance_integration_time", "in_illuminance_calibscale", "name"]
         const values = []
         const next = function(i) {
             if (i >= files.length) {
                 if (values[0] !== values[4] || values[1] !== values[5])
                     return then({ lux: "", both: "", time: "", gain: "" })
-                return then({ lux: values[2], both: values[3], time: values[0], gain: values[1] })
+                return then({ lux: values[2], both: values[3], time: values[0], gain: values[1], name: values[6] })
             }
             readSlow(dir + "/" + files[i], function(text) {
                 values.push(text.trim())
@@ -1593,6 +1608,9 @@ Window {
                 return
             }
             lightMode = combined.mode
+            lightClip = combined.clip
+            if (combined.raw > 0 && combined.lux > 0)
+                lightPair = combined
             lightValue = combined.value
             lightLux = lightMode === "lux" ? lightValue : -1
             lightReadAt = Date.now()
@@ -1604,8 +1622,9 @@ Window {
             if (read !== lightRead)
                 return
             const physical = nightDark ? 0 : batteryCritical ? 1 / 12 : Math.max(floorAt, brightnessAt)
-            const sample = Light.sample(reading, lightSamples[dir], physical)
-            if (sample !== null) {
+            const fresh = Light.sample(reading, lightSamples[dir], physical)
+            const sample = Light.hold(fresh, lightSamples[dir], Date.now())
+            if (fresh !== null) {
                 const next = Object.assign({}, lightSamples)
                 next[dir] = sample
                 lightSamples = next
@@ -1655,7 +1674,7 @@ Window {
                             const samples = lightSensors.map((one) => {
                                 const value = live[one.dir] || {}, sample = lightSamples[one.dir] || {}
                                 return Light.sample({ lux: value.lux, both: value.both,
-                                    time: sample.time || "", gain: sample.gain || "" }, sample,
+                                    time: sample.time || "", gain: sample.gain || "", name: sample.name }, sample,
                                     nightDark ? 0 : batteryCritical ? 1 / 12 : Math.max(floorAt, brightnessAt))
                             })
                             const combined = Light.combine(samples)
@@ -1878,7 +1897,7 @@ Window {
 
     // ---- automatic brightness ----
     // Design note v5 on the ticket (rules D1 to D9). In short: one daytime
-    // wish (autoDay) at one anchor light (autoRefLux); a change by hand makes
+    // wish (autoDay) at one anchor light (autoRefLux or autoRefRaw); a change by hand makes
     // a new wish, whose light is taken at the next fresh reading (autoNeeded).
     // The brightness follows the light's square root from the anchor,
     // smoothed over the pace (darker: half again as long), with a dead band of
@@ -1893,7 +1912,7 @@ Window {
     property bool autoOn: false
     property bool startDone: false      // the first readBrightness and checkNight have run
     property int autoFreshAfter: 0      // a reading counts as fresh once lightSweeps is past this
-    property real autoLog: NaN          // the smoothed light, as log10(1 + lux)
+    property real autoLog: NaN          // the smoothed light, as log10(1 + value) in the active units
     property real autoTarget: -1        // where the brightness is heading
     property bool autoMoving: false
     property bool autoGlided: false     // moved since it last settled
@@ -1929,22 +1948,39 @@ Window {
         autoFreshAfter = lightSweeps
     }
     function autoTick() {
-        if (lightValue < 0 || lightSweeps <= autoFreshAfter || Date.now() - lightReadAt > 15000 || Date.now() < lightReadAt)
+        if (!prefsLoaded || lightValue < 0 || lightSweeps <= autoFreshAfter || Date.now() - lightReadAt > 15000 || Date.now() < lightReadAt)
             return      // D4: neither anchor nor glide before a fresh reading
         const light = Math.log(1 + lightValue) / Math.LN10
         if (prefs.autoRefMode !== lightMode) {
-            // Units cannot share an anchor. Rebase at the output reached,
-            // preserving an explicit pending hand wish. No brightness jump.
-            if (!prefs.autoNeeded)
-                prefs.autoDay = brightnessAt
-            prefs.autoNeeded = true
+            const before = lightPair[prefs.autoRefMode], after = lightPair[lightMode]
+            const ref = prefs.autoRefMode === "raw" ? prefs.autoRefRaw : prefs.autoRefLux
+            if (!prefs.autoNeeded && ref >= 0) {
+                // Both units from one complete sweep: preserve the wish even at a
+                // capped output. Without a usable pair, hold until one arrives.
+                if (!(before > 0) || !(after > 0))
+                    return
+                const converted = ref * after / before
+                if (lightMode === "raw")
+                    prefs.autoRefRaw = converted
+                else
+                    prefs.autoRefLux = converted
+                if (!isNaN(autoLog))
+                    autoLog += Math.log((1 + after) / (1 + before)) / Math.LN10
+            }
             prefs.autoRefMode = lightMode
         }
-        if (prefs.autoNeeded || prefs.autoRefLux < 0 || prefs.autoDay < 0) {
+        const ref = lightMode === "raw" ? prefs.autoRefRaw : prefs.autoRefLux
+        if (prefs.autoNeeded || ref < 0 || prefs.autoDay < 0) {
             // D4: the wish's light
             if (prefs.autoDay < 0)
                 prefs.autoDay = brightnessAt
-            prefs.autoRefLux = lightValue
+            if (lightMode === "raw") {
+                prefs.autoRefRaw = lightValue
+                // Rollback can still use the corresponding lux anchor.
+                prefs.autoRefLux = lightPair.lux >= 0 ? lightPair.lux : -1
+            } else {
+                prefs.autoRefLux = lightValue
+            }
             prefs.autoNeeded = false
             setBrightness(prefs.autoDay)
             prefs.autoLast = prefs.autoDay
@@ -1958,7 +1994,7 @@ Window {
             autoLog = light
         const pace = Math.max(1, prefs.brightnessPace) * (light < autoLog ? 1.5 : 1)
         autoLog += (light - autoLog) * (1 - Math.exp(-autoStep / pace))
-        const factor = Math.pow(10, 0.5 * (autoLog - Math.log(1 + prefs.autoRefLux) / Math.LN10))
+        const factor = Math.pow(10, 0.5 * (autoLog - Math.log(1 + ref) / Math.LN10))
         // At the anchor light the wish holds; a wish all the way down (or
         // nearly) still answers a change of the light, as if from a little above nothing.
         const share = prefs.autoDay >= 0.02 ? prefs.autoDay * factor : prefs.autoDay + 0.02 * (factor - 1)
@@ -2004,6 +2040,7 @@ Window {
         if (prefs.autoVersion < 2) {
             // D9: release 43's anchor is dropped; automatic on counts as switched on now.
             prefs.autoRefLux = -1
+            prefs.autoRefRaw = -1
             prefs.autoDay = -1
             prefs.autoLast = -1
             prefs.autoNeeded = false
@@ -2388,7 +2425,7 @@ Window {
     // Brightness and night dimming are there only where the backlight can be set.
     function remoteHas(name) {
         if (name === "brightness_auto")
-            return brightnessMax > 0 && lightValue >= 0
+            return brightnessMax > 0 && lightFound
         return brightnessMax > 0 || (name !== "brightness" && name.indexOf("night") !== 0)
     }
     // The brightness of the day: during the night the rail stands at the night's.
@@ -3507,18 +3544,24 @@ Window {
                     anchors.centerIn: parent
                     visible: note.hint === ""
                     Repeater {
-                        model: win.barParts
+                        // Keep the tap targets when a live meter changes.
+                        // An array model recreates every delegate on a reading,
+                        // cancelling a press before the finger can lift.
+                        model: win.barParts.length
                         // A part with a meter opens the history: its tap area
                         // reaches past the small line, so a finger finds it.
                         Item {
                             id: part
-                            required property var modelData
                             required property int index
-                            objectName: "barPart-" + (modelData.meter || index)
+                            readonly property var entry: win.barParts[index] || ({ text: "" })
+                            objectName: "barPart-" + (entry.meter || index)
                             width: partRow.implicitWidth; height: partRow.implicitHeight
                             MouseArea {
                                 anchors { fill: parent; leftMargin: part.index > 0 ? 14 : -10; rightMargin: -10; topMargin: -14; bottomMargin: -10 }
-                                enabled: !!part.modelData.meter
+                                enabled: !!part.entry.meter
+                                onPressed: hideBar.stop()
+                                onReleased: win.touched()
+                                onCanceled: win.touched()
                                 onClicked: win.open("history")
                             }
                         Row {
@@ -3533,15 +3576,15 @@ Window {
                                 font.family: "Adwaita Sans"; font.pixelSize: 13
                             }
                             BarMeter {
-                                visible: !!part.modelData.meter
+                                visible: !!part.entry.meter
                                 anchors.verticalCenter: parent.verticalCenter
-                                kind: part.modelData.meter || ""
-                                level: part.modelData.level || 0; warn: !!part.modelData.warn; charging: !!part.modelData.charging
+                                kind: part.entry.meter || ""
+                                level: part.entry.level || 0; warn: !!part.entry.warn; charging: !!part.entry.charging
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: part.modelData.text
-                                color: part.modelData.warn ? "#FF9A8A" : Qt.rgba(1, 1, 1, 0.68)
+                                text: part.entry.text
+                                color: part.entry.warn ? "#FF9A8A" : Qt.rgba(1, 1, 1, 0.68)
                                 font.family: "Adwaita Sans"; font.pixelSize: 13; font.letterSpacing: 0.6
                             }
                         }
@@ -3562,7 +3605,8 @@ Window {
             readonly property var look: ({ active: win.autoActive, at: Math.round(win.brightnessAt * 1000) / 1000,
                 target: Math.round(win.autoTarget * 1000) / 1000, lux: win.lightLux,
                 mode: win.lightMode, light: win.lightValue, label: win.lightShort, floor: win.floorAt,
-                ref: [prefs.autoRefLux, Math.round(prefs.autoDay * 1000) / 1000], raw: win.brightnessRaw,
+                ref: [prefs.autoRefMode === "raw" ? prefs.autoRefRaw : prefs.autoRefLux,
+                    Math.round(prefs.autoDay * 1000) / 1000], raw: win.brightnessRaw,
                 on: win.autoOn, needed: prefs.autoNeeded, last: Math.round(prefs.autoLast * 1000) / 1000,
                 critical: win.batteryCritical, osd: win.osd, black: Math.round(prefs.nightBlackAt * 1000) / 1000 })
         }
@@ -4010,7 +4054,8 @@ Window {
             objectName: "historySheet"
             readonly property var look: ({ shown: win.osd === "history", span: win.historySpan,
                 battery: win.historyOf("battery").length, light: win.historyOf("light").length,
-                relative: win.historyOf("relative").length,
+                relative: win.historyOf("relative").length, lightBase: win.lightBase,
+                sensorDirs: win.lightSensors.map((sensor) => sensor.dir),
                 sensors: win.lightSensors.map((sensor) => sensor.at + " " + (win.lightLive[sensor.dir] ? win.lightLive[sensor.dir].both : "-")) })
             anchors.centerIn: parent
             width: Math.min(stage.width - 48, 704)
@@ -4074,8 +4119,9 @@ Window {
                     visible: win.lightSensors.length > 0 || win.history.light.length > 0 || win.history.relative.length > 0
                     width: parent.width; height: 110
                     points: win.historyOf(win.lightMode === "raw" ? "relative" : "light")
-                    low: 0; high: win.lightMode === "raw" ? 65535 : 10000; logScale: true; now: win.historyNow; span: win.historySpan
-                    fitted: win.historySpan <= 3600000; unit: win.lightMode === "raw" ? "relativ" : "lx"
+                    low: 0; high: win.lightMode === "raw" ? win.lightClip : 10000
+                    logScale: win.lightMode !== "raw"; now: win.historyNow; span: win.historySpan
+                    fitted: win.historySpan <= 3600000; unit: win.lightMode === "raw" ? "Rohwerte" : "lx"
                     gap: Math.max(win.historySpan / 30, 75000)     // with the history closed, the light is read every 60 s
                 }
                 // each sensor, live: to find where it sits and how it reacts
@@ -4085,6 +4131,8 @@ Window {
                         id: sensorRow
                         required property var modelData
                         readonly property var live: win.lightLive[modelData.dir] || ({})
+                        readonly property var sample: win.lightSamples[modelData.dir] || ({})
+                        readonly property real clip: Light.clipLevel(Light.exposure(sample.time) || 0.1, sample.name)
                         width: historyBody.width; spacing: 4
                         Item {
                             width: parent.width; height: 20
@@ -4102,13 +4150,13 @@ Window {
                                 color: Qt.rgba(1, 1, 1, 0.5); font.family: "Adwaita Sans"; font.pixelSize: 12
                             }
                         }
-                        // the raw count on a log scale up to the sensor's 65 535
+                        // The raw count as a share of this sensor's actual range.
                         Rectangle {
                             x: 6; width: parent.width - 12; height: 6; radius: 3
                             color: Qt.rgba(1, 1, 1, 0.12)
                             Rectangle {
                                 height: parent.height; radius: parent.radius
-                                width: sensorRow.live.both >= 0 ? Math.max(parent.height, parent.width * Math.min(1, Math.log(1 + sensorRow.live.both) / Math.log(65536))) : 0
+                                width: sensorRow.live.both >= 0 ? parent.width * Light.level(sensorRow.live.both, "raw", sensorRow.clip) : 0
                                 color: Qt.rgba(1, 1, 1, 0.8)
                                 Behavior on width { NumberAnimation { duration: 300 } }
                             }

@@ -92,28 +92,41 @@ The texts on screen are German.
 
 Where a sensor's lux reading is too coarse, automatic brightness follows its
 raw all-light channel instead. An integer reading of 20 lx or less selects
-raw where available; fractional lux or more than 40 lx returns to lux. Once
-fractional precision is seen, exact integer readings also stay in lux. This
-is a resolution check: sysfs has no general flag proving calibration. The
-raw channel is normalized to 100 ms integration and gain 1 using the driver's
-integration-time and calibscale attributes (seconds, or legacy milliseconds;
-missing attributes use 100 ms and gain 1). The brighter sensor counts. If one
-needs raw, all sensors with raw channels are compared in those units.
+raw where available. Once a sensor has shown coarse lux, it stays on raw
+while that channel is available; fractional lux demonstrates finer resolution
+and returns it to lux. Once fractional precision is seen, exact integer
+readings also stay in lux. Overflow lux (65 535 or more) and lux while raw is
+clipped are discarded. This is a resolution check: sysfs has no general flag
+proving calibration. The raw channel is normalized to 100 ms integration and
+gain 1 using the driver's integration-time and calibscale attributes (seconds,
+or legacy milliseconds; missing attributes use 100 ms and gain 1). The brighter
+sensor counts. If one needs raw, all sensors with raw channels are compared
+in those units. A dropped sample holds its sensor's last good reading for up
+to 2.5 seconds; repeated failures do not extend that time.
 
-The bar then says, for example, “Licht 89 % relativ”, a logarithmic relative
-level rather than a lux measurement. This is `100 × ln(1 + counts) / ln(65536)`,
-clamped to 0–100 %, using normalized counts after the screen-light allowance.
-It describes a position on the sensor's logarithmic scale, not a percentage
-of the current room light or of the backlight: about 19 000 counts shows 89 %,
-and about 5 000 shows 77 %, even though that is only about a quarter of the
-room's raw signal. The history keeps relative readings
-separately from lux. Both paths use the same logarithmic smoothing, square
-root response, hand-set anchor, dead band and capped glide. Changing units
-rebases the anchor at the brightness reached. A small allowance for the
-screen's own light (64 normalized counts at full physical backlight,
-proportional below that) prevents very low readings from feeding back into
-brightness. The existing backlight floor, night and low-battery priorities
-still apply; dark-room leakage beyond that allowance needs device testing.
+For ct821 and tsl2581/tsl2583 sensors, full scale is 1024 counts per 2.7 ms
+integration cycle, capped at 65 535; other drivers retain the 16-bit fallback.
+The overflow lux value also marks clipping before the channel reaches full
+scale. Clipping is bright and a longer exposure cannot turn it into darkness.
+The bar says, for example, “Licht 50 % des Messbereichs”: the raw light as a linear
+share of that sensor's available range at the current exposure and gain,
+after the screen-light allowance. About 19 000 counts at 100 ms shows 50 %
+on ct821; covering it to about 5 000 counts shows 13 %. Full light reaches
+100 %. This describes the sensor's range, rather than a percentage of the
+room or of the backlight. The history keeps relative readings separately
+from lux. Both paths use the same logarithmic smoothing, square root response,
+hand-set wish, dead band and capped glide. Changing units converts the anchor
+using the raw and lux values from the same sweep, preserving the wish. If no
+usable pair exists, the output holds until a pair can be read. Raw anchors
+are stored separately in `autoRefRaw`; `autoRefLux` remains lux for rollback.
+The earlier raw-in-lux setting is migrated after Settings finishes loading,
+without changing the other saved settings. Remote automatic-brightness
+availability remains advertised once a sensor has been found in this run.
+A small allowance for the screen's own light (64 normalized counts at full
+physical backlight, proportional below that) prevents very low readings from
+feeding back into brightness. The existing backlight floor, night and
+low-battery priorities still apply; dark-room leakage beyond that allowance
+needs device testing.
 
 The orientation setting exists because display rotation does not work on
 every tablet under Omarchy A: the app turns its own picture instead.
@@ -443,6 +456,14 @@ from the environment; the defaults are the tablet's:
 
 On the tablet, copy `tests/` there and run the scripts with the staged app
 folder as first argument, e.g. `tests/night-test.sh <app folder>`.
+The quick group's `settings-migration-test.sh` loads synthetic settings from
+releases `261209125245.0.0` and `261218095812.0.0`, starts each twice, and
+checks that the new raw anchor key preserves the wish and every other saved
+setting. Its fixtures include non-default photo labels and display choices;
+the tablet's own settings are not used. Quoted and unquoted Qt INI strings
+are decoded before comparing their exact contents, including tag order and
+escaping. The history test also checks each discovered sensor's folder and
+holds a battery tap across a light update before releasing it.
 
 GitHub Actions (`.github/workflows/long-tests.yml`) runs every group in an
 Arch Linux container on each push to main, daily, and by hand, with 60

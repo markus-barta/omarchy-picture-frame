@@ -50,14 +50,16 @@ quick     180  10   tap-test.sh @app
 quick     150  9    stall-test.sh @app
 quick     360  18   hide-sync-test.sh @app
 quick     240  8    meters-test.sh @app
-quick     200  9    history-test.sh @app
+quick     200  11   history-test.sh @app
 quick     540  21   auto-test.sh @app
-quick     420  18   auto-raw-test.sh @app
+quick     420  19   auto-raw-test.sh @app
+quick     240  8    settings-migration-test.sh @app
 quick     180  4    selftest-dry-test.sh @app
 python    180  146  remote-client-test.py @app/frame-remote.py
 python    60   7    sync-redate-test.py @app/frame-sync.py
 python    30   15   night-math-test.js @app/night.js
-python    30   39   light-math-test.js @app
+python    30   64   light-math-test.js @app
+python    30   19   settings-migration-validator-test.py
 python    30   9    faces-summary-test.py @app/frame-faces.py
 python    120  48   selftest-test.py @app/frame-selftest.py
 python    60   32   shell-awake-test.sh @app/shell-awake
